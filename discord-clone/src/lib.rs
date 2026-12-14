@@ -78,6 +78,9 @@ pub mod theme;
 pub mod theme_io;
 // Blocked list + block/unblock + the blocked-message placeholder.
 mod blocks;
+// Client-side wire-shape test for the password-reset result (test builds only).
+#[cfg(test)]
+mod password_resets;
 
 #[path = "components/message_timestamp_tooltip.rs"]
 mod message_timestamp_tooltip;

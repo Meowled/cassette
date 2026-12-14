@@ -5,3 +5,4 @@
 //! existing `discord_server::<module>::…` paths keep resolving.
 
 pub mod link_previews;
+pub mod password_resets;

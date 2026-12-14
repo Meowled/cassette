@@ -8,32 +8,16 @@
 //! every session and clears the account's failed-login lockout. Issuing a
 //! new link revokes the user's older ones.
 
-use serde::{Deserialize, Serialize};
 use server::{server, ServerError};
 
 #[cfg(feature = "server")]
 use crate::db::{hash_password, Db};
 
-/// How long a reset link stays valid: a day, since the operator hands it
-/// over by hand.
-pub const TOKEN_TTL_MS: i64 = 24 * 60 * 60 * 1000;
-
-/// The query parameter a reset link carries its token in (`/?reset=<token>`).
-pub const URL_PARAM: &str = "reset";
-
-/// The wire input for [`reset_password`].
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct ResetPasswordInput {
-    pub token: String,
-    pub new_password: String,
-}
-
-/// What [`reset_password`] returns: the account's username, so the login
-/// form can be filled in.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ResetPasswordResult {
-    pub username: String,
-}
+// The wire shapes live in the shared `cassette-wire` crate; re-export them so
+// `discord_server::password_resets::{TOKEN_TTL_MS, URL_PARAM,
+// ResetPasswordInput, ResetPasswordResult}` keeps resolving (the gateway and
+// the wasm client both name them through this path).
+pub use cassette_wire::password_resets::{ResetPasswordInput, ResetPasswordResult, TOKEN_TTL_MS, URL_PARAM};
 
 #[cfg(feature = "server")]
 const INVALID_LINK: &str = "this reset link is invalid or has expired; ask for a new one";
