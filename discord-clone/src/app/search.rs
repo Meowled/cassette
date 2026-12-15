@@ -7,8 +7,10 @@ use crate::theme;
 use discord_server::search::SearchResults;
 use super::*;
 
-const FILTER_TIPS: &str =
-    "Filters: from:user  mentions:user  in:channel  has:link / image / file  pinned:true  before: / after: / during:2026-10-28";
+// Only the filters idea-chat's search answers: `mentions:`, `has:`, `pinned:`
+// and the date filters are refused by the backend (`impl_stubs.rs`), so they
+// are not advertised.
+const FILTER_TIPS: &str = "Filters: from:user  in:channel";
 
 #[cfg(target_arch = "wasm32")]
 fn tz_offset_minutes() -> i64 {
