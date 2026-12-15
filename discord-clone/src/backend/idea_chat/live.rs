@@ -80,8 +80,8 @@ pub(crate) fn snapshot() -> State {
 }
 
 /// Fold one event per the per-connection sequence. Apply advances and returns
-/// true; a Duplicate returns false; a Gap drops the state (untrustworthy) and
-/// returns false, so the client waits for the next snapshot.
+/// true; a Duplicate returns false; a Gap drops the state (untrustworthy),
+/// flags a reconnect (see `take_gap`) and returns false.
 pub(crate) fn fold(event: Event, seq: u64) -> bool {
     // The cursor lock is held only during `step`: `drop_state` and the
     // state lock below re-take the same mutexes, and a non-recursive
@@ -98,10 +98,21 @@ pub(crate) fn fold(event: Event, seq: u64) -> bool {
         },
         Step::Duplicate => false,
         Step::Gap => {
+            GAP_SEEN.store(true, std::sync::atomic::Ordering::SeqCst);
             drop_state();
             false
         },
     }
+}
+
+/// A gap means the world is gone until the next snapshot, and the server only
+/// sends one on a NEW connection: the receive loop reads this flag and leaves
+/// so the retry loop reconnects and gets a fresh snapshot.
+static GAP_SEEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Take the gap flag: true exactly once per gap, then cleared.
+pub(crate) fn take_gap() -> bool {
+    GAP_SEEN.swap(false, std::sync::atomic::Ordering::SeqCst)
 }
 
 /// Replace the state wholesale and set the cursor to the snapshot's sequence.
@@ -1062,6 +1073,12 @@ async fn run_once(failures: u32, incoming: Signal<Option<WsServerMsg>>, status: 
                                 incoming.set_always(Some(settings_changed(space)));
                             }
                         }
+                        // A gap dropped the world, and the server only sends a
+                        // fresh snapshot on a new connection: leave the loop so
+                        // the retry loop reconnects and gets one.
+                        if take_gap() {
+                            return Why::Retry(0);
+                        }
                     }
                     Down::Refused { reason } => incoming.set_always(Some(error_frame(reason))),
                     Down::Pong => {}
@@ -1095,6 +1112,15 @@ async fn ticket() -> Result<String, ServerError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // fold() and take_gap() touch process-wide state (the cursor, the world,
+    // the gap flag); the tests that fold run one at a time so they cannot
+    // interleave on it.
+    static FOLD_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn fold_tests() -> std::sync::MutexGuard<'static, ()> {
+        FOLD_TESTS.lock().unwrap_or_else(|p| p.into_inner())
+    }
 
     #[test]
     fn the_keepalive_ping_is_due_after_the_interval_and_not_before() {
@@ -1445,6 +1471,7 @@ mod tests {
 
     #[test]
     fn the_cursor_ignores_a_duplicate_and_drops_on_a_gap() {
+        let _held = fold_tests();
         // Per-connection seqs: apply 1,2; the replayed 2 is a Duplicate;
         // 5 after 2 is a Gap, which drops the state until a fresh snapshot.
         let mut world = State::default();
@@ -1463,6 +1490,32 @@ mod tests {
         assert_eq!(fold(Event::Typing { channel: uid(10), user: uid(7) }, 5), false);
         world = snapshot();
         assert_eq!(world, State::default());
+    }
+
+    #[test]
+    fn a_gap_flags_one_reconnect() {
+        // A gap drops the world, and the server only sends a fresh snapshot on
+        // a new connection: the receive loop leaves so the retry loop
+        // reconnects. The flag is set by the gap and taken exactly once.
+        let _held = fold_tests();
+        let _ = take_gap();
+        take_snapshot(State::default(), 0);
+        assert_eq!(fold(Event::Typing { channel: uid(10), user: uid(7) }, 5), false);
+        assert_eq!(take_gap(), true);
+        assert_eq!(take_gap(), false);
+    }
+
+    #[test]
+    fn a_duplicate_or_in_order_event_flags_nothing() {
+        // A replayed seq and an in-order seq are healthy traffic; neither may
+        // flag a reconnect, or the client would drop a working socket.
+        let _held = fold_tests();
+        let _ = take_gap();
+        take_snapshot(State::default(), 0);
+        assert_eq!(fold(Event::Typing { channel: uid(10), user: uid(7) }, 1), true);
+        assert_eq!(fold(Event::Typing { channel: uid(10), user: uid(7) }, 1), false);
+        assert_eq!(fold(Event::Typing { channel: uid(10), user: uid(7) }, 2), true);
+        assert_eq!(take_gap(), false);
     }
 
     #[test]
