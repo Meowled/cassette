@@ -8,6 +8,6 @@ index = "sparse+https://crates.idealyst.io/index/"
 # registry copies, the app pulls the git ones, and two copies fail to unify. Same pin as idea-chat's own [patch]. Here rather
 # than in discord-clone/Cargo.toml so the Android wrapper project (generated under target/, below this directory) gets it too.
 [patch."sparse+https://crates.idealyst.io/index/"]
-media-stream = { git = "https://github.com/IdealystIO/idealyst-native", rev = "036bf4e5dfc4c3261d921ff9f82db3aaf3d8e5f3" }
-web-glue     = { git = "https://github.com/IdealystIO/idealyst-native", rev = "036bf4e5dfc4c3261d921ff9f82db3aaf3d8e5f3" }
-runtime-tls  = { git = "https://github.com/IdealystIO/idealyst-native", rev = "036bf4e5dfc4c3261d921ff9f82db3aaf3d8e5f3" }
+media-stream = { git = "https://github.com/IdealystIO/idealyst-native", rev = "9bf60861712407182e7a9a5b0f14320cc18c195a" }
+web-glue     = { git = "https://github.com/IdealystIO/idealyst-native", rev = "9bf60861712407182e7a9a5b0f14320cc18c195a" }
+runtime-tls  = { git = "https://github.com/IdealystIO/idealyst-native", rev = "9bf60861712407182e7a9a5b0f14320cc18c195a" }

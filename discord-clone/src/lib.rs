@@ -157,6 +157,8 @@ pub fn register_scene_extensions<H>(
 where
     H: runtime_vocabulary::style_attach::StyleServices
         + runtime_vocabulary::caps::TextOps
+        + runtime_vocabulary::caps::ScrollOps
+        + runtime_vocabulary::caps::IntrospectionOps
         + runtime_vocabulary::caps::ExternalOps
         + 'static,
 {

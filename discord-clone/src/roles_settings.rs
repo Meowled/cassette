@@ -94,7 +94,7 @@ fn role_slug(name: &str) -> String {
 /// leaked once per mount so the robot can address each role's own button.
 fn icon_button(glyph: &'static str, enabled: bool, test_id: String, on_tap: impl Fn() + 'static) -> Element {
     ui! {
-        view(test_id = test_id.leak(), style = StyleRules {
+        view(test_id = test_id.leak() as &'static str, style = StyleRules {
             width: Some(px(22.0)),
             height: Some(px(22.0)),
             align_items: Some(AlignItems::Center),

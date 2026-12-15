@@ -600,7 +600,7 @@ pub(super) fn message_body(body: &str) -> Element {
     // Markdown can't hold inline images, so custom emoji show as `:name:`.
     let md_body = crate::custom_emoji::plain(body);
     if body_needs_markdown(body) {
-        return Element::from(markdown::markdown(linkify_bare_urls(&md_body), md_chat_theme()));
+        return Element::from(markdown::markdown(linkify_bare_urls(&md_body)).styles(md_chat_styles()));
     }
     // Split the body into `(is_spoiler, text)` runs. A `||…||` pair becomes a
     // spoiler run; the surrounding slices become plain runs. We walk the body
@@ -882,19 +882,22 @@ mod linkify_tests {
 /// message-body text size (15px). `code_bg` sits a hair below `BG_MAIN`
 /// (#313338) so inline code reads as a subtle chip rather than a boxy
 /// highlight; links use Discord's blurple (`BUTTON`).
-pub(super) fn md_chat_theme() -> markdown::MdTheme {
-    markdown::MdTheme {
-        text: TEXT.to_string(),
-        muted: TEXT_MUTED.to_string(),
-        heading: TEXT.to_string(),
-        link: BUTTON.to_string(),
-        code_fg: TEXT.to_string(),
-        code_bg: theme::BG_TERTIARY.to_string(),
-        quote_fg: TEXT_CHANNEL.to_string(),
-        base_size: 15.0,
-        heading_scale: [1.6, 1.3, 1.15, 1.05, 1.0, 0.9],
-        mono_family: None,
-    }
+pub(super) fn md_chat_styles() -> markdown::MarkdownSlotStyles {
+    // The SDK styles by slot now, not by an `MdTheme` record: each slot is a
+    // `StyleRules`. Colours are written out here, so the chat palette does not
+    // depend on the idea theme's tokens for the slots it overrides.
+    markdown::MarkdownSlotStyles::default()
+        .root(StyleRules {
+            color: Some(col(TEXT)),
+            font_size: Some(px(15.0)),
+            ..Default::default()
+        })
+        .heading(StyleRules { color: Some(col(TEXT)), ..Default::default() })
+        .list_marker(StyleRules { color: Some(col(TEXT_MUTED)), ..Default::default() })
+        .code_block(StyleRules { background: Some(col(theme::BG_TERTIARY)), color: Some(col(TEXT)), ..Default::default() })
+        .code_inline(StyleRules { background: Some(col(theme::BG_TERTIARY)), color: Some(col(TEXT)), ..Default::default() })
+        .quote(StyleRules { color: Some(col(TEXT_CHANNEL)), ..Default::default() })
+        .link(StyleRules { color: Some(col(BUTTON)), ..Default::default() })
 }
 
 /// Whether a body goes through the Markdown renderer. The emoji tokens are taken out first: an emoji's NAME
