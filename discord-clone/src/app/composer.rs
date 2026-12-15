@@ -771,7 +771,10 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
                 // a denial that lands while the composer is open — and a
                 // channel switch — re-evaluates it.
                 switch(
-                    move || crate::mentions::perms_known()
+                    // Only with a channel open: `can_here` is false when none is,
+                    // which would show a denial before the user has chosen one.
+                    move || active_live_channel.get().is_some()
+                        && crate::mentions::perms_known()
                         && !crate::mentions::can_here(discord_server::permissions::Permissions::SEND_MESSAGES),
                     move |show: &bool| {
                         if !show {
