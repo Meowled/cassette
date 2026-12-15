@@ -1,3 +1,5 @@
+> **Superseded (2026-12-15).** This page is from 2026-11-18 and is out of date. Notification levels, custom emoji and stickers, GIF search, voice calls, custom themes and the instance-admin calls are now implemented on idea-chat; only text-search filters (`pinned:`, `has:`, dates, `mentions:`) are refused by design. See `/root/architecture/STATUS.md` for what is done and open.
+
 # RWND-only feature areas: what to do about each in idea-chat mode
 
 Backend of two: RWND runs on its own `discord-server` or on an idea-chat
