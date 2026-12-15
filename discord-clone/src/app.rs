@@ -99,6 +99,7 @@ use layout::*;
 mod shell_state;
 use shell_state::{ShellState, enter_live_server};
 mod gateway_effects;
+mod reconnect;
 mod rail;
 mod modals;
 mod share_dialog;
@@ -1605,7 +1606,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let avatar_crop_el = crate::avatar_crop::dialog();
     let user_popups::UserPopupsParts { user_popup_el } = user_popups::build(&s);
     let sidebar::SidebarParts { sidebar } = sidebar::build(&s);
-    let messages::MessagesParts { header, sent_messages, typing_row, unread_bar } = messages::build(&s);
+    let messages::MessagesParts { header, sent_messages, typing_row, unread_bar, reconnect_refill } = messages::build(&s);
     let composer::ComposerParts { composer_area } = composer::build(&s);
     let member_list::MemberListParts { members_switch } = member_list::build(&s);
 
@@ -1784,6 +1785,9 @@ fn app_shell(authed: Signal<bool>) -> Element {
             }
             view(style = main_style) {
                 header
+                // Inert (0-height) effect element: refills the open channel's
+                // history when the live socket reconnects (see `messages.rs`).
+                reconnect_refill
                 // `Position::Relative` wrapper around the scroll surface: it
                 // tightly wraps the `scroll_view` (which fills it via
                 // `flex_grow`), so its measured box is the visible scroll
