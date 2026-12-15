@@ -127,7 +127,7 @@ pub(crate) fn load_history(dm_id: i64, msgs: Rc<RefCell<Vec<LiveDmMsg>>>, rev: S
             buf.clear();
             buf.extend(history.into_iter().map(|m| {
                 let body = crate::sticker_msgs::dm_body(m.message_id, m.sticker.as_ref(), &m.content);
-                (m.author_username, body, m.created_at, m.edited_at)
+                (m.author_username, body, m.created_at, m.edited_at, m.message_id)
             }));
             drop(buf);
             rev.set(rev.get() + 1);

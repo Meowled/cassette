@@ -58,9 +58,17 @@ fn border_width(px: f32) -> Tokenized<f32> {
 }
 
 /// One buffered live DM message: the wire fields needed to render a row —
-/// `author_username`, `content`, `created_at` (UTC epoch ms), and
-/// `edited_at` (UTC epoch ms, `None` until the first edit).
-pub(crate) type LiveDmMsg = (String, String, i64, Option<i64>);
+/// `author_username`, `content`, `created_at` (UTC epoch ms),
+/// `edited_at` (UTC epoch ms, `None` until the first edit), and the wire
+/// `message_id` that row actions and dedup key on.
+pub(crate) type LiveDmMsg = (String, String, i64, Option<i64>, i64);
+
+/// Whether a `DmMessage` frame with this wire id is already buffered — a
+/// frame can be delivered more than once (reconnect replay, a sender's
+/// second socket).
+fn dm_already_buffered(buf: &[LiveDmMsg], id: i64) -> bool {
+    buf.iter().any(|m| m.4 == id)
+}
 /// How far above the composer strip the floating GIF picker anchors (same
 /// offset as the channel composer in `app/composer.rs`).
 const GIF_PICKER_BOTTOM_PX: f32 = 76.0;
@@ -311,6 +319,29 @@ mod dm_find_tests {
         assert!(!restores_failed_draft(false, true, true));
         assert!(!restores_failed_draft(true, false, true));
         assert!(!restores_failed_draft(true, true, false));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LiveDmMsg, dm_already_buffered};
+
+    fn msg(id: i64) -> LiveDmMsg {
+        ("amy".to_string(), "hi".to_string(), 1_000, None, id)
+    }
+
+    #[test]
+    fn a_buffered_id_is_a_duplicate() {
+        let buf = vec![msg(10), msg(20)];
+        assert!(dm_already_buffered(&buf, 20));
+        assert!(dm_already_buffered(&buf, 10));
+    }
+
+    #[test]
+    fn an_unseen_id_is_not_a_duplicate() {
+        let buf = vec![msg(10)];
+        assert!(!dm_already_buffered(&buf, 11));
+        assert!(!dm_already_buffered(&[], 10));
     }
 }
 
@@ -1096,7 +1127,7 @@ fn live_dm_conversation(
             // in a channel.
             let mut hidden_run: Vec<i64> = Vec::new();
             let shown = revealed.get();
-            for (author, body, ts, edited_at) in mine.iter() {
+            for (author, body, ts, edited_at, _id) in mine.iter() {
                 if blocked_names.contains(author) && !shown.contains(ts) {
                     hidden_run.push(*ts);
                     continue;
@@ -1231,15 +1262,9 @@ pub fn dm_incoming_effect(
                     let changed = {
                         let mut buf = dm_buf.borrow_mut();
                         // Dedup: a `DmMessage` frame can be delivered more than
-                        // once (reconnect replay, a sender's second socket).
-                        // `LiveDmMsg` carries no wire `message_id`, so dedup on
-                        // the wire fields the frame does carry — a replay has
-                        // identical (author, content, created_at).
-                        if buf.iter().any(|m| {
-                            m.0 == *author_username
-                                && m.1 == *content
-                                && m.2 == *created_at
-                        }) {
+                        // once (reconnect replay, a sender's second socket), so
+                        // drop a frame whose wire id is already buffered.
+                        if dm_already_buffered(&buf, *message_id) {
                             return ui! {
                                 view(style = StyleRules {
                                     height: Some(px(0.0)),
@@ -1252,6 +1277,7 @@ pub fn dm_incoming_effect(
                             content.clone(),
                             *created_at,
                             None,
+                            *message_id,
                         ));
                         true
                     };

@@ -1123,7 +1123,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let live_dm_mode: Signal<bool> = signal(false);
     let live_dms: Signal<Vec<crate::dms::Dm>> = signal(Vec::new());
     let live_dm_active: Signal<Option<i64>> = signal(None);
-    let live_dm_messages: Rc<RefCell<Vec<(String, String, i64, Option<i64>)>>> =
+    let live_dm_messages: Rc<RefCell<Vec<crate::live_dm_view::LiveDmMsg>>> =
         Rc::new(RefCell::new(Vec::new()));
     let live_dm_revision: Signal<u32> = signal(0);
     // The "start a new DM" draft (a numeric user id), owned here so the typed
@@ -1268,6 +1268,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
                                         msg.content,
                                         msg.created_at,
                                         msg.edited_at,
+                                        msg.message_id,
                                     )));
                                 rev.set(rev.get() + 1);
                             }
@@ -1323,7 +1324,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
                             buf.borrow_mut().clear();
                             buf.borrow_mut().extend(msgs.into_iter().map(|m| {
                                 let body = crate::sticker_msgs::dm_body(m.message_id, m.sticker.as_ref(), &m.content);
-                                (m.author_username, body, m.created_at, m.edited_at)
+                                (m.author_username, body, m.created_at, m.edited_at, m.message_id)
                             }));
                             rev.set(rev.get() + 1);
                         }

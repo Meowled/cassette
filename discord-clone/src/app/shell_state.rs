@@ -59,7 +59,7 @@ pub(super) struct ShellState {
     pub(super) live_channels: Signal<Vec<crate::servers::ChannelSummary>>,
     pub(super) live_delete_confirm: Signal<Option<i64>>,
     pub(super) live_dm_active: Signal<Option<i64>>,
-    pub(super) live_dm_messages: Rc<RefCell<Vec<(String, String, i64, Option<i64>)>>>,
+    pub(super) live_dm_messages: Rc<RefCell<Vec<crate::live_dm_view::LiveDmMsg>>>,
     pub(super) live_dm_mode: Signal<bool>,
     pub(super) live_dm_new_id: Signal<String>,
     pub(super) live_dm_revision: Signal<u32>,
