@@ -122,19 +122,12 @@ pub(super) fn build(s: &ShellState) -> MemberListParts {
                     overflow: Some(Overflow::Hidden),
                     ..Default::default()
                 }) {
+                    // No server is open, so there is no roster to describe: the
+                    // cold-start screen already carries the one call to action.
                     scroll_view(style = StyleRules {
                         flex_grow: Some(grow(1.0)),
                         ..Default::default()
-                    }) {
-                        text(style = StyleRules {
-                            padding_top: Some(px(14.0)),
-                            padding_left: Some(px(12.0)),
-                            padding_right: Some(px(12.0)),
-                            font_size: Some(px(13.0)),
-                            color: Some(col(TEXT_MUTED)),
-                            ..Default::default()
-                        }) { "No members yet — join a server to see its roster.".to_string() }
-                    }
+                    }) {}
                 }
             };
         },
