@@ -539,9 +539,22 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
         Some(_) if rows.get().is_empty() => 1,
         Some(_) => 2,
     });
+    // The empty-channel welcome block names the channel, so it must be rebuilt when the open channel (or its name)
+    // changes, not only when the list's state does: two empty channels in a row are both state 1. The message list
+    // (state 2) must NOT rebuild on a channel switch, so the name is only part of the key for the empty state.
+    let welcome_name = move || {
+        active_live_channel
+            .get()
+            .and_then(|cid| live_channels.get().iter().find(|c| c.id == cid).map(|c| c.name.clone()))
+            .unwrap_or_default()
+    };
     let sent_messages = switch(
-        move || list_state.get(),
-        move |state: &u8| {
+        move || {
+            let state = list_state.get();
+            (state, if state == 1 { welcome_name() } else { String::new() })
+        },
+        move |key: &(u8, String)| {
+            let state = &key.0;
             if *state == 2u8 {
                 let ctx = ctx.clone();
                 return ui! {
@@ -559,17 +572,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
             // pinned to the top of the feed: a big # in a circle, the heading
             // and a muted line, with the composer left bottom-pinned below.
             if *state == 1u8 {
-                let channel = active_live_channel
-                    .get()
-                    .and_then(|cid|
-                        live_channels
-                            .get()
-                            .iter()
-                            .find(|c| c.id == cid)
-                            .map(|c| c.name.clone())
-                    )
-                    .unwrap_or_default();
-                return welcome_block(&channel);
+                return welcome_block(&key.1);
             }
             ui! {
                 view(style = StyleRules {
