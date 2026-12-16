@@ -151,6 +151,9 @@ pub fn CreateChannelModal(
                         if let Some(list) = list {
                             ch2.set(list);
                         }
+                        // The permission snapshot predates this channel: reload it, or the new channel reads as
+                        // "no permission to send" (it is not in the per-channel list).
+                        crate::mentions::reload_perms(sid0);
                         close2.set(false);
                     }
                     Err(msg) => e2.set(msg),

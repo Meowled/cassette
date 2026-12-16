@@ -168,6 +168,8 @@ pub fn DeleteChannelModal(
                         if let Some(list) = list {
                             ch2.set(list);
                         }
+                        // A removed channel (or the channels under a removed category) leaves the permission snapshot stale.
+                        crate::mentions::reload_perms(sid0);
                         close2.set(false);
                     }
                     Err(msg) => e2.set(msg),

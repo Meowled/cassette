@@ -590,6 +590,7 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                 // is a snapshot that has not arrived yet, not "no channels", so it changes nothing; if the channel on
                 // screen is gone from a real list, move to the first text channel.
                 if active_live_server.get() == Some(*server_id) {
+                    let sid_perms = *server_id;
                     runtime_core::spawn_then_in(
                         &crate::app::shell_alive(),
                         crate::backend::list_channels(*server_id),
@@ -598,6 +599,9 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                                 if channels.is_empty() {
                                     return;
                                 }
+                                // The channel list changed, so the per-channel permission snapshot is stale too: without
+                                // this a channel another member just made opens with a "no permission to send" cover.
+                                crate::mentions::reload_perms(sid_perms);
                                 if let Some(open) = active_live_channel.get() {
                                     if !channels.iter().any(|c| c.id == open) {
                                         active_live_channel.set(channels.iter().find(|c| c.kind == "text").map(|c| c.id));

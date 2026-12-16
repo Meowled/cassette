@@ -180,15 +180,43 @@ pub fn load_roles(server_id: i64) {
                 bump();
             }
             if let Ok(mine) = mine {
-                let current = with(|c| {
-                    let current = c.server_id.is_none_or(|s| s == mine.server_id);
-                    if current {
-                        c.perms = Some(mine);
-                    }
-                    current
-                });
-                if current {
-                    bump_perms();
+                if apply_perms(mine) {
+                    bump();
+                }
+            }
+        },
+    );
+}
+
+/// Store `mine` as the signed-in user's permissions if it is for the server on
+/// screen, and redraw what reads them. True when it was applied.
+fn apply_perms(mine: MyPermissions) -> bool {
+    let current = with(|c| {
+        let current = c.server_id.is_none_or(|s| s == mine.server_id);
+        if current {
+            c.perms = Some(mine);
+        }
+        current
+    });
+    if current {
+        bump_perms();
+    }
+    current
+}
+
+/// Re-read only the signed-in user's permissions for `server_id`. Their
+/// per-channel list is a snapshot: a channel made (or removed, or whose
+/// overwrites changed) after it was taken is simply not in it, and `can_in`
+/// answers "no" for a channel it does not list - which put the "no permission to
+/// send" cover over the composer of every channel created after entering the
+/// server. Call this wherever the channel list is re-read.
+pub fn reload_perms(server_id: i64) {
+    runtime_core::spawn_then_in(
+        &crate::app::shell_alive(),
+        async move { crate::backend::my_permissions(server_id).await },
+        move |mine| {
+            if let Ok(mine) = mine {
+                if apply_perms(mine) {
                     bump();
                 }
             }
@@ -456,6 +484,38 @@ mod tests {
             assert!(can(Permissions::MENTION_EVERYONE));
             assert!(can_mention_everyone());
             assert!(!can(Permissions::BAN_MEMBERS), "not in the snapshot");
+        });
+    }
+
+    #[test]
+    fn a_channel_made_after_the_snapshot_is_covered_once_permissions_are_reloaded() {
+        with_ctx(|| {
+            // The snapshot knows channel 42 only; 77 was created afterwards.
+            assert!(!can_in(77, Permissions::SEND_MESSAGES), "not listed yet: the stale-cache state");
+            let fresh = discord_server::permissions::MyPermissions {
+                server_id: 1,
+                server: Permissions::MANAGE_MESSAGES,
+                channels: vec![(42, Permissions::SEND_MESSAGES), (77, Permissions::SEND_MESSAGES)],
+                rank: Rank::Role(3),
+            };
+            assert!(apply_perms(fresh), "for the server on screen");
+            assert!(can_in(77, Permissions::SEND_MESSAGES), "the new channel is listed after the reload");
+            assert!(can_in(42, Permissions::SEND_MESSAGES), "the old one is kept");
+        });
+    }
+
+    #[test]
+    fn permissions_for_another_server_are_not_applied() {
+        with_ctx(|| {
+            let other = discord_server::permissions::MyPermissions {
+                server_id: 2,
+                server: Permissions::NONE,
+                channels: vec![(99, Permissions::SEND_MESSAGES)],
+                rank: Rank::Everyone,
+            };
+            assert!(!apply_perms(other), "a late answer for a server we left is dropped");
+            assert!(!can_in(99, Permissions::SEND_MESSAGES));
+            assert!(can_in(42, Permissions::SEND_MESSAGES), "still the server on screen");
         });
     }
 
