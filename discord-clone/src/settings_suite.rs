@@ -1666,11 +1666,58 @@ pub(crate) fn nav_divider() -> Element {
     }
 }
 
+/// Rule for the exit control at the top of the settings section list: it
+/// shows on a phone while the list is up. The desktop close/ESC column is
+/// zero-width on a phone, so without it the index has no way out; an open
+/// section doesn't need it (its back arrow returns to the list).
+pub(crate) fn phone_index_exit_shown(is_phone: bool, nav_visible: bool) -> bool {
+    is_phone && nav_visible
+}
+
+/// The exit control at the top of a phone's settings section list: a back
+/// arrow that closes settings, returning to the view it opened from. Renders
+/// zero-sized off a phone (or while a section is open), where the desktop
+/// close column or the section's own back arrow handles exiting.
+fn phone_index_exit(close: &Option<Rc<dyn Fn()>>) -> Element {
+    let close = close.clone();
+    ui! {
+        view(style = move || {
+            let shown = phone_index_exit_shown(
+                crate::app::mobile::is_phone(),
+                !crate::app::mobile::settings_hidden(true),
+            );
+            StyleRules {
+                width: Some(px(if shown { 32.0 } else { 0.0 })),
+                height: Some(px(if shown { 32.0 } else { 0.0 })),
+                margin_bottom: Some(px(if shown { 8.0 } else { 0.0 })),
+                overflow: Some(runtime_core::Overflow::Hidden),
+                align_items: Some(AlignItems::Center),
+                justify_content: Some(JustifyContent::Center),
+                flex_shrink: Some(runtime_core::Tokenized::Literal(0.0)),
+                ..rounded(6.0)
+            }
+        }, test_id = "settings-exit") {
+            icon(icons_lucide::ARROW_LEFT).color(|| theme::live(theme::TEXT_MUTED)).size(22.0)
+        }
+        .on_touch(move |ev| {
+            if ev.phase == TouchPhase::Ended {
+                if let Some(c) = &close {
+                    // The next settings screen opens on its list.
+                    crate::app::mobile::show_settings_nav(true);
+                    c();
+                }
+            }
+            TouchResponse::CONSUMED
+        })
+    }
+}
+
 /// The full-screen settings layout shared by User Settings and Server
 /// Settings: `nav` in a sidebar on the left (right-aligned in its half like
 /// Discord's), `panel` in a centred scrolling column, and a close button with
 /// "ESC" on the right.
 pub(crate) fn settings_layout(nav: Vec<Element>, panel: Element, close: Option<Rc<dyn Fn()>>) -> Element {
+    let exit_close = close.clone();
     ui! {
         view(style = StyleRules {
             width: Some(pct(100.0)),
@@ -1710,7 +1757,12 @@ pub(crate) fn settings_layout(nav: Vec<Element>, panel: Element, close: Option<R
                         padding_left: Some(px(6.0)),
                         padding_right: Some(px(6.0)),
                         ..Default::default()
-                    }) { nav }
+                    }) {
+                        // The phone index's way out: the desktop close/ESC
+                        // column is zero-width on a phone.
+                        { phone_index_exit(&exit_close) }
+                        { nav }
+                    }
                 }
             }
             // Right: the section in a centred column, and the close button.
@@ -1850,12 +1902,22 @@ pub(crate) fn nav_row(label: &str, danger: bool, test_id: &'static str, active: 
 
 #[cfg(test)]
 mod tests {
-    use super::section_shown;
+    use super::{phone_index_exit_shown, section_shown};
 
     #[test]
     fn profile_effects_row_hides_only_when_the_backend_has_nothing_to_set() {
         assert_eq!(section_shown("Profile Effects", false), false);
         assert_eq!(section_shown("Profile Effects", true), true);
+    }
+
+    #[test]
+    fn phone_settings_index_offers_a_reachable_close_control() {
+        // The phone index shows its exit control (the desktop close/ESC
+        // column is zero-width on a phone); an open section doesn't (its own
+        // back arrow returns to the list), and desktop keeps its column.
+        assert!(phone_index_exit_shown(true, true), "phone index shows the exit control");
+        assert!(!phone_index_exit_shown(true, false), "an open section's back arrow returns to the list");
+        assert!(!phone_index_exit_shown(false, true), "desktop keeps its close/ESC column");
     }
 
     #[test]
