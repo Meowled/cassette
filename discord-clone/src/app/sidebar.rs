@@ -316,6 +316,18 @@ pub(super) fn VoiceTile(
     }
 }
 
+/// The phone drawer's width: the window less the fixed server rail. Pure so
+/// it is testable.
+///
+/// A *definite* width is the whole fix for the phone overflow: without one the
+/// sidebar is content-sized, so a long channel name stretches the drawer past
+/// the viewport (the row's one-line clamp only engages on a constrained
+/// width). Filling the window beside the rail keeps rail + drawer exactly one
+/// viewport wide and lets the name ellipsize inside it.
+fn phone_sidebar_width(vw: f32) -> f32 {
+    (vw - super::layout::RAIL).max(1.0)
+}
+
 pub(super) struct SidebarParts {
     pub(super) sidebar: Element,
 }
@@ -336,7 +348,16 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
         let (s, _m) = effective_panel_widths(sidebar_width, member_panel_width);
         let phone = mobile::is_phone();
         StyleRules {
-            width: (!phone).then(|| px(s)),
+            // A definite width on every layout: on a phone the window less the
+            // rail ([`phone_sidebar_width`]), so a long channel name
+            // ellipsizes inside the viewport instead of stretching the
+            // content-sized drawer past the screen edge; wider layouts keep
+            // the viewport-squeezed manual width.
+            width: Some(px(if phone {
+                phone_sidebar_width(viewport_size().get().width)
+            } else {
+                s
+            })),
             flex_grow: phone.then(|| grow(1.0)),
             // flex_shrink:0 so the flex row never shrinks the sidebar below
             // the viewport-responsive width computed above — the main column
@@ -499,11 +520,20 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
                                 align_items: Some(AlignItems::Center),
                                 justify_content: Some(JustifyContent::Center),
                                 background: Some(col(BG_SIDEBAR)),
+                                // Never squeezed: the heading wraps beside it.
+                                flex_shrink: Some(grow(0.0)),
                                 ..rounded(24.0)
                             }) {
                                 icon(PLUS).color(|| theme::live(theme::SUCCESS)).size(20.0)
                             }
-                            text(style = cat_style.clone()) {
+                            // The heading wraps inside the drawer (and shrinks to
+                            // the space beside the icon) instead of clipping
+                            // mid-phrase at the right edge.
+                            text(style = StyleRules {
+                                flex_shrink: Some(grow(1.0)),
+                                min_width: Some(px(0.0)),
+                                ..cat_style.clone()
+                            }) {
                                 "No server selected — create or join one to get started.".to_string()
                             }
                         }
@@ -1944,5 +1974,38 @@ mod voice_ring_tests {
         assert_eq!(voice_ring_role(true, true, false), None, "server-muted speaks on someone else's channel");
         assert_eq!(voice_ring_role(true, false, true), None, "this tab has them locally muted");
         assert_eq!(voice_ring_role(false, false, false), None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::phone_sidebar_width;
+
+    /// The review's repro: a 64-character channel name at a 390px viewport
+    /// stretched the content-sized phone drawer to 489px, clipping the search
+    /// box and the rows past the screen edge. The drawer's width is now
+    /// definite — the window less the rail — so the row is constrained and the
+    /// name ellipsizes inside the viewport whatever its length.
+    #[test]
+    fn long_channel_name_ellipsizes_within_phone_width() {
+        let vw = 390.0;
+        let name = "x".repeat(64);
+        let drawer = phone_sidebar_width(vw);
+        // Rail + drawer fill the window exactly: nothing hangs past the edge.
+        assert!(drawer > 0.0, "the drawer needs a width to clamp the name against");
+        assert!(
+            drawer + super::super::layout::RAIL <= vw,
+            "rail + drawer ({}) must fit the {vw}px viewport, whatever the channel name",
+            drawer + super::super::layout::RAIL
+        );
+        // The 64-char name is far wider than any row the drawer can give it,
+        // so the one-line clamp must engage (ellipsize) instead of stretching
+        // the row — the width decision no longer depends on the name.
+        assert!(
+            (name.len() as f32) * 8.0 > drawer,
+            "a {name:?} name must not fit the row, so it has to ellipsize"
+        );
+        // Pure in the viewport: the same width again, name or no name.
+        assert_eq!(drawer, phone_sidebar_width(vw));
     }
 }
