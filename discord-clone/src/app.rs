@@ -1877,11 +1877,14 @@ fn app_shell(authed: Signal<bool>) -> Element {
             }
             // Painted last so it sits on top of everything when open.
             profile_region
-            notif_region
             shortcuts_region
             // Direct Messages (LIVE / backend): full-screen, same paint-last
             // idiom; an independent entry point (the mock DM screen is gone).
             live_dm_region
+            // User Settings paints after the DM screen: its gear lives in the
+            // profile bar the home/Friends view shows, so the settings screen
+            // must cover that screen instead of stacking under it.
+            notif_region
             // "Join a Server" overlay: full-screen, painted last so it sits on
             // top when open (collapses to zero size when closed).
             join_el
