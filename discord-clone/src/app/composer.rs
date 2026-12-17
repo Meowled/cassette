@@ -169,7 +169,9 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
         if let Some(live_cid) = live_chan.get() {
             gateway.send_message(
                 live_cid,
-                crate::custom_emoji::encode_draft(&body),
+                // Typed `:shortcode:` become the unicode emoji first; the
+                // server's own custom emoji still encode to `<:name:id>`.
+                crate::custom_emoji::encode_draft(&crate::emoji_shortcode::convert(&body)),
                 reply_target.get(),
                 inputs,
                 None,
