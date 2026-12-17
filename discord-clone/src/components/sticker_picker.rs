@@ -31,6 +31,14 @@ struct Group {
     stickers: Vec<Sticker>,
 }
 
+/// The open/close decision a composer popover toggle makes on a press that
+/// ends on it: the popover's open flag flips. Closing the other pickers is
+/// the caller's job (it writes signals); this part stays pure so the
+/// decision is unit-tested.
+pub(crate) fn sticker_open_condition(open: bool) -> bool {
+    !open
+}
+
 /// The sticker button: opens/closes the picker (closing the others first),
 /// beside the GIF and emoji buttons.
 #[component]
@@ -63,7 +71,7 @@ pub(crate) fn StickerButton(
                 for other in &close_others {
                     other.set(false);
                 }
-                on.set(!on.get());
+                on.set(sticker_open_condition(on.get()));
             }
             TouchResponse::CONSUMED
         })
@@ -347,6 +355,15 @@ mod tests {
             related_emoji: related.to_string(),
             image: format!("/media/{id}.png"),
         }
+    }
+
+    #[test]
+    fn sticker_open_condition() {
+        // A press that ends on a closed composer popover opens it; on an
+        // open one it closes it again - the same toggle the GIF and emoji
+        // buttons make inline in the composer.
+        assert!(super::sticker_open_condition(false));
+        assert!(!super::sticker_open_condition(true));
     }
 
     #[test]
