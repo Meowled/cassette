@@ -7,6 +7,8 @@
 mod data;
 mod style_helpers;
 mod app;
+#[cfg(test)]
+mod message_view;
 mod robot_hooks;
 mod auth;
 mod identity;

@@ -562,51 +562,36 @@ pub(super) fn message_body_piece(piece: &BodyPiece, emoji_size: crate::styles::B
     }
 }
 
-pub(super) fn message_body(body: &str) -> Element {
-    // A sticker message's row body is a marker for its sticker.
-    if let Some(s) = crate::sticker_msgs::from_body(body) {
-        return crate::sticker_msgs::view(&s);
+/// Splits a plain (non-Markdown) body into the lines it renders as: every
+/// `\n` starts a new line — a `\r\n` pair counts as one break — and leading
+/// and trailing blank lines are dropped so a pasted body does not grow empty
+/// rows. Interior blank lines stay, so paragraphs keep their gap.
+pub(crate) fn plain_render_lines(body: &str) -> Vec<String> {
+    let mut lines: Vec<String> = body
+        .split('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line))
+        .map(str::to_owned)
+        .collect();
+    while lines.first().map_or(false, |l| l.trim().is_empty()) {
+        lines.remove(0);
     }
-    // A body that is just a Giphy media link (a GIF sent from the picker, or
-    // a pasted one) shows as the animated image, sized from the link's
-    // `#WxH` fragment like an attachment.
-    if let Some((url, size)) = discord_server::gifs::gif_body(body) {
-        let (w, h) = attachment_box(size, mobile::media_max_width(ATTACHMENT_MAX_W), ATTACHMENT_MAX_H);
-        return ui! {
-            image(
-                src = url,
-                alt = "GIF".to_string(),
-                test_id = "gif-image",
-                style = StyleRules {
-                    width: Some(px(w)),
-                    height: Some(px(h)),
-                    flex_shrink: Some(grow(0.0)),
-                    object_fit: Some(ObjectFit::Contain),
-                    margin_top: Some(px(2.0)),
-                    ..rounded(8.0)
-                },
-            )
-        };
+    while lines.last().map_or(false, |l| l.trim().is_empty()) {
+        lines.pop();
     }
-    // A body that carries real Markdown syntax (emphasis, code, links, quotes,
-    // lists…) renders the WHOLE thing through the `markdown` SDK — one scene
-    // payload whose caps-generic handler builds the semantic DOM (styled runs,
-    // `<pre>` blocks, `<blockquote>`). Bodies with no Markdown sigils — every
-    // plain chat line, and every mock seed row — skip the SDK entirely and
-    // keep the exact node shape they had before, so plain messages keep their
-    // current metrics and grouped consecutive rows stay tight. A body
-    // carrying `||…||` spoilers keeps the spoiler path (SDK v1 has no spoiler
-    // construct); the two features never stack on one row.
-    // Markdown can't hold inline images, so custom emoji show as `:name:`.
-    let md_body = crate::custom_emoji::plain(body);
-    if body_needs_markdown(body) {
-        return Element::from(markdown::markdown(linkify_bare_urls(&md_body)).styles(md_chat_styles()));
-    }
+    lines
+}
+
+/// Splits a plain body into inline pieces in document order: each `||…||`
+/// pair becomes a spoiler piece and the slices around it become text runs,
+/// with mentions and custom emoji expanded inside the text. A body without
+/// markers is one plain run; an empty body stays an empty run so the row
+/// keeps its shape.
+fn plain_body_pieces(text: &str) -> Vec<BodyPiece> {
     // Split the body into `(is_spoiler, text)` runs. A `||…||` pair becomes a
     // spoiler run; the surrounding slices become plain runs. We walk the body
     // by finding each marker pair in turn so the runs stay in document order.
     let mut runs: Vec<(bool, String)> = Vec::new();
-    let chars: Vec<char> = body.chars().collect();
+    let chars: Vec<char> = text.chars().collect();
     let len = chars.len();
     let mut i = 0usize;
     let mut plain = String::new();
@@ -653,13 +638,7 @@ pub(super) fn message_body(body: &str) -> Element {
         // Empty body: render an empty string (keeps the row shape stable).
         runs.push((false, String::new()));
     }
-
-    // Only emoji (up to 27 custom ones): everything shows big.
-    let (rest, custom) = crate::custom_emoji::without_tokens(body);
-    let jumbo = if custom == 0 { is_emoji_only(body) } else { custom <= 27 && (rest.trim().is_empty() || is_emoji_only(&rest)) };
-    let emoji_size = if jumbo { crate::styles::BodyTextSize::EmojiOnly } else { crate::styles::BodyTextSize::Emoji };
-    let custom_px = if jumbo { 48.0 } else { 22.0 };
-    let pieces: Vec<BodyPiece> = runs
+    runs
         .iter()
         .flat_map(|(is_spoiler, text)| -> Vec<BodyPiece> {
             if *is_spoiler {
@@ -693,7 +672,91 @@ pub(super) fn message_body(body: &str) -> Element {
                     .collect()
             }
         })
-        .collect();
+        .collect()
+}
+
+/// One line of a multi-line body: the same inline flow a single-line body
+/// uses, so each line keeps the text metrics and wrapping it had.
+fn plain_line_row(pieces: &[BodyPiece], emoji_size: crate::styles::BodyTextSize, custom_px: f32) -> Element {
+    ui! {
+        view(style = crate::styles::MessageBodyFlow()) {
+            for (i, piece) in pieces.iter().enumerate(), key = i {
+                { message_body_piece(piece, emoji_size, custom_px) }
+            }
+        }
+    }
+}
+
+pub(super) fn message_body(body: &str) -> Element {
+    // A sticker message's row body is a marker for its sticker.
+    if let Some(s) = crate::sticker_msgs::from_body(body) {
+        return crate::sticker_msgs::view(&s);
+    }
+    // A body that is just a Giphy media link (a GIF sent from the picker, or
+    // a pasted one) shows as the animated image, sized from the link's
+    // `#WxH` fragment like an attachment.
+    if let Some((url, size)) = discord_server::gifs::gif_body(body) {
+        let (w, h) = attachment_box(size, mobile::media_max_width(ATTACHMENT_MAX_W), ATTACHMENT_MAX_H);
+        return ui! {
+            image(
+                src = url,
+                alt = "GIF".to_string(),
+                test_id = "gif-image",
+                style = StyleRules {
+                    width: Some(px(w)),
+                    height: Some(px(h)),
+                    flex_shrink: Some(grow(0.0)),
+                    object_fit: Some(ObjectFit::Contain),
+                    margin_top: Some(px(2.0)),
+                    ..rounded(8.0)
+                },
+            )
+        };
+    }
+    // A body that carries real Markdown syntax (emphasis, code, links, quotes,
+    // lists…) renders the WHOLE thing through the `markdown` SDK — one scene
+    // payload whose caps-generic handler builds the semantic DOM (styled runs,
+    // `<pre>` blocks, `<blockquote>`). Bodies with no Markdown sigils — every
+    // plain chat line, and every mock seed row — skip the SDK entirely and
+    // keep the exact node shape they had before, so plain messages keep their
+    // current metrics and grouped consecutive rows stay tight. A body
+    // carrying `||…||` spoilers keeps the spoiler path (SDK v1 has no spoiler
+    // construct); the two features never stack on one row.
+    // Markdown can't hold inline images, so custom emoji show as `:name:`.
+    let md_body = crate::custom_emoji::plain(body);
+    if body_needs_markdown(body) {
+        return Element::from(markdown::markdown(linkify_bare_urls(&md_body)).styles(md_chat_styles()));
+    }
+    // Only emoji (up to 27 custom ones): everything shows big.
+    let (rest, custom) = crate::custom_emoji::without_tokens(body);
+    let jumbo = if custom == 0 { is_emoji_only(body) } else { custom <= 27 && (rest.trim().is_empty() || is_emoji_only(&rest)) };
+    let emoji_size = if jumbo { crate::styles::BodyTextSize::EmojiOnly } else { crate::styles::BodyTextSize::Emoji };
+    let custom_px = if jumbo { 48.0 } else { 22.0 };
+    // A body carrying line breaks renders one flow row per line: the flow view
+    // lays its pieces out inline, so a `\n` inside a run would collapse.
+    // Leading and trailing blank lines are trimmed; a body with no `\n` keeps
+    // the single-flow rendering it had before.
+    if body.contains('\n') {
+        let lines = plain_render_lines(body);
+        let rows: Vec<Vec<BodyPiece>> = if lines.is_empty() {
+            // Only blank lines: render like an empty body.
+            vec![plain_body_pieces("")]
+        } else {
+            lines.iter().map(|line| plain_body_pieces(line)).collect()
+        };
+        return ui! {
+            view(style = StyleRules {
+                flex_direction: Some(FlexDirection::Column),
+                flex_grow: Some(grow(1.0)),
+                ..Default::default()
+            }) {
+                for (li, pieces) in rows.iter().enumerate(), key = li {
+                    { plain_line_row(pieces, emoji_size, custom_px) }
+                }
+            }
+        };
+    }
+    let pieces = plain_body_pieces(body);
 
     ui! {
         view(style = crate::styles::MessageBodyFlow()) {
@@ -705,6 +768,11 @@ pub(super) fn message_body(body: &str) -> Element {
             }
         }
     }
+}
+
+#[cfg(test)]
+mod plain_line_tests {
+    include!("plain_line_tests.rs");
 }
 
 #[cfg(test)]

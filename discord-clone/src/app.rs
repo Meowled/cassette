@@ -84,7 +84,7 @@ use crate::invite_modal::InviteModal;
 // Helpers split out of this file (see src/app/).
 mod time_fmt;
 pub(crate) use time_fmt::*;
-mod message_view;
+pub(crate) mod message_view;
 pub(crate) use message_view::*;
 mod reactions_ui;
 use reactions_ui::*;
