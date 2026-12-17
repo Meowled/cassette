@@ -39,6 +39,12 @@ pub(crate) fn list() -> Vec<ServerEmoji> {
     LIST.with(|l| l.borrow().clone())
 }
 
+/// Seed the list, for tests only.
+#[cfg(test)]
+pub(crate) fn set_list_for_test(list: Vec<ServerEmoji>) {
+    LIST.with(|l| *l.borrow_mut() = list);
+}
+
 fn by_id(id: i64) -> Option<ServerEmoji> {
     LIST.with(|l| l.borrow().iter().find(|e| e.id == id).cloned())
 }

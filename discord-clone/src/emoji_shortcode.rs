@@ -114,6 +114,14 @@ fn convert_plain(s: &str, server_names: &[String]) -> String {
     out
 }
 
+/// A draft about to be sent: typed `:shortcode:` become their glyph first,
+/// and the server's own emoji still encode to `<:name:id>` tokens. The send
+/// path and the edit-save sites all run this one function, so they cannot
+/// drift apart again.
+pub(crate) fn encode_draft(text: &str) -> String {
+    custom_emoji::encode_draft(&convert(text))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,6 +131,31 @@ mod tests {
         assert_eq!(convert(":smile:"), "\u{1F604}");
         assert_eq!(convert(":thumbsup:"), "\u{1F44D}");
         assert_eq!(convert("hi :smile: there"), "hi \u{1F604} there");
+    }
+
+    #[test]
+    fn custom_emoji_named_like_shortcode_wins() {
+        use crate::backend::ServerEmoji;
+        let seed = |names: Vec<(&str, i64)>| {
+            custom_emoji::set_list_for_test(
+                names
+                    .into_iter()
+                    .map(|(name, id)| ServerEmoji {
+                        id,
+                        server_id: 1,
+                        name: name.into(),
+                        image: format!("/media/{name}"),
+                    })
+                    .collect(),
+            )
+        };
+        seed(vec![("smile", 42)]);
+        // 'smile' is a server emoji now, so it stays `:smile:` for the
+        // encoder, which turns it into the token instead of the glyph.
+        assert_eq!(encode_draft("hi :smile:"), "hi <:smile:42>");
+        // No clash: the built-in shortcode still becomes its glyph.
+        assert_eq!(encode_draft(":thumbsup:"), "\u{1F44D}");
+        seed(vec![]);
     }
 
     #[test]

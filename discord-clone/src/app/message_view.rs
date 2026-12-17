@@ -1683,7 +1683,7 @@ pub(super) fn live_edit_row(
     let do_save = move || {
         let content = edit_text.get();
         if !content.trim().is_empty() {
-            gateway.edit_message(mid, crate::custom_emoji::encode_draft(&content));
+            gateway.edit_message(mid, crate::emoji_shortcode::encode_draft(&content));
         }
         editing_sig.set(None);
         edit_text.set(String::new());
@@ -1762,7 +1762,7 @@ pub(super) fn live_edit_row(
                 MsgAction::Save => {
                     let content = edit_text.get();
                     if !content.trim().is_empty() {
-                        gateway.edit_message(mid, crate::custom_emoji::encode_draft(&content));
+                        gateway.edit_message(mid, crate::emoji_shortcode::encode_draft(&content));
                     }
                     editing_sig.set(None);
                     edit_text.set(String::new());
