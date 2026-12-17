@@ -1784,6 +1784,7 @@ pub(crate) fn settings_layout(nav: Vec<Element>, panel: Element, close: Option<R
                     flex_shrink: Some(runtime_core::Tokenized::Literal(1.0)),
                     flex_basis: Some(px(if crate::app::mobile::settings_hidden(false) { 0.0 } else { 740.0 })),
                     width: crate::app::mobile::settings_hidden(false).then(|| px(0.0)),
+                    scrollbar: Some(runtime_core::ScrollbarVisibility::Hidden),
                     ..Default::default()
                 }) {
                     view(style = move || {
