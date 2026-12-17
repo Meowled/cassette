@@ -675,9 +675,38 @@ fn plain_body_pieces(text: &str) -> Vec<BodyPiece> {
         .collect()
 }
 
+/// One line of body text measures 17px as rendered — font-size 15 with the
+/// renderer's line metrics, so a two-line message is 34px tall. A blank line
+/// keeps this height so the gap survives instead of collapsing.
+pub(crate) const BLANK_LINE_HEIGHT_PX: f32 = 17.0;
+
+/// The min-height a line's row keeps so it does not collapse to zero. A
+/// blank line has no visible piece and its flow row would render at zero
+/// height; a line with content sizes to its text and keeps `None`.
+pub(crate) fn plain_line_min_height(line: &str) -> Option<f32> {
+    if line.is_empty() {
+        Some(BLANK_LINE_HEIGHT_PX)
+    } else {
+        None
+    }
+}
+
 /// One line of a multi-line body: the same inline flow a single-line body
-/// uses, so each line keeps the text metrics and wrapping it had.
-fn plain_line_row(pieces: &[BodyPiece], emoji_size: crate::styles::BodyTextSize, custom_px: f32) -> Element {
+/// uses, so each line keeps the text metrics and wrapping it had. A blank
+/// line has nothing to lay out, so its row keeps one line of height instead
+/// of collapsing.
+fn plain_line_row(line: &str, emoji_size: crate::styles::BodyTextSize, custom_px: f32) -> Element {
+    if let Some(min_height) = plain_line_min_height(line) {
+        // Blank line: a flow row with no visible piece collapses to zero
+        // height and the paragraph gap vanishes. Keep one line of height.
+        return ui! {
+            view(style = StyleRules {
+                min_height: Some(px(min_height)),
+                ..Default::default()
+            })
+        };
+    }
+    let pieces = plain_body_pieces(line);
     ui! {
         view(style = crate::styles::MessageBodyFlow()) {
             for (i, piece) in pieces.iter().enumerate(), key = i {
@@ -738,20 +767,23 @@ pub(super) fn message_body(body: &str) -> Element {
     // the single-flow rendering it had before.
     if body.contains('\n') {
         let lines = plain_render_lines(body);
-        let rows: Vec<Vec<BodyPiece>> = if lines.is_empty() {
+        if lines.is_empty() {
             // Only blank lines: render like an empty body.
-            vec![plain_body_pieces("")]
-        } else {
-            lines.iter().map(|line| plain_body_pieces(line)).collect()
-        };
+            let pieces = plain_body_pieces("");
+            return ui! {
+                view(style = crate::styles::MessageBodyFlow()) {
+                    { message_body_piece(&pieces[0], emoji_size, custom_px) }
+                }
+            };
+        }
         return ui! {
             view(style = StyleRules {
                 flex_direction: Some(FlexDirection::Column),
                 flex_grow: Some(grow(1.0)),
                 ..Default::default()
             }) {
-                for (li, pieces) in rows.iter().enumerate(), key = li {
-                    { plain_line_row(pieces, emoji_size, custom_px) }
+                for (li, line) in lines.iter().enumerate(), key = li {
+                    { plain_line_row(line, emoji_size, custom_px) }
                 }
             }
         };
