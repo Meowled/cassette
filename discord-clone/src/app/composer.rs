@@ -6,6 +6,45 @@ use super::*;
 use crate::gif_picker::{GifPicker, gif_button};
 use crate::sticker_picker::{StickerPicker, StickerButton};
 
+/// The composer text area's starting field height (px) — the height the
+/// single-line input used, so the bar's proportions do not change.
+const COMPOSER_MIN_HEIGHT: f32 = 40.0;
+/// The composer text area grows with the content up to this many lines of
+/// text, then scrolls inside itself.
+const COMPOSER_MAX_ROWS: u32 = 8;
+
+/// What an Enter-family key press does in the composer. The decision is a
+/// pure function of the key event so it is unit-testable without a DOM.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum EnterAction {
+    /// Plain Enter: send the message and swallow the key.
+    Send,
+    /// A modified Enter (Shift/Alt/Ctrl/Meta): do not send. The platform
+    /// default runs, which in the composer's text area inserts a newline
+    /// (Shift+Enter, Alt+Enter); Ctrl/Cmd+Enter types nothing.
+    Newline,
+    /// Not an Enter press the composer decides: another key, or Enter while
+    /// an IME composition is open (the composition owns it).
+    Other,
+}
+
+/// Decide what an Enter-family key press does. Pure: the caller maps the
+/// outcome to a `KeyOutcome`.
+pub(crate) fn enter_action(ev: &KeyEvent) -> EnterAction {
+    if ev.key != "Enter" {
+        return EnterAction::Other;
+    }
+    // An open IME composition owns Enter: it confirms the conversion.
+    if ev.composing {
+        return EnterAction::Other;
+    }
+    if ev.shift || ev.alt || ev.ctrl || ev.meta {
+        EnterAction::Newline
+    } else {
+        EnterAction::Send
+    }
+}
+
 /// One staged-attachment chip on the composer strip: the thumbnail and an
 /// ✕ that unstages just this entry. Keyed by the staged entry's id.
 fn attachment_chip_cell(k: i64, filename: String, url: String, rm: runtime_core::Signal<Vec<(i64, String, String, String)>>) -> Element {
@@ -118,25 +157,18 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
         align_items: Some(AlignItems::Center),
         ..rounded(8.0)
     };
-    // The text input fills the middle of the bar: transparent so the bar's
-    // own background reads as one surface. Its icon slots (the '+' and the
-    // smiley) sit inside the bar too — transparent chips that lighten
-    // (`BG_HOVER` fill, `INTERACTIVE` glyph) while hovered, the `nav_row`
-    // hover-chip pattern from `settings_suite`.
-    let input_style = StyleRules {
-        flex_grow: Some(grow(1.0)),
-        height: Some(px(40.0)),
-        padding_left: Some(px(12.0)),
-        padding_right: Some(px(12.0)),
-        background: Some(col("transparent")),
-        color: Some(col(TEXT)),
-        ..borderless_input()
-    };
+    // The composer input is a real multi-line text area: it fills the middle
+    // of the bar, transparent so the bar's own background reads as one
+    // surface, starts at the bar's 40px field height, and grows with the
+    // content up to `COMPOSER_MAX_ROWS` lines before it starts to scroll.
+    // Its icon slots (the '+' and the smiley) sit inside the bar too —
+    // transparent chips that lighten (`BG_HOVER` fill, `INTERACTIVE` glyph)
+    // while hovered, the `nav_row` hover-chip pattern from `settings_suite`.
 
     // One send action, fired by the Enter key on the composer (Discord has no
     // visible Send button — Enter is the only submit affordance). Every captured
     // signal/Rc is cloned behind an `Rc` so the handler can be `Fn` (callable
-    // from the `text_input on_key_down` closure).
+    // from the composer key handler).
     let send_composer = composer.clone();
     // Live-send handles: `gateway` is a `Copy` handle, so the (shared) `move`
     // handler can send over the global socket.
@@ -188,17 +220,19 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
     runtime_vocabulary::robot_only! {
         register_send_now_hook(on_send.clone());
     };
-    // Enter on the composer → send. Plain Enter only; Shift/Ctrl/Alt/Meta+
-    // Enter fall through to the platform default. `PreventDefault` stops the
-    // input's default Enter handling (no newline / no stray submit) now that
-    // we've taken the action.
+    // Enter on the composer → send on a plain Enter only (`enter_action`
+    // decides). Every other Enter falls through to the platform default,
+    // which in the composer's text area inserts a newline (Shift+Enter,
+    // Alt+Enter); Ctrl/Cmd+Enter types nothing. `PreventDefault` stops the
+    // text area's default Enter handling (no newline) now that we've sent.
     let send_key = on_send.clone();
     let on_enter = move |ev: &KeyEvent| {
-        if ev.key == "Enter" && !ev.shift && !ev.ctrl && !ev.alt && !ev.meta {
-            (send_key)();
-            KeyOutcome::PreventDefault
-        } else {
-            KeyOutcome::Default
+        match enter_action(ev) {
+            EnterAction::Send => {
+                (send_key)();
+                KeyOutcome::PreventDefault
+            }
+            EnterAction::Newline | EnterAction::Other => KeyOutcome::Default,
         }
     };
 
@@ -334,6 +368,9 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
             return KeyOutcome::Default;
         }
         match ev.key.as_str() {
+            // Shift+Enter is the newline key even while the list is open:
+            // only plain Enter (and Tab) act on the suggestion list.
+            "Enter" if ev.shift => KeyOutcome::Default,
             "Enter" | "Tab" => {
                 let list = ac_sugg.get().clone();
                 match list.get(hi as usize) {
@@ -661,6 +698,56 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
         (send_enter)(ev)
     };
 
+    // The composer input is a real multi-line text area: a modified Enter
+    // falls through to the platform default, which inserts a newline, and a
+    // pasted block keeps its newlines. It grows with the content up to
+    // `COMPOSER_MAX_ROWS` lines, then scrolls inside itself. `text_area`
+    // takes its placeholder at create time and the placeholder names the
+    // active channel, so a keyed switch rebuilds the input whenever that
+    // name changes. The handlers and the value signal are shared handles:
+    // the switch's render closure runs once per rebuild, and closures are
+    // not `Clone`.
+    let composer_key_rc: Rc<dyn Fn(&KeyEvent) -> KeyOutcome> = Rc::new(composer_key);
+    let update_on_type_rc: Rc<dyn Fn(String)> = Rc::new(update_on_type);
+    let composer_for_input = composer.clone();
+    let composer_input = switch(
+        {
+            let placeholder = composer_placeholder.read_only();
+            move || placeholder.get()
+        },
+        move |ph: &Option<String>| {
+            let mut builder = runtime_vocabulary::builders::text_area()
+                .value(composer_for_input.clone())
+                .on_change({
+                    let update = update_on_type_rc.clone();
+                    move |v: String| (update)(v)
+                })
+                .on_key_down({
+                    let key = composer_key_rc.clone();
+                    move |ev: &KeyEvent| (key)(ev)
+                })
+                .max_rows(COMPOSER_MAX_ROWS)
+                .style(StyleRules {
+                    // Starts at the bar's 40px field height and grows with
+                    // the content; the borderless-field recipe comes from
+                    // `borderless_input`, carrying over only the horizontal
+                    // padding, transparent fill, flex grow and default text
+                    // colour.
+                    flex_grow: Some(grow(1.0)),
+                    min_height: Some(px(COMPOSER_MIN_HEIGHT)),
+                    padding_left: Some(px(12.0)),
+                    padding_right: Some(px(12.0)),
+                    background: Some(col("transparent")),
+                    color: Some(col(TEXT)),
+                    ..borderless_input()
+                });
+            if let Some(placeholder) = ph {
+                builder = builder.placeholder(placeholder.clone());
+            }
+            builder.test_id("composer").build()
+        },
+    );
+
     // Per-icon hover chips inside the bar (the `nav_row` pattern in
     // `settings_suite`: a `hovered` signal fed by `on_hover`, read by the
     // slot's style and its glyph colour).
@@ -726,7 +813,7 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
                     }
                     TouchResponse::CONSUMED
                 })
-                text_input(value = composer, on_change = update_on_type, placeholder_reactive = composer_placeholder.read_only(), style = input_style, test_id = "composer").on_key_down(composer_key)
+                { composer_input }
                 // GIF = open/close the GIF picker (closes the emoji one,
                 // like the reference app). Chip shared with the DM composer.
                 // Hidden when the backend has no GIF service.
@@ -824,4 +911,45 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
         }
     };
     ComposerParts { composer_area }
+}
+
+#[cfg(test)]
+mod tests {
+    use runtime_core::KeyEvent;
+
+    use super::{enter_action, EnterAction};
+
+    #[test]
+    fn plain_enter_still_sends() {
+        // A plain Enter on the composer sends the message.
+        assert_eq!(enter_action(&KeyEvent::new("Enter")), EnterAction::Send);
+    }
+
+    #[test]
+    fn shift_enter_inserts_newline() {
+        // Shift+Enter does not send: the platform default runs and inserts
+        // a newline. The other modifiers behave the same way.
+        let shift = KeyEvent { shift: true, ..KeyEvent::new("Enter") };
+        assert_eq!(enter_action(&shift), EnterAction::Newline);
+        let ctrl = KeyEvent { ctrl: true, ..KeyEvent::new("Enter") };
+        assert_eq!(enter_action(&ctrl), EnterAction::Newline);
+        let alt = KeyEvent { alt: true, ..KeyEvent::new("Enter") };
+        assert_eq!(enter_action(&alt), EnterAction::Newline);
+        let meta = KeyEvent { meta: true, ..KeyEvent::new("Enter") };
+        assert_eq!(enter_action(&meta), EnterAction::Newline);
+        // An open IME composition owns Enter: neither send nor newline.
+        let composing = KeyEvent { composing: true, ..KeyEvent::new("Enter") };
+        assert_eq!(enter_action(&composing), EnterAction::Other);
+        // Keys that are not Enter are not this layer's business.
+        assert_eq!(enter_action(&KeyEvent::new("a")), EnterAction::Other);
+    }
+
+    #[test]
+    fn pasted_newlines_survive() {
+        // A pasted multi-line block flows through the composer's value into
+        // the send path unchanged: the only text transform on send is the
+        // custom-emoji draft encoder, and it keeps every newline.
+        let pasted = "first line\nsecond line\n\n- bullet\n| col a | col b |\n";
+        assert_eq!(crate::custom_emoji::encode_draft(pasted), pasted);
+    }
 }
