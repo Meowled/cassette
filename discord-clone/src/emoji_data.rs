@@ -2012,6 +2012,16 @@ pub fn find(glyph: &str) -> Option<&'static Emoji> {
     all_emojis().find(|e| e.glyph == glyph)
 }
 
+/// Whether `name` collides with a built-in shortcode: an exact,
+/// case-insensitive match against the table's names. Only an exact match
+/// collides — a substring of a built-in name (e.g. "heart" for "heart_eyes")
+/// stays available. Custom emoji upload/rename rejects colliding names so
+/// `:name:` stays unambiguous; existing custom emoji keep working regardless.
+pub fn collides_with_builtin(name: &str) -> bool {
+    let name = name.to_lowercase();
+    all_emojis().any(|e| e.name == name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2040,5 +2050,32 @@ mod tests {
         assert!(matches(":+1", thumbs) || matches("thumbsup", thumbs));
         assert!(matches("", thumbs));
         assert!(!matches("zebra", thumbs));
+    }
+
+    #[test]
+    fn rejects_exact_builtin_name() {
+        assert!(collides_with_builtin("smile"));
+        assert!(collides_with_builtin("heart_eyes"));
+    }
+
+    #[test]
+    fn allows_non_clashing_name() {
+        assert!(!collides_with_builtin("my_custom_emoji"));
+        assert!(!collides_with_builtin(""));
+    }
+
+    #[test]
+    fn collision_check_is_case_insensitive() {
+        assert!(collides_with_builtin("SMILE"));
+        assert!(collides_with_builtin("Smile"));
+        assert!(!collides_with_builtin("SMUDGE"));
+    }
+
+    #[test]
+    fn allows_substring_of_builtin_name() {
+        // Only an exact match collides: "smi" is a substring of the
+        // builtin "smile" but not a name itself, so it stays available.
+        assert!(!collides_with_builtin("smi"));
+        assert!(!collides_with_builtin("smil"));
     }
 }
