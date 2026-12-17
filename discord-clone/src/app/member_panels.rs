@@ -4,6 +4,7 @@
 
 use crate::theme;
 use super::*;
+use runtime_core::primitives::portal::ViewportRect;
 
 /// The live member row's avatar chip size (px): the same 32px circle the
 /// mock `member_row` and the user panel draw.
@@ -41,6 +42,44 @@ pub(super) fn live_member_roster(
     names
 }
 
+/// Whether a measured row rect is a usable menu anchor: a node that is
+/// detached, hidden or not yet laid out measures zero in BOTH dimensions
+/// (the framework's own degeneracy criterion — the portal handler keeps the
+/// last rect only "when the trigger disappears or measures zero in both
+/// dimensions"). Placing the menu from such a measurement puts it at the
+/// window's top-left origin (the backend computes top = 0 + 0 + offset,
+/// left = 0), so the measurement is reported as unmeasurable instead and
+/// the backend keeps its centered fallback, then tracks the row again once
+/// it lays out. A caret-like zero-width, positive-height measurement stays
+/// usable.
+pub(super) fn row_menu_rect_is_usable(rect: &ViewportRect) -> bool {
+    rect.width != 0.0 || rect.height != 0.0
+}
+
+/// The anchor rect for a row action menu: `None` when the row cannot be
+/// measured (an unfilled ref — the row has not mounted) or its measurement
+/// is degenerate (zero in both dimensions, [`row_menu_rect_is_usable`]).
+/// [`action_menu`] mounts its overlay through [`chan_menu_anchor`], so the
+/// channel-row Rename/Delete menu never lands on the window origin; pinned
+/// by `chan_menu_anchor_rule_pinned` in `sidebar.rs`.
+pub(super) fn usable_menu_rect(rect: Option<ViewportRect>) -> Option<ViewportRect> {
+    rect.filter(|r| row_menu_rect_is_usable(r))
+}
+
+/// The anchor for the row action menus (channel rows, category headers,
+/// member rows — everything [`action_menu`] renders): the ROW's own
+/// viewport rect, measured by the framework from the `Ref<ViewHandle>`
+/// bound to the row. The opening event's coordinates are never read — the
+/// row's/gear's touch handler only sets the open signal — so a touch,
+/// keyboard or synthetic event without usable coordinates anchors exactly
+/// the same as a real one. When the row cannot be measured the anchor
+/// reports `None` ([`usable_menu_rect`]) and the web backend centers the
+/// overlay until the first real measurement, then tracks the row.
+fn chan_menu_anchor(row: Ref<ViewHandle>) -> AnchorTarget {
+    let inner = AnchorTarget::from(row);
+    AnchorTarget::from_fn(move || usable_menu_rect(inner.rect()))
+}
+
 /// A small popup action menu anchored below a target element (the member-
 /// row / channel-row context menu Discord opens from a row tap). Rendered by
 /// a `switch` keyed on a SHARED `Signal<Option<i64>>` — the row's tap handler
@@ -73,7 +112,7 @@ pub(super) fn action_menu(
             let rows = rows.clone();
             ui! {
                 anchored_overlay(
-                    target = AnchorTarget::from(anchor),
+                    target = chan_menu_anchor(anchor),
                     side = ElementSide::Below,
                     align = ElementAlign::Start,
                     offset = 6.0,

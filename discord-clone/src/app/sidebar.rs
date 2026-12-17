@@ -2009,3 +2009,42 @@ mod tests {
         assert_eq!(drawer, phone_sidebar_width(vw));
     }
 }
+
+/// Pins the channel-row Rename/Delete menu's anchor rule: the anchor is the
+/// ROW's own measured viewport rect (the `Ref<ViewHandle>` bound to the row,
+/// via `chan_menu_anchor` in member_panels.rs) — never the opening event's
+/// coordinates, and never a fixed default — and a row that cannot be
+/// measured reports NO anchor at all, so the backend centers the overlay and
+/// tracks the row instead of placing the menu at the window origin. The
+/// message menu and the section menu are separate surfaces and are not
+/// covered here.
+#[test]
+fn chan_menu_anchor_rule_pinned() {
+    use crate::app::member_panels::{row_menu_rect_is_usable, usable_menu_rect};
+    use runtime_core::primitives::portal::ViewportRect;
+
+    let rect = |x: f32, y: f32, w: f32, h: f32| ViewportRect { x, y, width: w, height: h };
+
+    // A laid-out row supplies a usable rect: the menu anchors to it.
+    let laid_out = rect(24.0, 320.0, 200.0, 34.0);
+    assert!(row_menu_rect_is_usable(&laid_out), "a real row rect is a usable anchor");
+    assert_eq!(usable_menu_rect(Some(laid_out)), Some(laid_out));
+
+    // An unfilled ref (the row has not mounted) has no rect at all: no
+    // anchor, so the backend keeps its centered fallback.
+    assert_eq!(usable_menu_rect(None), None, "an unmeasured row yields no anchor");
+
+    // The degenerate measurement that would mount the menu at the window
+    // origin: a detached/hidden node measures zero in BOTH dimensions. It
+    // must NOT become an anchor.
+    let zero = rect(0.0, 0.0, 0.0, 0.0);
+    assert!(!row_menu_rect_is_usable(&zero), "a zero-by-zero rect is not a usable anchor");
+    assert_eq!(usable_menu_rect(Some(zero)), None, "a zero rect is rejected, not placed at (0,0)");
+
+    // A zero-WIDTH but positive-height caret-like measurement stays usable
+    // (the framework's own exception), so the rule only rejects the
+    // both-dimensions-zero case.
+    let caret = rect(40.0, 80.0, 0.0, 18.0);
+    assert!(row_menu_rect_is_usable(&caret), "a zero-width, positive-height rect is usable");
+    assert_eq!(usable_menu_rect(Some(caret)), Some(caret));
+}
