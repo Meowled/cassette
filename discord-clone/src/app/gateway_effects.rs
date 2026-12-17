@@ -493,11 +493,8 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                 let clear_buf = typing_buf.clone();
                 let clear_rev = typing_rev.clone();
                 after_ms_detached(5_000, move || {
-                    let should_clear = {
-                        let map = clear_buf.borrow();
-                        map.get(&channel_id).map(|e| e.2 == new_gen).unwrap_or(false)
-                    };
-                    if should_clear {
+                    let stored_gen = clear_buf.borrow().get(&channel_id).map(|e| e.2);
+                    if typing_clear_is_due(stored_gen, new_gen) {
                         clear_buf.borrow_mut().remove(&channel_id);
                         clear_rev.set(clear_rev.get() + 1);
                     }
@@ -797,4 +794,33 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
     );
 
     GatewayEffectsParts { gateway_incoming_effect, mention_reset_effect }
+}
+
+/// Pure expiry decision for a pending `live_typing` clear: the clear is
+/// due only while the channel's entry still carries the generation the
+/// clear was scheduled for. A newer Typing frame bumps the stored `gen`
+/// and turns this (older) clear into a no-op — that frame schedules its
+/// own timer. A missing entry is a no-op too.
+fn typing_clear_is_due(stored_gen: Option<i64>, scheduled_gen: i64) -> bool {
+    stored_gen == Some(scheduled_gen)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::typing_clear_is_due;
+
+    /// Pins the typing-indicator expiry rule. The 5-second detached timer
+    /// is the only expiry path — the server sends no typing-stop event —
+    /// so these three cases are the whole rule: the clear removes the
+    /// entry only if no newer Typing frame has arrived since it was
+    /// scheduled (stored `gen` still equals the scheduled `gen`).
+    #[test]
+    fn typing_entry_expiry_is_pinned() {
+        // No newer frame: the entry is still the one the clear was for.
+        assert!(typing_clear_is_due(Some(3), 3));
+        // A newer frame bumped the generation: this clear is stale, no-op.
+        assert!(!typing_clear_is_due(Some(4), 3));
+        // The entry is already gone: no-op.
+        assert!(!typing_clear_is_due(None, 3));
+    }
 }
