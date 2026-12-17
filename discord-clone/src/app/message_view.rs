@@ -928,6 +928,7 @@ pub(super) fn looks_like_markdown(body: &str) -> bool {
     {
         return true;
     }
+    let mut prev: Option<&str> = None;
     for line in body.split('\n') {
         let t = line.trim_start();
         if t.starts_with("#") || t.starts_with(">") || t.starts_with("- ")
@@ -941,8 +942,40 @@ pub(super) fn looks_like_markdown(body: &str) -> bool {
         if !ds.is_empty() && t[ds.len()..].starts_with(". ") {
             return true;
         }
+        // GFM pipe table: a row holding pipes whose NEXT line is a delimiter
+        // row (`|---|---|`, `:---:`, …). A lone pipe or a header without its
+        // delimiter stays plain.
+        if let Some(p) = prev {
+            if p.contains('|') && is_table_delimiter_row(t) {
+                return true;
+            }
+        }
+        prev = Some(line);
     }
     false
+}
+
+/// Whether a line is a GFM table delimiter row: optional outer pipes and
+/// cells of dashes with an optional alignment colon on each side
+/// (`|---|---|`, `:---`, `--- :`). At least one dash must appear.
+fn is_table_delimiter_row(line: &str) -> bool {
+    let t = line.trim();
+    let t = t.strip_prefix('|').unwrap_or(t);
+    let t = t.strip_suffix('|').unwrap_or(t);
+    let mut seen_dash = false;
+    for cell in t.split('|') {
+        let c = cell.trim();
+        if c.is_empty() {
+            return false;
+        }
+        let c = c.strip_prefix(':').unwrap_or(c);
+        let c = c.strip_suffix(':').unwrap_or(c);
+        if c.is_empty() || !c.chars().all(|ch| ch == '-') {
+            return false;
+        }
+        seen_dash = true;
+    }
+    seen_dash
 }
 
 /// Extract a `LinkEmbedPreview` prop pair `(host, mock_title)` from a message
@@ -1868,7 +1901,7 @@ mod buffer_tests {
 
 #[cfg(test)]
 mod markdown_detection_tests {
-    use super::looks_like_markdown;
+    use super::{body_needs_markdown, looks_like_markdown};
 
     #[test]
     fn inline_sigils_route_to_markdown() {
@@ -1908,6 +1941,32 @@ mod markdown_detection_tests {
     fn an_empty_body_is_not_markdown() {
         assert!(!looks_like_markdown(""));
         assert!(!looks_like_markdown("   "));
+    }
+
+    #[test]
+    fn pipes_table_routes_to_markdown() {
+        // The staging visual-review case: a GFM pipe table must route through
+        // the Markdown renderer so a real <table> comes out, not literal bars.
+        let body = "| item | qty |\n|---|---|\n| pens | 3 |";
+        assert!(body_needs_markdown(body), "{body:?} is a pipe table");
+        assert!(looks_like_markdown("| a | b |\n|:--|--:|\n| 1 | 2 |"), "aligned delimiters count");
+        assert!(looks_like_markdown("| a | b |\n:--- | ---"), "outer pipes optional");
+    }
+
+    #[test]
+    fn single_pipe_is_not_markdown() {
+        // One stray pipe is prose: without a delimiter row after it there is
+        // no table to render.
+        assert!(!looks_like_markdown("a | b"));
+        assert!(!body_needs_markdown("a | b"));
+    }
+
+    #[test]
+    fn prose_with_pipes_is_not_markdown() {
+        // Pipes scattered through prose lines stay plain text.
+        let body = "the pipe | key\nseparates | regex\nalternatives";
+        assert!(!body_needs_markdown(body), "{body:?} is prose with pipes");
+        assert!(!looks_like_markdown("x | y\nz | w"));
     }
 }
 
