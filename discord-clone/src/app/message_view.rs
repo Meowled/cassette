@@ -1149,6 +1149,10 @@ pub(super) fn link_preview_props(body: &str) -> Option<(String, String)> {
 /// `None`).
 pub(crate) type AuthorPress = Rc<dyn Fn(&TouchEvent) -> TouchResponse>;
 
+/// Vertical gap between two consecutive messages inside one author group
+/// (P3-10): the grouped box's own padding alone leaves the bodies touching.
+pub(crate) const GROUPED_ROW_GAP_PX: f32 = 3.0;
+
 pub(crate) fn message_row(
     author: &str,
     color: &str,
@@ -1193,8 +1197,9 @@ pub(crate) fn message_row(
         // where the name would start: 16px pad + 40px avatar + 10px gap.
         // The left gutter stays empty at rest; hovering the row reveals the
         // message's time there (Discord's convention), so consecutive rows
-        // read as one author's block without losing their timestamps. The
-        // `hovered` signal is driven by this box's own `on_hover`; the
+        // read as one author's block without losing their timestamps. Consecutive
+        // grouped rows are separated by `GROUPED_ROW_GAP_PX` so the bodies do
+        // not touch. The `hovered` signal is driven by this box's own `on_hover`; the
         // gutter time anchors to the row's `Position::Relative` wrapper
         // (`message_row_with_actions`), 16px inside its left edge.
         let hovered = signal(false);
@@ -1205,18 +1210,20 @@ pub(crate) fn message_row(
             _ => when.clone(),
         };
         return ui! {
-            view(style = crate::styles::MessageGroupedBox(), on_hover = move |on: bool| hovered.set(on)) {
-                { message_body(body) }
-                if edited { EditedLabel() }
-                if hovered.get() {
-                    text(style = StyleRules {
-                        position: Some(Position::Absolute),
-                        left: Some(px(16.0)),
-                        top: Some(px(4.0)),
-                        font_size: Some(px(11.0)),
-                        color: Some(col(crate::theme::TEXT_FAINT)),
-                        ..Default::default()
-                    }) { clock.clone() }
+            view(style = StyleRules { margin_top: Some(px(GROUPED_ROW_GAP_PX)), ..Default::default() }) {
+                view(style = crate::styles::MessageGroupedBox(), on_hover = move |on: bool| hovered.set(on)) {
+                    { message_body(body) }
+                    if edited { EditedLabel() }
+                    if hovered.get() {
+                        text(style = StyleRules {
+                            position: Some(Position::Absolute),
+                            left: Some(px(16.0)),
+                            top: Some(px(4.0)),
+                            font_size: Some(px(11.0)),
+                            color: Some(col(crate::theme::TEXT_FAINT)),
+                            ..Default::default()
+                        }) { clock.clone() }
+                    }
                 }
             }
         };
@@ -1903,6 +1910,13 @@ mod grouping_tests {
     #[test]
     fn out_of_order_never_groups() {
         assert!(!same_group("alice", 1_000_000, "alice", 999_999));
+    }
+
+    /// P3-10: the gap between consecutive grouped rows is a single small
+    /// fixed constant (2–4 px), not a theme- or content-dependent value.
+    #[test]
+    fn grouped_rows_gap_is_small_and_fixed() {
+        assert!(GROUPED_ROW_GAP_PX >= 2.0 && GROUPED_ROW_GAP_PX <= 4.0);
     }
 }
 
