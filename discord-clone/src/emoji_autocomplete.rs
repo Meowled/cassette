@@ -145,7 +145,11 @@ impl EmojiSuggestion {
 }
 
 /// The suggestion rows for `query`: the active server's custom emoji first
-/// (the row marks them), then the built-in table, at most eight rows.
+/// (the row marks them), then the built-in table ranked by relevance — names
+/// starting with the query, then names containing it, then keyword (alias)
+/// matches, table order within a tier — at most eight rows. A keyword-only
+/// match never outranks a name match, and rows that do not match at all are
+/// never padded in.
 pub(crate) fn suggestions(query: &str, custom: &[ServerEmoji]) -> Vec<EmojiSuggestion> {
     const MAX_ROWS: usize = 8;
     let q = query.to_lowercase();
@@ -162,16 +166,33 @@ pub(crate) fn suggestions(query: &str, custom: &[ServerEmoji]) -> Vec<EmojiSugge
             });
         }
     }
+    // `emoji_data::matches` decides what matches (name or keyword,
+    // case-insensitive); the tier only decides the order, so `:smi` surfaces
+    // emoji whose name starts with "smi" before ones that merely carry the
+    // keyword "smiling".
+    let mut prefix: Vec<&'static crate::emoji_data::Emoji> = Vec::new();
+    let mut substring: Vec<&'static crate::emoji_data::Emoji> = Vec::new();
+    let mut keyword: Vec<&'static crate::emoji_data::Emoji> = Vec::new();
     for e in crate::emoji_data::all_emojis() {
+        if !crate::emoji_data::matches(&q, e) {
+            continue;
+        }
+        if e.name.starts_with(&q) {
+            prefix.push(e);
+        } else if e.name.contains(&q) {
+            substring.push(e);
+        } else {
+            keyword.push(e);
+        }
+    }
+    for e in prefix.into_iter().chain(substring).chain(keyword) {
         if out.len() >= MAX_ROWS {
             break;
         }
-        if crate::emoji_data::matches(&q, e) {
-            out.push(EmojiSuggestion::BuiltIn {
-                name: e.name,
-                glyph: e.glyph,
-            });
-        }
+        out.push(EmojiSuggestion::BuiltIn {
+            name: e.name,
+            glyph: e.glyph,
+        });
     }
     out
 }
@@ -311,5 +332,51 @@ mod tests {
             .find(|s| matches!(s, EmojiSuggestion::BuiltIn { name, .. } if *name == "grinning"))
             .expect("grinning is in the built-in table");
         assert_eq!(grin.insertion(), "😀");
+    }
+
+    #[test]
+    fn smi_query_does_not_return_grinning() {
+        // QA integration-2 check 6: `:smi` must not list grinning, grin,
+        // laughing or rofl — their names do not contain "smi"; they only
+        // carry the keyword "smiling". The built-in table has nine names
+        // starting with "smi", so the eight-row cap fills with prefix
+        // matches before any keyword-only row could appear.
+        let sugg = suggestions("smi", &[]);
+        let names: Vec<&str> = sugg.iter().map(|s| s.name()).collect();
+        for bad in ["grinning", "grin", "laughing", "rofl"] {
+            assert!(
+                !names.contains(&bad),
+                "`:smi` must not suggest {bad}; got {names:?}"
+            );
+        }
+        assert!(
+            names.iter().all(|n| n.starts_with("smi")),
+            "every row should match the query by name prefix; got {names:?}"
+        );
+    }
+
+    #[test]
+    fn ranking_prefers_prefix_then_substring_then_keyword() {
+        // `smilin` matches by name prefix: smiling_face_with_hearts,
+        // smiling_face_with_tear, smiling_imp; by name substring only:
+        // slightly_smiling_face, kissing_smiling_eyes; by keyword only
+        // ("smiling"): grinning, smiley, smile, ... Rows come back tier by
+        // tier, table order within a tier, and the eight-row cap cuts the
+        // keyword tail — a keyword-only row never precedes a name match.
+        let sugg = suggestions("smilin", &[]);
+        let names: Vec<&str> = sugg.iter().map(|s| s.name()).collect();
+        assert_eq!(
+            names,
+            vec![
+                "smiling_face_with_hearts",
+                "smiling_face_with_tear",
+                "smiling_imp",
+                "slightly_smiling_face",
+                "kissing_smiling_eyes",
+                "grinning",
+                "smiley",
+                "smile",
+            ]
+        );
     }
 }
