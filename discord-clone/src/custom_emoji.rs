@@ -102,7 +102,7 @@ pub(crate) fn split(text: &str) -> Vec<Piece> {
 
 /// Apply `f` to the parts of `text` outside code (``` blocks and `spans`),
 /// keeping the code as it is.
-fn outside_code(text: &str, f: impl Fn(&str) -> String) -> String {
+pub(crate) fn outside_code(text: &str, f: impl Fn(&str) -> String) -> String {
     let mut out = String::new();
     for (i, block) in text.split("```").enumerate() {
         if i > 0 {

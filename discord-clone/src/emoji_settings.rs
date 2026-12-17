@@ -46,6 +46,10 @@ fn emoji_row(
         if new == original {
             return;
         }
+        if crate::emoji_data::collides_with_builtin(&new) {
+            error.set("That name is used by a standard emoji; pick another.".to_string());
+            return;
+        }
         let al = al_rename.clone();
         runtime_core::spawn_then_in(
             &al.clone(),
@@ -125,6 +129,10 @@ pub fn emoji_section(server_id: Option<i64>) -> Element {
         let n = name.get().trim().to_string();
         if !name_ok(&n) {
             error.set("Name it first: 2–32 letters, digits or underscores".to_string());
+            return;
+        }
+        if crate::emoji_data::collides_with_builtin(&n) {
+            error.set("That name is used by a standard emoji; pick another.".to_string());
             return;
         }
         busy.set(true);
