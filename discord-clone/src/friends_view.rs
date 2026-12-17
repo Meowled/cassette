@@ -212,6 +212,16 @@ fn friend_row(name: String, avatar: Option<String>, actions: Vec<Element>) -> El
     }
 }
 
+/// The explanatory sentence for a tab's empty state, so every tab says why it
+/// is empty and what the user can do next.
+fn empty_hint_text(tab: u8) -> &'static str {
+    match tab {
+        0 => "No friends are online right now.",
+        1 => "You have no friends yet. Use Add Friend to send a request.",
+        _ => "No pending friend requests.",
+    }
+}
+
 /// A centered muted hint with an icon above it (shown when a tab or list is
 /// empty): the glyph gives the empty space something to say beyond a bare
 /// sentence. `glyph` is an `icons_lucide` name.
@@ -575,12 +585,7 @@ pub fn friends_screen(
                 out
             };
             if row_elems.is_empty() {
-                let hint =
-                    match *tab {
-                        0u8 => "No friends online".to_string(),
-                        1u8 => "No friends yet".to_string(),
-                        _ => "No pending requests".to_string(),
-                    };
+                let hint = empty_hint_text(*tab).to_string();
                 return ui! {
                     view(style = StyleRules {
                         flex_grow: Some(grow(1.0)),
@@ -671,7 +676,7 @@ pub fn friends_screen(
 
 #[cfg(test)]
 mod tests {
-    use super::{add_friend_sent_line, add_username_draft, ADD_USERNAME_PROMPT};
+    use super::{add_friend_sent_line, add_username_draft, empty_hint_text, ADD_USERNAME_PROMPT};
 
     // Send trims the draft, asks for a username when it trims to empty (the
     // backend call never carries a blank username), and confirms an accepted
@@ -691,5 +696,17 @@ mod tests {
             add_friend_sent_line("alice"),
             "Friend request sent to alice."
         );
+    }
+
+    // Each tab's empty state carries its own explanatory sentence.
+    #[test]
+    fn empty_hint_text_per_tab() {
+        assert_eq!(empty_hint_text(0), "No friends are online right now.");
+        assert_eq!(
+            empty_hint_text(1),
+            "You have no friends yet. Use Add Friend to send a request."
+        );
+        assert_eq!(empty_hint_text(2), "No pending friend requests.");
+        assert_eq!(empty_hint_text(9), "No pending friend requests.");
     }
 }
