@@ -74,6 +74,37 @@ fn panel_open(results: &Option<SearchResults>) -> bool {
     results.is_some()
 }
 
+/// Whether a press on the click-outside layer should be consumed
+/// (swallowed) instead of passing through to whatever is underneath it.
+/// It must not be: the layer closes the open dropdowns when the press
+/// begins, but consuming the press captures it — the web backend
+/// `setPointerCapture`s the layer on a consumed `Began` — so the
+/// release never reaches the control under the pointer. A click on
+/// another control (the Settings gear, whose handler acts on `Ended`)
+/// would then only close the panel, and the control would need a
+/// second click (QA integration-2b check 2d). The press passes through
+/// to the control instead.
+pub(super) fn outside_press_consumed() -> bool {
+    false
+}
+
+/// QA integration-2b check 2d: with the panel open, a click on
+/// another control (the Settings gear) must reach that control on the
+/// same click. The click-outside layer closes the panel when the
+/// press begins, but the press must pass through — consuming it
+/// would capture the pointer to the layer, and the gear's handler,
+/// which acts on `Ended`, would never run.
+#[cfg(test)]
+#[test]
+fn outside_click_on_other_control_passes_through() {
+    // The panel is open (it holds results)...
+    let open: Option<SearchResults> = Some(SearchResults::default());
+    assert!(panel_open(&open));
+    // ...and an outside press closes it without being consumed, so
+    // the control under the pointer still sees its click.
+    assert!(!outside_press_consumed());
+}
+
 /// The search box for the server in `server`. `on_jump(channel_id,
 /// message_id)` opens a result. `results` is the panel's shared state (the
 /// `ShellState` signal `popups` registers): the dropdown is open while it

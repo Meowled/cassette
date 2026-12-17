@@ -217,7 +217,18 @@ pub(super) fn build(s: &ShellState) -> PopupsParts {
                             }
                         }
                     }
-                    TouchResponse::CONSUMED
+                    // The close above is a signal write; the press itself
+                    // passes through to whatever is underneath. Consuming
+                    // it would capture the pointer to this layer (the web
+                    // backend captures on a consumed `Began`), so the
+                    // release would never reach the control under the
+                    // pointer — a click on the Settings gear would only
+                    // close the panel (see `search::outside_press_consumed`).
+                    if super::search::outside_press_consumed() {
+                        TouchResponse::CONSUMED
+                    } else {
+                        TouchResponse::IGNORED
+                    }
                 })
             }
         })
