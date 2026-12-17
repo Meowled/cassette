@@ -21,6 +21,9 @@ mod pins;
 // live (persisted, synced) half of the reaction feature; the mock rows stay
 // session-local. Same thin-stub shape as `pins.rs`.
 mod reactions;
+// `:shortcode:` autocomplete for the composer: the pure context scan and the
+// suggestion list (custom server emoji first), built on the mention dropdown.
+mod emoji_autocomplete;
 // Static Unicode emoji table for the picker — names + keywords + categories.
 mod emoji_data;
 mod typing_indicator;

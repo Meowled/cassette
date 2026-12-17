@@ -5,6 +5,7 @@ use crate::theme;
 use super::*;
 use crate::gif_picker::{GifPicker, gif_button};
 use crate::sticker_picker::{StickerPicker, StickerButton};
+use crate::emoji_autocomplete::EmojiSuggestion;
 
 /// The composer text area's starting field height (px) — the height the
 /// single-line input used, so the bar's proportions do not change.
@@ -293,6 +294,36 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
         ac_sugg.set(list);
     });
     let recompute2 = recompute.clone();
+    // --- :emoji: autocomplete (live mode) --------------------------------
+    // The same machinery as the @-mention dropdown above: `update_on_type`
+    // recomputes from the composer text, the pure context scan
+    // (`emoji_autocomplete::shortcode_context`) decides whether the text ends
+    // with an open `:shortcode` token (not `10:30`, not inside a URL or code),
+    // and the popup (`emoji_ac_el` below) is the mention dropdown's
+    // absolutely-positioned list. The active server's custom emoji come first
+    // and are marked; built-ins come from `emoji_data`. Plain signals — the
+    // key handler, the rows and the popup all read the same handles.
+    let emoji_query: Signal<String> = signal(String::new());
+    let emoji_sugg: Signal<Vec<EmojiSuggestion>> = signal(Vec::new());
+    let emoji_hi: Signal<i64> = signal(0);
+    let emoji_composer_sig = composer.clone();
+    // Recompute the suggestion rows from the current composer text and reset
+    // the highlight, exactly like the mention `recompute` above.
+    let emoji_recompute = Rc::new(move || {
+        let text = emoji_composer_sig.get();
+        let (query, list) = match crate::emoji_autocomplete::shortcode_context(&text) {
+            None => (String::new(), Vec::new()),
+            Some(q) => {
+                let list =
+                    crate::emoji_autocomplete::suggestions(&q, &crate::custom_emoji::list());
+                (q, list)
+            }
+        };
+        emoji_query.set(query);
+        emoji_hi.set(0);
+        emoji_sugg.set(list);
+    });
+    let emoji_recompute2 = emoji_recompute.clone();
     // Throttle for the outbound Typing frame: channel_id -> epoch-millis of the
     // last Typing frame sent while typing in that channel. At most one per ~3 s
     // per channel, so a fast typer doesn't flood the gateway. Plain
@@ -332,6 +363,7 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
         }
         composer_sig.set(s);
         (recompute2)();
+        (emoji_recompute2)();
     };
     // Select a suggestion: replace the partial `@partial` with
     // `@fullusername ` (truncating at the active `@`) and close the dropdown.
@@ -453,6 +485,94 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
                 }
             }
         },
+    );
+
+    // --- :emoji: autocomplete wiring ---------------------------------------
+    // Selecting a row replaces the open `:partial` with the emoji and closes
+    // the list. While the list is open the shortcode run reaches the end of
+    // the text, so the opening colon is the LAST one in the text — the same
+    // `rfind` truncation the @-mention `apply` does on the last `@`.
+    let emoji_composer_apply = composer.clone();
+    let emoji_apply = Rc::new(move |insertion: String| {
+        let mut text = emoji_composer_apply.get();
+        if let Some(colon) = text.rfind(':') {
+            text.truncate(colon);
+        }
+        text.push_str(&insertion);
+        emoji_composer_apply.set(text);
+        emoji_query.set(String::new());
+        emoji_hi.set(0);
+        emoji_sugg.set(Vec::new());
+    });
+    // Layered key handler, mirroring `ac_key`: while the list is open,
+    // Enter/Tab insert the highlighted row (swallowing the key so it does NOT
+    // send), arrows move the highlight, Escape closes; Shift+Enter stays the
+    // newline key. When the list is closed everything falls through, so a
+    // plain Enter still sends the message.
+    let emoji_query_key = emoji_query.clone();
+    let emoji_sugg_key = emoji_sugg.clone();
+    let emoji_hi_key = emoji_hi.clone();
+    let emoji_apply_key = emoji_apply.clone();
+    let emoji_ac_key = move |ev: &KeyEvent| {
+        let open = !emoji_query_key.get().is_empty() || !emoji_sugg_key.get().is_empty();
+        if !open {
+            return KeyOutcome::Default;
+        }
+        match ev.key.as_str() {
+            "Enter" if ev.shift => KeyOutcome::Default,
+            "Enter" | "Tab" => {
+                let hi = emoji_hi_key.get();
+                let list = emoji_sugg_key.get().clone();
+                match list.get(hi as usize) {
+                    Some(s) => {
+                        (emoji_apply_key)(s.insertion());
+                        KeyOutcome::PreventDefault
+                    }
+                    None => {
+                        // Highlight out of range: close the list and let
+                        // Enter send (Tab: swallow).
+                        emoji_query_key.set(String::new());
+                        emoji_hi_key.set(0);
+                        emoji_sugg_key.set(Vec::new());
+                        if ev.key == "Tab" {
+                            KeyOutcome::PreventDefault
+                        } else {
+                            KeyOutcome::Default
+                        }
+                    }
+                }
+            }
+            "ArrowDown" | "ArrowUp" => {
+                let count = emoji_sugg_key.get().len() as i64;
+                if count > 0 {
+                    let hi = emoji_hi_key.get();
+                    let n = if ev.key == "ArrowDown" {
+                        (hi + 1) % count
+                    } else {
+                        (hi - 1 + count) % count
+                    };
+                    emoji_hi_key.set(n);
+                }
+                KeyOutcome::PreventDefault
+            }
+            "Escape" => {
+                emoji_query_key.set(String::new());
+                emoji_hi_key.set(0);
+                emoji_sugg_key.set(Vec::new());
+                KeyOutcome::PreventDefault
+            }
+            _ => KeyOutcome::Default,
+        }
+    };
+    // The popup element: the mention dropdown's machinery (absolute list
+    // above the composer, rows keyed by their content, the shared `apply` on
+    // tap), switched on query + highlight + list so every rebuild reads
+    // current state.
+    let emoji_ac_el = crate::emoji_autocomplete::dropdown(
+        emoji_query.clone(),
+        emoji_hi.clone(),
+        emoji_sugg.clone(),
+        emoji_apply.clone(),
     );
 
     // --- staged-attachment chip + emoji popover --------------------------
@@ -689,9 +809,17 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
     // handler: autocomplete runs first and returns `Default` whenever the
     // dropdown is closed, so the send path still receives the key otherwise.
     let ac_key2 = ac_key.clone();
+    let emoji_key2 = emoji_ac_key.clone();
     let send_enter = on_enter.clone();
     let composer_key = move |ev: &KeyEvent| {
         let r = (ac_key2)(ev);
+        if r != KeyOutcome::Default {
+            return r;
+        }
+        // The emoji autocomplete layers between the mention dropdown and
+        // send: it only acts while its own list is open, so a plain Enter
+        // still sends the message when it is closed.
+        let r = (emoji_key2)(ev);
         if r != KeyOutcome::Default {
             return r;
         }
@@ -779,6 +907,10 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
             gif_popover
             sticker_popover
             ac_el
+            // :emoji: autocomplete: the suggestion list above the composer,
+            // shown only while an open `:shortcode` token is at the end of
+            // the text (same absolute-positioned machinery as `ac_el`).
+            emoji_ac_el
             // Slash-command autocomplete: shown only while the composer
             // text actually starts with "/" (a real slash command is
             // being typed), not on every render. `composer` is the
@@ -918,6 +1050,7 @@ mod tests {
     use runtime_core::KeyEvent;
 
     use super::{enter_action, EnterAction};
+    use crate::emoji_autocomplete::shortcode_context;
 
     #[test]
     fn plain_enter_still_sends() {
@@ -951,5 +1084,66 @@ mod tests {
         // custom-emoji draft encoder, and it keeps every newline.
         let pasted = "first line\nsecond line\n\n- bullet\n| col a | col b |\n";
         assert_eq!(crate::custom_emoji::encode_draft(pasted), pasted);
+    }
+
+    #[test]
+    fn shortcode_query_extracts_name() {
+        // Two shortcode characters at the start of a word open the list.
+        assert_eq!(shortcode_context(":sm"), Some("sm".to_string()));
+        assert_eq!(shortcode_context("hi :smile"), Some("smile".to_string()));
+        assert_eq!(shortcode_context("(y):party"), Some("party".to_string()));
+        assert_eq!(shortcode_context("re::sm"), Some("sm".to_string()));
+        // Too short, or closed by a space / following text.
+        assert_eq!(shortcode_context(":"), None);
+        assert_eq!(shortcode_context(":s"), None);
+        assert_eq!(shortcode_context(":sm "), None);
+        assert_eq!(shortcode_context(":smile: done"), None);
+        assert_eq!(shortcode_context(""), None);
+    }
+
+    #[test]
+    fn shortcode_context_ignores_time_like_colons() {
+        // `10:30` and `10:30:45`: the colon sits inside a token (a word
+        // character precedes it), so no list opens.
+        assert_eq!(shortcode_context("10:30"), None);
+        assert_eq!(shortcode_context("meet at 10:30"), None);
+        assert_eq!(shortcode_context("10:30:45"), None);
+        assert_eq!(shortcode_context("it is 10:30:45 now"), None);
+    }
+
+    #[test]
+    fn shortcode_context_ignores_url_colon() {
+        // A colon inside a URL's token never opens the list, even when the
+        // word-start rule alone would allow it (`/` precedes the colon).
+        assert_eq!(shortcode_context("see https://example.com/a:bc"), None);
+        assert_eq!(shortcode_context("https://example.com"), None);
+        assert_eq!(shortcode_context("http://x.io:8080/a:b"), None);
+        // A shortcode after the URL, separated by a space, still works.
+        assert_eq!(
+            shortcode_context("https://example.com :sm"),
+            Some("sm".to_string())
+        );
+    }
+
+    #[test]
+    fn shortcode_context_ignores_code_and_fence() {
+        // An open inline span or an open fence makes everything after it
+        // code: no suggestions.
+        assert_eq!(shortcode_context("use `:sm"), None);
+        assert_eq!(shortcode_context("```\n:sm"), None);
+        // Closed spans before the colon do not leak into it.
+        assert_eq!(shortcode_context("`done` then :sm"), Some("sm".to_string()));
+    }
+
+    #[test]
+    fn shortcode_context_ignores_non_word_prefix() {
+        // A word character before the colon keeps it out of shortcode
+        // context: `a:b`, `hi:smile`, `x_1:ab`.
+        assert_eq!(shortcode_context("a:b"), None);
+        assert_eq!(shortcode_context("hi:smile"), None);
+        assert_eq!(shortcode_context("x_1:ab"), None);
+        // A non-word character before the colon opens the context.
+        assert_eq!(shortcode_context("(:s"), None); // one character: too short
+        assert_eq!(shortcode_context("(:sm"), Some("sm".to_string()));
     }
 }
