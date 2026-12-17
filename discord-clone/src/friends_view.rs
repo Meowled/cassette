@@ -247,6 +247,18 @@ fn centered_hint(glyph: runtime_core::IconData, text: String) -> Element {
     }
 }
 
+/// Trim the Add Friend draft into the username to send: `None` when the
+/// trimmed draft is empty (the Send handler then does nothing), `Some` with
+/// the trimmed username otherwise.
+fn add_username_draft(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
 /// The whole friends area: header + tab pills + the active tab's rows.
 ///
 /// `snap` is the fetched list snapshot (set by the actor's RPC re-fetches here
@@ -395,13 +407,14 @@ pub fn friends_screen(
                     let err_sig = add_error.clone();
                     let s = snap.clone();
                     move || {
-                        let raw = name_read.get().trim().to_string();
-                        if raw.is_empty() {
-                            return;
-                        }
+                        let raw = name_read.get();
+                        let username = match add_username_draft(&raw) {
+                            Some(u) => u,
+                            None => return,
+                        };
                         runtime_core::spawn_then_in(
                             &crate::app::shell_alive(),
-                            crate::backend::send_friend_request(raw),
+                            crate::backend::send_friend_request(username),
                             move |result| {
                                 match result {
                                     Ok(list) => {
@@ -609,5 +622,24 @@ pub fn friends_screen(
             }
             { body }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::add_username_draft;
+
+    // Send trims the draft and does nothing when it trims to empty, so the
+    // backend call never carries a blank username.
+    #[test]
+    fn add_username_trim_and_validate() {
+        assert_eq!(add_username_draft("alice").as_deref(), Some("alice"));
+        assert_eq!(
+            add_username_draft("  bob the builder  ").as_deref(),
+            Some("bob the builder")
+        );
+        assert_eq!(add_username_draft(""), None);
+        assert_eq!(add_username_draft("   "), None);
+        assert_eq!(add_username_draft("\t\n"), None);
     }
 }
