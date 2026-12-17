@@ -152,6 +152,7 @@ pub(super) struct ShellState {
     pub(super) revealed_blocked: Signal<Vec<i64>>,
     pub(super) server_menu_open: Signal<bool>,
     pub(super) gif_open: Signal<bool>,
+    pub(super) search_results: Signal<Option<discord_server::search::SearchResults>>,
     pub(super) msg_menu: Signal<Option<MessageKey>>,
     pub(super) members_pref: Signal<Option<bool>>,
 }

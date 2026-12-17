@@ -29,7 +29,7 @@ pub(super) fn note_unread_on_open(channel_id: i64, count: i64) {
 }
 
 pub(super) fn build(s: &ShellState) -> MessagesParts {
-    let ShellState { active_live_channel, active_live_server, blocked_users, gateway, has_more_earlier, live_at_bottom, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_invite_mode, live_messages, live_servers, live_presence, live_presence_rev, live_revision, live_scroll_handle, live_typing, live_typing_rev, load_busy, member_panel_width, members_pref, picker, pin_visible, pinned_count, pinned_error, pinned_messages, pinned_panel_open, pinned_revision, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, sidebar_width, user_popup, user_profile, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, blocked_users, gateway, has_more_earlier, live_at_bottom, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_invite_mode, live_messages, live_servers, live_presence, live_presence_rev, live_revision, live_scroll_handle, live_typing, live_typing_rev, load_busy, member_panel_width, members_pref, picker, pin_visible, pinned_count, pinned_error, pinned_messages, pinned_panel_open, pinned_revision, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, user_popup, user_profile, .. } = s.clone();
     // --- main view -------------------------------------------------------
     let header_style = StyleRules {
         padding_top: Some(px(10.0)),
@@ -167,7 +167,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                     let middle: Element = if searching {
                         ui! {
                             view(style = StyleRules { flex_grow: Some(grow(1.0)), min_width: Some(px(0.0)), ..Default::default() }) {
-                                { super::search::search_box(active_live_server, search_server_name.clone(), on_jump.clone()) }
+                                { super::search::search_box(active_live_server, search_server_name.clone(), on_jump.clone(), search_results.clone()) }
                             }
                         }
                     } else {
@@ -344,7 +344,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                             }
                             TouchResponse::CONSUMED
                         })
-                        { super::search::search_box(active_live_server, search_server_name.clone(), on_jump.clone()) }
+                        { super::search::search_box(active_live_server, search_server_name.clone(), on_jump.clone(), search_results.clone()) }
                     }
                 };
             }

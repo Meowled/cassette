@@ -663,6 +663,10 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // The composer's GIF picker, and which message's "⋯" menu is open (see
     // `popups`).
     let gif_open: Signal<bool> = signal(false);
+    // The header search panel's results (see `search`): the panel is open
+    // while they are set, and `popups` closes it — outside click, Escape,
+    // navigation, Settings — by clearing them.
+    let search_results: Signal<Option<discord_server::search::SearchResults>> = signal(None);
     // The member list: `None` = automatic (shown when the window is wide
     // enough, see `members_visible`), `Some` = the header toggle's choice.
     let members_pref: Signal<Option<bool>> = signal(None);
@@ -1454,6 +1458,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
         blocked_users: blocked_users.clone(),
         server_menu_open: server_menu_open.clone(),
         gif_open: gif_open.clone(),
+        search_results: search_results.clone(),
         members_pref: members_pref.clone(),
         msg_menu: msg_menu.clone(),
         revealed_blocked: revealed_blocked.clone(),

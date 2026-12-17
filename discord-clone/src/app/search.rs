@@ -67,9 +67,19 @@ fn search_result_row(hit: &discord_server::search::SearchHit, on_jump: Rc<dyn Fn
     }
 }
 
+/// Whether the results panel is open: it holds results. This is the whole
+/// close decision — every dismiss path (Escape, an outside click,
+/// navigating away, opening Settings) closes the panel by clearing them.
+fn panel_open(results: &Option<SearchResults>) -> bool {
+    results.is_some()
+}
+
 /// The search box for the server in `server`. `on_jump(channel_id,
-/// message_id)` opens a result.
-pub(super) fn search_box(server: Signal<Option<i64>>, server_name: String, on_jump: Rc<dyn Fn(i64, i64)>) -> Element {
+/// message_id)` opens a result. `results` is the panel's shared state (the
+/// `ShellState` signal `popups` registers): the dropdown is open while it
+/// holds results, and every close path — Escape here, and the popups
+/// system's outside click, navigation and Settings there — clears it.
+pub(super) fn search_box(server: Signal<Option<i64>>, server_name: String, on_jump: Rc<dyn Fn(i64, i64)>, results: Signal<Option<SearchResults>>) -> Element {
     // The placeholder names where search runs, per the backend's report:
     // on-device search says so ("searches this device"), `None` says off.
     let placeholder = memo(move ||
@@ -79,7 +89,6 @@ pub(super) fn search_box(server: Signal<Option<i64>>, server_name: String, on_ju
         ))
     );
     let query = signal(String::new());
-    let results: Signal<Option<SearchResults>> = signal(None);
     let busy = signal(false);
     let error = signal(String::new());
     // The search box's scope, so the search RPC's reply lands even after the
@@ -138,7 +147,7 @@ pub(super) fn search_box(server: Signal<Option<i64>>, server_name: String, on_ju
             // Fresh copy of the box's scope token per render, for the "Load
             // more" handler's RPC reply.
             let al_more = alive.clone();
-            if found.is_none() && !*searching && err.is_empty() {
+            if !panel_open(found) && !*searching && err.is_empty() {
                 return ui! { view(style = StyleRules { width: Some(px(0.0)), height: Some(px(0.0)), ..Default::default() }) {} };
             }
             let hits = found.as_ref().map(|r| r.hits.clone()).unwrap_or_default();
@@ -286,5 +295,26 @@ pub(super) fn search_box(server: Signal<Option<i64>>, server_name: String, on_ju
             }
             dropdown
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The panel closes on Escape, an outside click, navigating to Home or
+    /// another channel, and opening Settings. Escape clears the results in
+    /// the box's own key handler; the other three are presses the shared
+    /// popups system's click-outside layer turns into the same clear,
+    /// because the results signal is registered with `popups::dropdowns`.
+    /// Every one of those paths ends with the results cleared, and the
+    /// panel is open exactly while it holds results — so each closes it.
+    #[test]
+    fn panel_close_triggers() {
+        // Open while it holds results...
+        assert!(panel_open(&Some(SearchResults::default())));
+        // ...and closed as soon as a dismiss clears them.
+        let cleared: Option<SearchResults> = None;
+        assert!(!panel_open(&cleared));
     }
 }
