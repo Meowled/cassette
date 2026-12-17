@@ -90,6 +90,20 @@ pub(super) fn short_date(ms: i64) -> String {
     format!("{month} {d}, {y}")
 }
 
+/// The "Member since" line for the profile popover. A zero `created_at`
+/// means the account-creation time is unknown, so the row shows only the
+/// server-join date when one is known, and is omitted entirely otherwise.
+fn member_since(created_at: i64, joined_server_at: Option<i64>) -> Option<String> {
+    if created_at == 0 {
+        return joined_server_at.map(|j| format!("joined this server {}", short_date(j)));
+    }
+    let created = short_date(created_at);
+    Some(match joined_server_at {
+        Some(j) => format!("{}  ·  joined this server {}", created, short_date(j)),
+        None => created,
+    })
+}
+
 /// The card banner colour: the person's highest role colour, else one of a few muted tones picked from the name
 /// so a user always gets the same one.
 fn banner_color(name: &str) -> String {
@@ -227,10 +241,7 @@ fn profile_card(
         ..rounded(4.0)
     };
     let button_text = StyleRules { font_size: Some(px(14.0)), font_weight: Some(FontWeight::SemiBold), color: Some(col(TEXT)), ..Default::default() };
-    let since = match p.joined_server_at {
-        Some(j) => format!("{}  ·  joined this server {}", short_date(p.created_at), short_date(j)),
-        None => short_date(p.created_at),
-    };
+    let since = member_since(p.created_at, p.joined_server_at);
     let mutual = if p.mutual_servers.is_empty() {
         None
     } else {
@@ -346,8 +357,10 @@ fn profile_card(
                 if let Some(el) = about_el {
                     el
                 }
-                text(style = label.clone()) { "Member since".to_string() }
-                text(style = value.clone()) { since.clone() }
+                if let Some(since) = &since {
+                    text(style = label.clone()) { "Member since".to_string() }
+                    text(style = value.clone()) { since.clone() }
+                }
                 if let Some((title, names)) = &mutual {
                     text(style = label.clone()) { title.clone() }
                     text(style = value.clone()) { names.clone() }
@@ -613,7 +626,25 @@ fn user_menu(
 
 #[cfg(test)]
 mod user_popup_tests {
-    use super::banner_color;
+    use super::{banner_color, member_since};
+
+    #[test]
+    fn member_since_omits_epoch_created_at() {
+        // No account-creation time and no join date: the whole row is omitted.
+        assert_eq!(member_since(0, None), None);
+        // Epoch created_at but a join date: joined-only, never the epoch date.
+        let joined_only = member_since(0, Some(1_700_000_000_000)).expect("join date renders");
+        assert!(joined_only.starts_with("joined this server "));
+        assert!(!joined_only.contains('·'));
+        // A real created_at keeps the current combined string.
+        let combined = member_since(1_600_000_000_000, Some(1_700_000_000_000)).expect("dates render");
+        assert!(combined.contains('·'));
+        assert!(combined.contains("joined this server"));
+        // A real created_at with no join date: just the created date.
+        let created_only = member_since(1_600_000_000_000, None).expect("created date renders");
+        assert!(!created_only.contains('·'));
+        assert!(!created_only.contains("joined"));
+    }
 
     #[test]
     fn a_name_always_gets_the_same_banner() {
