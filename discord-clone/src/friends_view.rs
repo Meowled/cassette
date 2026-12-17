@@ -43,7 +43,7 @@ use std::collections::HashMap;
 use runtime_core::{
     AlignItems, Element, FlexDirection, FontWeight, JustifyContent, KeyEvent,
     KeyOutcome, Overflow, Signal, StyleRules, Tokenized, TouchEvent,
-    TouchPhase, TouchResponse, ui,
+    TouchPhase, TouchResponse, signal, ui,
 };
 use runtime_core::icon;
 use icons_lucide::{PLUS, USERS};
@@ -248,8 +248,8 @@ fn centered_hint(glyph: runtime_core::IconData, text: String) -> Element {
 }
 
 /// Trim the Add Friend draft into the username to send: `None` when the
-/// trimmed draft is empty (the Send handler then does nothing), `Some` with
-/// the trimmed username otherwise.
+/// trimmed draft is empty (the Send handler then shows `ADD_USERNAME_PROMPT`
+/// inline), `Some` with the trimmed username otherwise.
 fn add_username_draft(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -257,6 +257,16 @@ fn add_username_draft(raw: &str) -> Option<String> {
     } else {
         Some(trimmed.to_string())
     }
+}
+
+/// The inline message the Add Friend form shows when Send gets a draft that
+/// trims to empty: ask for a username instead of sending nothing.
+const ADD_USERNAME_PROMPT: &str = "Enter a username.";
+
+/// The inline line the Add Friend form shows after the server accepted a
+/// friend request for `username`.
+fn add_friend_sent_line(username: &str) -> String {
+    format!("Friend request sent to {}.", username)
 }
 
 /// The whole friends area: header + tab pills + the active tab's rows.
@@ -291,13 +301,19 @@ pub fn friends_screen(
         ("Add Friend".to_string(), 3u8, "friends-tab-add"),
     ].into_iter().collect();
 
-    // --- body: one switch over (tab, snapshot, error, presence_rev) ---------
+    // The Add Friend tab's inline success line. Local to this screen (unlike
+    // the draft/error signals the app_shell owns): the confirmation only has
+    // to live while the panel is on screen, and a rebuilt panel shows a fresh
+    // form.
+    let add_success: Signal<String> = signal(String::new());
+
+    // --- body: one switch over (tab, snapshot, error, success, presence_rev) -
     // Presence is read at build time; presence_rev in the key re-renders the
     // Online tab when any tracked user's status changes.
     let pres_map = presence.clone();
     let render =
-        move |key: &(u8, Vec<FriendRow>, String, u32)| -> Element {
-            let (tab, rows, err, _rev) = key;
+        move |key: &(u8, Vec<FriendRow>, String, String, u32)| -> Element {
+            let (tab, rows, err, ok, _rev) = key;
             let pres = pres_map.borrow().clone();
             let on_msg = on_message.clone();
 
@@ -401,27 +417,37 @@ pub fn friends_screen(
                 };
 
             if *tab == 3u8 {
-                // --- Add Friend: username input + Send + inline error -----
+                // --- Add Friend: username input + Send + inline messages --
                 let do_send = {
                     let name_read = add_username.clone();
                     let err_sig = add_error.clone();
+                    let ok_sig = add_success.clone();
                     let s = snap.clone();
                     move || {
                         let raw = name_read.get();
                         let username = match add_username_draft(&raw) {
                             Some(u) => u,
-                            None => return,
+                            None => {
+                                ok_sig.set(String::new());
+                                err_sig.set(ADD_USERNAME_PROMPT.to_string());
+                                return;
+                            }
                         };
                         runtime_core::spawn_then_in(
                             &crate::app::shell_alive(),
-                            crate::backend::send_friend_request(username),
+                            crate::backend::send_friend_request(username.clone()),
                             move |result| {
                                 match result {
                                     Ok(list) => {
                                         err_sig.set(String::new());
+                                        ok_sig.set(add_friend_sent_line(&username));
+                                        name_read.set(String::new());
                                         s.set(snapshot(list));
                                     }
-                                    Err(reason) => err_sig.set(reason),
+                                    Err(reason) => {
+                                        ok_sig.set(String::new());
+                                        err_sig.set(reason);
+                                    }
                                 }
                             },
                         );
@@ -508,6 +534,18 @@ pub fn friends_screen(
                                     },
                                 ) { err.clone() }
                             }
+                            view(style = StyleRules {
+                                align_items: Some(AlignItems::FlexStart),
+                                ..Default::default()
+                            }) {
+                                text(
+                                    style = StyleRules {
+                                        font_size: Some(px(13.0)),
+                                        color: Some(col(theme::SUCCESS)),
+                                        ..Default::default()
+                                    },
+                                ) { ok.clone() }
+                            }
                         }
                     }
                 };
@@ -572,7 +610,13 @@ pub fn friends_screen(
             }
         };
     let body = ui! {
-        match (active_tab.get(), snap.get(), add_error.get(), presence_rev.get()) {
+        match (
+            active_tab.get(),
+            snap.get(),
+            add_error.get(),
+            add_success.get(),
+            presence_rev.get(),
+        ) {
             key => {{ (render)(&key) }},
         }
     };
@@ -627,10 +671,11 @@ pub fn friends_screen(
 
 #[cfg(test)]
 mod tests {
-    use super::add_username_draft;
+    use super::{add_friend_sent_line, add_username_draft, ADD_USERNAME_PROMPT};
 
-    // Send trims the draft and does nothing when it trims to empty, so the
-    // backend call never carries a blank username.
+    // Send trims the draft, asks for a username when it trims to empty (the
+    // backend call never carries a blank username), and confirms an accepted
+    // request with the name it was sent to.
     #[test]
     fn add_username_trim_and_validate() {
         assert_eq!(add_username_draft("alice").as_deref(), Some("alice"));
@@ -641,5 +686,10 @@ mod tests {
         assert_eq!(add_username_draft(""), None);
         assert_eq!(add_username_draft("   "), None);
         assert_eq!(add_username_draft("\t\n"), None);
+        assert_eq!(ADD_USERNAME_PROMPT, "Enter a username.");
+        assert_eq!(
+            add_friend_sent_line("alice"),
+            "Friend request sent to alice."
+        );
     }
 }
