@@ -35,7 +35,7 @@ use std::rc::Rc;
 use runtime_core::{
     after_ms_detached, AlignItems, AlignSelf, Cursor, Element,
     FlexDirection, FlexWrap, FontFamily, FontWeight, JustifyContent, KeyEvent, KeyOutcome, Overflow,
-    PanEvent, PanRecognizer, Position, Ref, ScrollViewHandle, Signal, StyleRules,
+    PanEvent, PanRecognizer, Position, Ref, Signal, StyleRules,
     TextAlign, TextTransform, Tokenized, TouchEvent, TouchPhase, TouchResponse, ViewHandle, memo,
     pan, signal, switch, ui, viewport_size, ObjectFit,
 };
@@ -61,7 +61,7 @@ use crate::data::Status;
 use crate::timeout_duration_picker::TimeoutDurationPicker;
 use crate::verified_badge::VerifiedBadge;
 use crate::send_failed_indicator::SendFailedIndicator;
-use crate::jump_to_bottom_button::JumpToBottomButton;
+use crate::message_scroller::{Follow, MessageScroller};
 use crate::load_earlier_button::load_earlier_button;
 use crate::edited_label::EditedLabel;
 use crate::settings_suite::UserSettings;
@@ -464,12 +464,11 @@ fn app_shell(authed: Signal<bool>) -> Element {
     crate::notif_prefs::install();
     crate::notif_menu::install();
     crate::avatar_crop::install();
-    // [Feature 16] `active_server`/`active_channel` are the *mock* selection
-    // signals: every pane renders live (backend) content now, so these keep a
-    // `0` default that no real user path ever displays (see each
-    // pane's live/empty-state gate below).
+    // [Feature 16] `active_server` is the *mock* selection signal: every pane
+    // renders live (backend) content now, so it keeps a `0` default that no
+    // real user path ever displays (see each pane's live/empty-state gate
+    // below).
     let active_server: Signal<u32> = signal(0);
-    let active_channel: Signal<u32> = signal(0);
     // Resizable column widths (CSS pixels), driven by the thin drag handles
     // between the channel sidebar / main view and the main view / member list.
     // Both start at 240px; the handles
@@ -557,19 +556,13 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let deafened: Signal<bool> = signal(false);
     let camera: Signal<bool> = signal(false);
     let screen_share: Signal<bool> = signal(false);
-    // Bumped on every send. `switch` dedups on its scrutinee VALUE (equal
-    // re-fire keeps the mounted arm), so re-setting `active_channel` to its
-    // current value does NOT rebuild the message list — this counter does.
-    let revision: Signal<u32> = signal(0);
 
     // --- live/real message state (composer image attachments ride this) ----
-    // Separate from the mock `sent`/`revision` above: when `active_live_channel`
-    // is `Some(id)` the message list reads from here instead of the mock path.
+    // The message list reads from here when `active_live_channel` is `Some(id)`.
     // channel_id -> Vec<LiveMsg>, oldest-first (the gateway's History replies
     // arrive oldest-first, and new frames append in order). Mutating the Vec
     // does NOT trigger reactivity, so `live_revision` is bumped on every frame
-    // the buffer absorbs and folded into the list `switch`'s key — exactly the
-    // mock `revision` idiom.
+    // the buffer absorbs and folded into the list `switch`'s key.
     let live_messages: Rc<RefCell<HashMap<i64, Vec<LiveMsg>>>> =
         Rc::new(RefCell::new(HashMap::new()));
     let live_revision: Signal<u32> = signal(0);
@@ -590,27 +583,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let reactions: Rc<RefCell<ReactionMap>> = Rc::new(RefCell::new(HashMap::new()));
     let reaction_rev: Signal<u32> = signal(0);
     let picker: Signal<Option<MessageKey>> = signal(None);
-    // Scroll-back state for the live message list:
-    // - `live_at_bottom` is `true` while the scroll view is at (or near) the
-    //   content bottom — the "follow the live tail" mode the list starts in.
-    //   Flipped to `false` the moment the user scrolls up away from the bottom
-    //   (the `on_scroll` max-offset heuristic) and back to `true` on
-    //   `on_end_reached`. Drives the floating "jump to bottom" button.
-    // - `live_scroll_handle` holds the `ScrollViewHandle` the scroll view hands
-    //   us in its `on_handle` callback, so the "load earlier" and "jump to
-    //   bottom" buttons can scroll the pane programmatically (and, when
-    //   prepending, restore the user's reading position).
-    let live_at_bottom: Signal<bool> = signal(true);
-    let live_scroll_handle: Rc<RefCell<Option<ScrollViewHandle>>> =
-        Rc::new(RefCell::new(None));
-    // The maximum scroll offset the live pane has reported, kept so the
-    // `on_scroll` max-offset heuristic can tell a scroll UP (away from the
-    // bottom) from a scroll DOWN (back to the live tail). An offset-only
-    // signal — `on_scroll` only reports the absolute `scrollTop`, never the
-    // content height (that is `on_end_reached`'s job), so "scrolled up from
-    // the bottom" is detected as `y < max_seen - threshold`, not as
-    // `y > content - viewport`.
-    let _live_max_offset: Rc<RefCell<f32>> = Rc::new(RefCell::new(0.0));
     // Per-message edit mode: the wire `message_id` whose row currently shows
     // the inline edit input (None = none). One at a time — switching rows
     // just overwrites it, and the list rebuild (keyed on `live_revision` and
@@ -700,7 +672,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
         }
     });
     // Live-mode selection, parallel to (and independent of) the mock
-    // `active_server`/`active_channel` signals. `active_live_server` is the id
+    // `active_server` signal. `active_live_server` is the id
     // of a *real* backend server the user tapped (None = mock path is active);
     // `live_channels` holds that server's channels, fetched on demand. Tapping
     // a mock rail row sets `active_live_server` back to None, so the two modes
@@ -889,12 +861,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         let lunread = rail_unread.clone();
         let lunread_rev = live_unread_rev.clone();
         let lunread_owner = unread_channel_server.clone();
-        // The live list's scroll state re-arms for the restored channel exactly
-        // as the channel-row select handler does (the pane starts "following
-        // the live tail" at the bottom, and the fresh pane's `on_handle` gets
-        // to capture its own scroll handle).
-        let latbot = live_at_bottom.clone();
-        let lhandle = live_scroll_handle.clone();
         runtime_core::spawn_then_in(
             // Anchored on the app shell: the restore writes shell-owned
             // signals (live servers, channel, member roster, unread buffer)
@@ -1017,13 +983,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
                     let chosen = saved_cid.or_else(|| first);
                     if let Some(id) = chosen {
                         alc.set(Some(id));
-                        // Re-arm the live list's scroll state for the restored
-                        // channel — identical to the channel-row select handler
-                        // (start "following the live tail" at the bottom, and
-                        // drop the old pane's captured scroll handle so the
-                        // fresh pane's `on_handle` callback can capture its own).
-                        latbot.set(true);
-                        *lhandle.borrow_mut() = None;
                         gateway.request_history(id, None);
                     }
                 }
@@ -1506,7 +1465,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         share_dialog_open: share_dialog_open.clone(),
         voice_stage: voice_stage.clone(),
         share_watch: share_watch.clone(),
-        live_at_bottom: live_at_bottom.clone(),
         live_attachments: live_attachments.clone(),
         live_ban_confirm: live_ban_confirm.clone(),
         live_chan_menu: live_chan_menu.clone(),
@@ -1533,7 +1491,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         live_presence: live_presence.clone(),
         live_presence_rev: live_presence_rev.clone(),
         live_revision: live_revision.clone(),
-        live_scroll_handle: live_scroll_handle.clone(),
         live_servers: live_servers.clone(),
         live_timeout_confirm: live_timeout_confirm.clone(),
         live_timeout_duration: live_timeout_duration.clone(),
@@ -1638,114 +1595,20 @@ fn app_shell(authed: Signal<bool>) -> Element {
     };
     let overlays::OverlaysParts { profile_region, notif_region, shortcuts_region, live_dm_region, live_invite_region } = overlays::build(&s);
 
-    // --- "jump to bottom" scroll tracking ---------------------------------
-    // The floating "Jump to bottom" pill only appears while the reader has
-    // scrolled UP away from the newest messages. The `scroll_view`'s `on_scroll`
-    // callback reports the raw offset, so the two heights needed to test
-    // "how far from the bottom?" are read live from bound `ViewHandle`s each
-    // time (the same idiom as the website shell's scroll-spy: `absolute_frame()`
-    // is a Backend-trait primitive, uniform across backends, `None` until the
-    // first layout pass). `show` is a dumb `Signal<bool>` the component renders
-    // against — no derived-height signals to keep in sync.
-    let msg_show_jump: Signal<bool> = signal(false);
-    let msg_scroll_ref: Ref<ScrollViewHandle> = Ref::<ScrollViewHandle>::new();
-    let msg_viewport_ref: Ref<ViewHandle> = Ref::<ViewHandle>::new();
-    let msg_content_ref: Ref<ViewHandle> = Ref::<ViewHandle>::new();
-    jump::install(msg_scroll_ref, msg_content_ref);
-    // Recompute "away from bottom?" from the live measured sizes. `on_scroll`
-    // only delivers the offset, so read the content column and the scroll
-    // viewport boxes here; both are read on every scroll, which also refreshes
-    // the state after a channel switch (the `when` content rebuild resets the
-    // scroll offset, firing a fresh `on_scroll`). The closure is wrapped in `Rc`
-    // so it can be shared by the `on_scroll` handler and the post-layout nudge
-    // without being moved into both.
-    let msg_recompute_jump: Rc<dyn Fn(f32)> = Rc::new({
-        let show = msg_show_jump;
-        let viewport_ref = msg_viewport_ref;
-        let content_ref = msg_content_ref;
-        move |scroll_y: f32| {
-            let viewport_h = viewport_ref
-                .with(|v| v.absolute_frame().map(|r| r.height))
-                .flatten()
-                .unwrap_or(0.0);
-            let content_h = content_ref
-                .with(|v| v.absolute_frame().map(|r| r.height))
-                .flatten()
-                .unwrap_or(0.0);
-            // "At the bottom" ⇔ the reader's viewport bottom reaches (or
-            // passes) the content bottom. Away ⇔ there's a visible gap of more
-            // than ~48px of unread content below. Guard `content_h <= viewport_h`
-            // (no scroll possible ⇒ always "at the bottom" ⇒ hide).
-            let away = viewport_h > 0.0
-                && content_h > viewport_h
-                && scroll_y + viewport_h < content_h - 48.0;
-            show.set(away);
-        }
-    });
-    // First read happens before the column has laid out (`absolute_frame()` is
-    // `None` then), so it reads "at the bottom" (content_h 0) — the correct
-    // pill-hidden state. Nudge once after layout so the measured sizes settle
-    // even if the reader's initial offset is non-zero (e.g. a channel that
-    // restores a scroll position). A dropped `after_animation_frame` handle
-    // cancels its callback, so this is a detached 50 ms timer.
-    after_ms_detached(50, {
-        let r = msg_recompute_jump.clone();
-        move || r(0.0)
-    });
-    // The floating pill. `msg_show_jump` is driven by the scroll tracking above
-    // (only `true` while the reader is away from the newest messages). `on_jump`
-    // scrolls the message list back to the bottom — `ScrollViewHandle` has no
-    // `scroll_to_bottom`, but the web backend's `scroll_to` clamps `scrollTop` to
-    // the scrollable range, so a large `y` lands exactly on the last message.
-    // Follow the newest message: after each list update, scroll to the
-    // bottom when the reader was already there (the jump pill hidden), when
-    // they just sent something (`request_scroll_to_latest`), or when the
-    // channel changed. A reader scrolled up into history stays put.
-    let follow_el = {
-        let scroll = msg_scroll_ref.clone();
-        let away = msg_show_jump;
-        let last_channel: Rc<Cell<Option<(Option<i64>, u32)>>> = Rc::new(Cell::new(None));
-        let render =
-            move |key: &(u32, u32, Option<i64>, u32)| -> Element {
-                let (_, _, live_cid, mock_cid) = key;
-                let channel = (*live_cid, *mock_cid);
-                let switched = last_channel.replace(Some(channel)) != Some(channel);
-                let forced = FOLLOW_LATEST.with(|f| f.replace(false));
-                // Detached timers: a dropped `after_animation_frame` handle
-                // cancels its callback. The first pass runs once the rebuilt
-                // list has laid out; a channel open or a send gets a second
-                // pass for rows that settle late.
-                // A jump to a search result does its own scrolling.
-                if jump::target().is_none() && (switched || forced || !away.get()) {
-                    let passes: &[i32] = if switched || forced { &[30, 300] } else { &[30] };
-                    for &ms in passes {
-                        let scroll = scroll.clone();
-                        let away_t = away.clone();
-                        runtime_core::after_ms_detached(ms, move || {
-                            // Re-read the flag when the pass FIRES: a reader who
-                            // scrolled up into history while the pass was queued
-                            // must stay put, so a stale pass is a no-op.
-                            if !away_t.get() {
-                                scroll.with(|h| h.scroll_to(0.0, 1_000_000.0));
-                            }
-                        });
-                    }
-                }
-                ui! { view(style = StyleRules { width: Some(px(0.0)), height: Some(px(0.0)), ..Default::default() }) {} }
-            };
-        ui! {
-            match (live_revision.get(), revision.get(), active_live_channel.get(), active_channel.get()) {
-                key => {{ (render)(&key) }},
+    // The message list keeps to its newest message until the reader scrolls up
+    // (see `message_scroller`). Another channel opens at its newest message,
+    // unless a search result is being opened in it.
+    let msg_follow = Follow::new();
+    jump::install(msg_follow.clone());
+    {
+        let follow = msg_follow.clone();
+        runtime_core::effect!({
+            let _ = active_live_channel.get();
+            if jump::target().is_none() {
+                follow.open_at_newest();
             }
-        }
-    };
-    let msg_scroll_handle = msg_scroll_ref.clone();
-    let msg_jump_el = JumpToBottomButton(
-        msg_show_jump.clone(),
-        Rc::new(move || {
-            msg_scroll_handle.with(|h| h.scroll_to(0.0, 1_000_000.0));
-        }),
-    );
+        });
+    }
 
     // Phones: a swipe right from the chat's left edge goes back to the channel list.
     let swipe_back = mobile::swipe_back_edge("chat-swipe-back", || mobile::show(mobile::Pane::List));
@@ -1782,46 +1645,16 @@ fn app_shell(authed: Signal<bool>) -> Element {
                 // Inert (0-height) effect element: refills the open channel's
                 // history when the live socket reconnects (see `messages.rs`).
                 reconnect_refill
-                // `Position::Relative` wrapper around the scroll surface: it
-                // tightly wraps the `scroll_view` (which fills it via
-                // `flex_grow`), so its measured box is the visible scroll
-                // viewport — the "bottom" the pill measures against. The floating
-                // pill is anchored here (a sibling of the scroll surface, so it
-                // does NOT scroll with content).
                 view(style = StyleRules {
                     position: Some(Position::Relative),
                     flex_grow: Some(grow(1.0)),
                     overflow: Some(Overflow::Hidden),
                     ..Default::default()
                 }) {
-                    // Content column: a plain (non-`flex_grow`) column that sizes
-                    // to its content, so its measured height is the total
-                    // scrollable height. The `sent_messages` switch is the only
-                    // real child (the graveyard WelcomeBanner is gone).
-                    scroll_view(style = StyleRules {
-                        flex_grow: Some(grow(1.0)),
-                        ..Default::default()
-                    }, test_id = "msg-scroll") {
-                        view(style = StyleRules {
-                            flex_direction: Some(FlexDirection::Column),
-                            ..Default::default()
-                        }) {
-                            sent_messages
-                        }.bind(msg_content_ref)
-                    }
-                        .bind(msg_scroll_ref)
-                        .on_scroll({
-                            let recompute = msg_recompute_jump.clone();
-                            move |_x, y| recompute(y)
-                        })
-                    // Floating "Jump to bottom" pill (anchored to this wrapper);
-                    // shown only while the reader is away from the newest
-                    // messages.
-                    msg_jump_el
-                    follow_el
+                    MessageScroller(test_id = "msg-scroll", follow = msg_follow) { sent_messages }
                     // "N new messages since …" over the top of the list.
                     unread_bar
-                }.bind(msg_viewport_ref)
+                }
                 typing_row
                 // Positioning ancestor for the @-mention dropdown and the
                 // emoji popover (both anchor above the input via
@@ -1948,15 +1781,9 @@ fn app_shell(authed: Signal<bool>) -> Element {
     }
 }
 
-thread_local! {
-    /// Set by a send; the message list's follow effect scrolls to the newest
-    /// message on its next update even if the reader had scrolled up.
-    static FOLLOW_LATEST: Cell<bool> = const { Cell::new(false) };
-}
-
-/// Scroll the message list to the newest message on its next update.
+/// Show the channel's newest message, wherever the reader has scrolled to.
 pub(crate) fn request_scroll_to_latest() {
-    FOLLOW_LATEST.with(|f| f.set(true));
+    jump::to_newest();
 }
 
 /// Below this window width the member list starts hidden.

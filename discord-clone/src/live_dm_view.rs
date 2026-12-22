@@ -42,6 +42,7 @@ use crate::app::{format_when, message_row, same_group};
 use crate::dms::Dm;
 use crate::gif_picker::{GifPicker, gif_button};
 use crate::icon_button::{IconButton, IconButtonSize};
+use crate::message_scroller::{Follow, MessageScroller};
 use crate::sticker_picker::{StickerPicker, StickerButton};
 use crate::send_failed_indicator::SendFailedIndicator;
 use crate::style_helpers::{col, pct, px, section_label, rounded};
@@ -703,6 +704,8 @@ fn live_dm_conversation(
     let gif_open: Signal<bool> = signal(false);
     let sticker_open: Signal<bool> = signal(false);
     let last_cid: Signal<i64> = signal(-1);
+    // Keeps the conversation at its newest message across those rebuilds.
+    let follow = Follow::new();
 
     // --- message list ------------------------------------------------------
     // Rebuilds when `rev` bumps (a fetched history load or an inbound
@@ -725,6 +728,7 @@ fn live_dm_conversation(
             if cid != prev_cid {
                 gif_open.set(false);
                 sticker_open.set(false);
+                follow.open_at_newest();
             }
             last_cid.set(cid);
 
@@ -734,6 +738,7 @@ fn live_dm_conversation(
             };
             let text_read = text.clone();
             let act_read = active.clone();
+            let follow_send = follow.clone();
             let do_send = move || {
                 let cid = match act_read.get() {
                     Some(c) => c,
@@ -744,6 +749,7 @@ fn live_dm_conversation(
                     return;
                 }
                 text_read.set(String::new());
+                follow_send.to_newest();
                 // The RPC must outlive this Enter handler (which clears `text`,
                 // rebuilding the composer strip), so the call is anchored to
                 // the pane's own scope. A failed send shows the same "Failed
@@ -1139,21 +1145,7 @@ fn live_dm_conversation(
             wrap(ui! {
                 view(style = pane_style) {
                     { header_el }
-                    view(style = StyleRules {
-                        flex_grow: Some(grow(1.0)),
-                        overflow: Some(Overflow::Hidden),
-                        ..Default::default()
-                    }) {
-                        scroll_view(style = StyleRules {
-                            flex_grow: Some(grow(1.0)),
-                            ..Default::default()
-                        }) {
-                            view(style = StyleRules {
-                                flex_direction: Some(FlexDirection::Column),
-                                ..Default::default()
-                            }) { rows }
-                        }
-                    }
+                    MessageScroller(test_id = "dm-scroll", follow = follow.clone()) { rows }
                     composer_el
                 }
             })

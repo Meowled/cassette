@@ -7,10 +7,8 @@
 //! up-arrow glyph and a "Load earlier messages" label — it is the mirror image
 //! of `jump_to_bottom_button` (which renders a down-arrow at the bottom).
 //!
-//! Visibility is NOT owned here: the caller mounts/unmounts this element with a
-//! reactive `switch` on "is the reader at the top / following the live tail?"
-//! (`live_at_bottom`), so the pill appears at the top of the scrollback while
-//! the reader reads upward and vanishes once they scroll to the live tail.
+//! Visibility is NOT owned here: the caller draws it as the list's first row
+//! while the channel has older messages to load.
 //!
 //! It is a plain `fn -> Element` (not `#[component]`) because one of its inputs
 //! is an `Rc<dyn Fn()>` callback, which the component macro's struct-literal

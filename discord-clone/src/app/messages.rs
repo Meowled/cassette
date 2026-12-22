@@ -52,7 +52,7 @@ fn members_button(members_pref: Signal<Option<bool>>, size: IconButtonSize) -> E
 }
 
 pub(super) fn build(s: &ShellState) -> MessagesParts {
-    let ShellState { active_live_channel, active_live_server, blocked_users, gateway, has_more_earlier, live_at_bottom, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_invite_mode, live_messages, live_servers, live_presence, live_presence_rev, live_revision, live_scroll_handle, live_typing, live_typing_rev, load_busy, member_panel_width, members_pref, picker, pin_visible, pinned_count, pinned_error, pinned_messages, pinned_panel_open, pinned_revision, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, user_popup, user_profile, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, blocked_users, gateway, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_invite_mode, live_messages, live_servers, live_presence, live_presence_rev, live_revision, live_typing, live_typing_rev, load_busy, member_panel_width, members_pref, picker, pin_visible, pinned_count, pinned_error, pinned_messages, pinned_panel_open, pinned_revision, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, user_popup, user_profile, .. } = s.clone();
     // --- main view -------------------------------------------------------
     let header_style = StyleRules {
         // At least as tall as the sidebar's header; the phone's two-line title
@@ -92,7 +92,6 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
     // does, then let `jump` page back until the message is loaded.
     let on_jump: Rc<dyn Fn(i64, i64)> = Rc::new({
         let live_messages = live_messages.clone();
-        let live_scroll_handle = live_scroll_handle.clone();
         let gw = gateway;
         move |channel_id: i64, message_id: i64| {
             if active_live_channel.get() != Some(channel_id) {
@@ -100,10 +99,8 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                 if let Some(sid) = active_live_server.get() {
                     crate::auth::save_last_view_channel(sid, channel_id);
                 }
-                *live_scroll_handle.borrow_mut() = None;
                 gw.request_history(channel_id, None);
             }
-            live_at_bottom.set(false);
             super::jump::start(super::jump::Jump {
                 channel_id,
                 message_id,

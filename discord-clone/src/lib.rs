@@ -104,6 +104,8 @@ mod edited_label;
 mod verified_badge;
 #[path = "components/jump_to_bottom_button.rs"]
 mod jump_to_bottom_button;
+#[path = "components/message_scroller.rs"]
+mod message_scroller;
 #[path = "components/load_earlier_button.rs"]
 mod load_earlier_button;
 #[path = "components/message_action_bar.rs"]

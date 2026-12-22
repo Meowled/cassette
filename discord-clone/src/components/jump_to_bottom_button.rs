@@ -2,8 +2,8 @@
 //!
 //! The caller owns the real "the reader has scrolled up away from the newest
 //! messages" state and passes it in as a `Signal<bool>` (`visible`); clicking
-//! the pill invokes `on_jump`, which the caller wires to the message list's
-//! `ScrollViewHandle::scroll_to`. This component renders a small floating pill
+//! the pill invokes `on_jump`, which scrolls the list back to its end (see
+//! `message_scroller`). This component renders a small floating pill
 //! with a down-arrow glyph and a "Jump to bottom" label while `visible` is set,
 //! and nothing at all while it is unset — it no longer hardcodes its own
 //! visibility, so the pill only appears when the reader is actually away from

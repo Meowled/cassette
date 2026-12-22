@@ -7,19 +7,29 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use runtime_core::{after_ms_detached, Ref, ScrollViewHandle, Signal, ViewHandle};
+use runtime_core::{after_ms_detached, Ref, Signal, ViewHandle};
 
 use super::message_view::LiveMsg;
+use crate::message_scroller::Follow;
 
 thread_local! {
     static TARGET: Cell<Option<i64>> = const { Cell::new(None) };
     static ROW: Ref<ViewHandle> = Ref::<ViewHandle>::new();
-    static LIST: RefCell<Option<(Ref<ScrollViewHandle>, Ref<ViewHandle>)>> = const { RefCell::new(None) };
+    static LIST: RefCell<Option<Follow>> = const { RefCell::new(None) };
 }
 
-/// Register the message list's scroll view and its content column.
-pub(super) fn install(scroll: Ref<ScrollViewHandle>, content: Ref<ViewHandle>) {
-    LIST.with(|l| *l.borrow_mut() = Some((scroll, content)));
+/// Register the channel's message list.
+pub(super) fn install(list: Follow) {
+    LIST.with(|l| *l.borrow_mut() = Some(list));
+}
+
+/// Show the newest message, wherever the reader has scrolled to.
+pub(super) fn to_newest() {
+    LIST.with(|l| {
+        if let Some(list) = &*l.borrow() {
+            list.to_newest();
+        }
+    });
 }
 
 /// The message being jumped to, if any.
@@ -37,12 +47,10 @@ pub(super) fn row_ref() -> Ref<ViewHandle> {
 fn scroll_to_target() -> bool {
     let row = ROW.with(|r| r.with(|h| h.absolute_frame()).flatten());
     LIST.with(|l| {
-        let Some((scroll, content)) = *l.borrow() else {
-            return false;
-        };
-        match (row, content.with(|h| h.absolute_frame()).flatten()) {
-            (Some(row), Some(top)) => {
-                scroll.with(|h| h.scroll_to(0.0, (row.y - top.y - 80.0).max(0.0)));
+        let list = l.borrow();
+        match (row, list.as_ref().and_then(|list| Some((list, list.top()?)))) {
+            (Some(row), Some((list, top))) => {
+                list.go_to((row.y - top - 80.0).max(0.0));
                 true
             }
             _ => false,

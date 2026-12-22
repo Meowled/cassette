@@ -339,7 +339,7 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
     let (mic_muted, mic_deafened) = (s.muted, s.deafened);
     // Which voice-list row's volume menu is open (by user id): one at a time, kept outside the rows (they rebuild as people speak).
     let voice_row_menu: Signal<Option<i64>> = signal(None);
-    let ShellState { active_live_channel, active_live_server, cc_busy, cc_err, cc_kind, cc_name, cc_open, collapsed, create_busy, create_error, create_name, create_open, dc_busy, dc_cid, dc_err, dc_is_category, dc_name, dc_open, deafened, gateway, invite_created, invite_err, invite_expiry, invite_mode, joined_voice, live_at_bottom, live_chan_menu, live_channels, live_collapsed, live_mentioned, live_mention_rev, live_scroll_handle, live_servers, live_unread, live_unread_rev, live_voice_roster, live_voice_rev, member_panel_width, muted, notif_level, notif_mode, profile_mode, camera, screen_share, rc_busy, rc_cid, rc_err, rc_is_category, rc_name, rc_open, server_menu_open, sidebar_width, ss_add_user_id, ss_busy, ss_err, ss_icon, ss_name, ss_open, ss_owner, status_menu, user_status, voice_error, voice_tile_menu, share_viewer_open, share_dialog_open, share_watch, voice_stage, ..} = s.clone();
+    let ShellState { active_live_channel, active_live_server, cc_busy, cc_err, cc_kind, cc_name, cc_open, collapsed, create_busy, create_error, create_name, create_open, dc_busy, dc_cid, dc_err, dc_is_category, dc_name, dc_open, deafened, gateway, invite_created, invite_err, invite_expiry, invite_mode, joined_voice, live_chan_menu, live_channels, live_collapsed, live_mentioned, live_mention_rev, live_servers, live_unread, live_unread_rev, live_voice_roster, live_voice_rev, member_panel_width, muted, notif_level, notif_mode, profile_mode, camera, screen_share, rc_busy, rc_cid, rc_err, rc_is_category, rc_name, rc_open, server_menu_open, sidebar_width, ss_add_user_id, ss_busy, ss_err, ss_icon, ss_name, ss_open, ss_owner, status_menu, user_status, voice_error, voice_tile_menu, share_viewer_open, share_dialog_open, share_watch, voice_stage, ..} = s.clone();
     // --- channel sidebar -------------------------------------------------
     // Width is driven by the `sidebar_width` signal (a thin drag handle on the
     // sidebar's right edge resizes it). A rules *closure* so the width
@@ -610,14 +610,6 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
                     let live_sid = active_live_server.clone();
                     let gw = gateway.clone();
                     let live_unread_map = live_unread.clone();
-                    // Scroll-back state for the live list, captured for the
-                    // channel-select handler: selecting a channel re-arms the
-                    // "follow the live tail" mode (the list starts at the
-                    // bottom) and clears the scroll handle the old pane had
-                    // captured, so the fresh pane's `on_handle` callback can
-                    // store its own.
-                    let live_at_bottom_row = live_at_bottom.clone();
-                    let live_scroll_handle_row = live_scroll_handle.clone();
                     // The channel-row management-menu state (which hovered row's
                     // Rename/Delete popup is open), captured for `chan_actions`
                     // and the per-row hover handlers.
@@ -870,13 +862,6 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
                             // settings (`(unread dot, mention badge)`), so a level
                             // change redraws the row.
                             let marks = crate::notif_prefs::shows(live_sid.get().unwrap_or(0), cid, notif_level.get());
-                            // `live_scroll_handle_row` is an `Rc` (not `Copy`); the
-                            // row's `on_touch(move …)` closure moves it, so each
-                            // row needs its own clone (the `nm: Rc<String>` idiom
-                            // a few lines up) — the first row would otherwise
-                            // move the single shared binding out of this `FnMut`
-                            // and the second row hits E0507.
-                            let live_scroll_handle_row = live_scroll_handle_row.clone();
                             // The REAL per-channel unread state from the backend
                             // `unread_counts` fetch (fetched when the live server
                             // was selected, bumped per new inbound frame, zeroed
@@ -1038,13 +1023,6 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
                                             if let Some(sid) = live_sid.get() {
                                                 crate::auth::save_last_view_channel(sid, cid);
                                             }
-                                            // Re-arm the live list's scroll state for the
-                                            // freshly opened channel: start "following the
-                                            // live tail" (at the bottom) and drop the old
-                                            // pane's scroll handle so the new pane's
-                                            // `on_handle` callback can capture its own.
-                                            live_at_bottom_row.set(true);
-                                            *live_scroll_handle_row.borrow_mut() = None;
                                             gw.request_history(cid, None);
                                         }
                                         TouchResponse::CONSUMED
