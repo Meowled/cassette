@@ -37,13 +37,14 @@ use runtime_core::{
     signal, switch, ui,
 };
 
-use crate::app::{drafts, format_full_when, format_when, message_row, outbox, row_key, same_group};
+use crate::app::{drafts, format_full_when, format_when, message_row, outbox, row_key, same_group, typing};
 use crate::dms::Dm;
 use crate::connection_bar::ConnectionBar;
 use crate::gif_picker::{GifPicker, gif_button};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::message_scroller::{Follow, MessageScroller};
 use crate::sticker_picker::{StickerPicker, StickerButton};
+use crate::typing_indicator::TypingIndicator;
 use crate::unsent_message::UnsentMessage;
 use crate::style_helpers::{col, pct, px, section_label, rounded};
 
@@ -822,6 +823,7 @@ fn live_dm_conversation(
                 if active.get().is_some() {
                     DmHeader(dm = open_dm, picker = picker, members_open = members_open)
                     DmMessages(rows = rows, follow = follow.clone(), revealed = revealed, rev = rev)
+                    TypingIndicator(conversation = active)
                     DmComposer(active = active, follow = follow.clone())
                 } else {
                     DmHint(text = "Select a conversation", glyph = Some(icons_lucide::MESSAGE_CIRCLE))
@@ -1068,6 +1070,11 @@ fn DmComposer(
         sticker_open.set(false);
     });
 
+    let on_type = move |typed: String| {
+        typing::announce(active.get(), &typed);
+        text.set(typed);
+    };
+
     let on_enter = {
         let follow = follow.clone();
         move |ev: &KeyEvent| {
@@ -1124,7 +1131,7 @@ fn DmComposer(
             flex_shrink: Some(grow(0.0)),
             ..rounded(8.0)
         }) {
-            text_input(value = text, on_change = move |typed: String| text.set(typed), placeholder = "Message", style = StyleRules {
+            text_input(value = text, on_change = on_type, placeholder = "Message", style = StyleRules {
                 flex_grow: Some(grow(1.0)),
                 ..crate::style_helpers::text_field_style()
             }, test_id = "live-dm-composer")

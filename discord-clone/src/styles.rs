@@ -44,6 +44,63 @@ stylesheet! {
     }
 }
 
+/// The height of the row that says who is typing, and the size of its text.
+const TYPING_ROW_PX: f32 = 24.0;
+const TYPING_PX: f32 = 12.0;
+const TYPING_GAP: f32 = 4.0;
+
+stylesheet! {
+    pub TypingRow<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            flex_shrink: 0.0,
+            gap: 8.0,
+            height: TYPING_ROW_PX,
+            padding_horizontal: ROW_PAD,
+            overflow: Overflow::Hidden,
+        }
+    }
+}
+
+stylesheet! {
+    /// The dots, or the parts of the line beside them.
+    pub TypingGroup<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: TYPING_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    pub TypingDot<()> {
+        base(_t) {
+            width: 6.0,
+            height: 6.0,
+            border_radius: 3.0,
+            background: col(theme::TEXT_NORMAL),
+        }
+    }
+}
+
+stylesheet! {
+    pub TypingText<()> {
+        base(_t) {
+            font_size: TYPING_PX,
+        }
+        variant part {
+            #[default]
+            word(_t) { color: col(theme::TEXT_MUTED) }
+            name(_t) {
+                font_weight: FontWeight::SemiBold,
+                color: col(theme::TEXT_NORMAL),
+            }
+        }
+    }
+}
+
 stylesheet! {
     /// The bar over a pane while the connection to the server is lost.
     pub ConnectionBarBox<()> {

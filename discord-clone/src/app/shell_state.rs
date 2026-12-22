@@ -81,8 +81,6 @@ pub(super) struct ShellState {
     pub(super) live_servers: Signal<Vec<crate::servers::ServerSummary>>,
     pub(super) live_timeout_confirm: Signal<Option<i64>>,
     pub(super) live_timeout_duration: Signal<i64>,
-    pub(super) live_typing: Rc<RefCell<HashMap<i64, (i64, String, i64)>>>,
-    pub(super) live_typing_rev: Signal<u32>,
     pub(super) live_unread: Rc<RefCell<HashMap<i64, (i64, i64)>>>,
     pub(super) live_unread_rev: Signal<u32>,
     pub(super) load_busy: Signal<bool>,

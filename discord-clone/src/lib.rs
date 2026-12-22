@@ -26,6 +26,7 @@ mod reactions;
 mod emoji_autocomplete;
 // Static Unicode emoji table for the picker — names + keywords + categories.
 mod emoji_data;
+#[path = "components/typing_indicator.rs"]
 mod typing_indicator;
 mod share_watch;
 #[path = "components/voice_stage.rs"]

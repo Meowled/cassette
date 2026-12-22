@@ -53,7 +53,7 @@ fn members_button(members_pref: Signal<Option<bool>>, size: IconButtonSize) -> E
 }
 
 pub(super) fn build(s: &ShellState) -> MessagesParts {
-    let ShellState { active_live_channel, active_live_server, blocked_users, gateway, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_invite_mode, live_messages, live_servers, live_presence, live_presence_rev, live_revision, live_typing, live_typing_rev, load_busy, member_panel_width, members_pref, picker, pinned_count, pinned_error, pinned_messages, pinned_panel_open, pinned_revision, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, user_popup, user_profile, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, blocked_users, gateway, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_invite_mode, live_messages, live_servers, live_presence, live_presence_rev, live_revision, load_busy, member_panel_width, members_pref, picker, pinned_count, pinned_error, pinned_messages, pinned_panel_open, pinned_revision, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, user_popup, user_profile, .. } = s.clone();
     // --- main view -------------------------------------------------------
     let header_style = StyleRules {
         // At least as tall as the sidebar's header; the phone's two-line title
@@ -559,56 +559,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
         },
     );
 
-    // Typing indicator row — sits directly above the composer. In live mode
-    // (a real backend channel is open) it renders the latest typer in
-    // `live_typing`, keyed on `(active_live_channel, live_typing_rev)`. The
-    // mock fallback (server 1, channel 101 = #general, reads "dyno is
-    // typing...") is kept for the mock path. Both branches render a row with
-    // the same line-box height (4/4/16/16 paddings + 12px font) so the
-    // composer's y-offset never jumps on channel switch.
-    let typing_live_chan = active_live_channel.clone();
-    let typing_rev_for_key = live_typing_rev.clone();
-    let typing_map_for_key = live_typing.clone();
-    // Typing indicator row: the live gateway typer (the mock "dyno is
-    // typing..." fallback was deleted with the mock channel data). Same line
-    // box height (4/4/16/16 paddings + 12px font) as before so the composer's
-    // y-offset never jumps.
-    let typing_row = switch(
-        move || (typing_live_chan.get(), typing_rev_for_key.get()),
-        move |(live_chan, _rev): &(Option<i64>, u32)| {
-            match *live_chan {
-            None => ui! {
-                    view(style = StyleRules { height: Some(px(0.0)), ..Default::default() }) {}
-                },
-            Some(live_id) => {
-                let label = {
-                    let map = typing_map_for_key.borrow();
-                    map.get(&live_id).map(|e| e.1.clone())
-                };
-                if let Some(label) = label {
-                    ui! { TypingIndicator(name = label.clone()) }
-                } else {
-                    ui! {
-                        view(style = StyleRules {
-                            flex_direction: Some(FlexDirection::Row),
-                            align_items: Some(AlignItems::Center),
-                            padding_top: Some(px(4.0)),
-                            padding_bottom: Some(px(4.0)),
-                            padding_left: Some(px(16.0)),
-                            padding_right: Some(px(16.0)),
-                            ..Default::default()
-                        }) {
-                            text(style = StyleRules {
-                                font_size: Some(px(12.0)),
-                                ..Default::default()
-                            }) { "".to_string() }
-                        }
-                    }
-                }
-            }
-            }
-        },
-    );
+    let typing_row = ui! { TypingIndicator(conversation = active_live_channel) };
 
     // "N new messages since …": a tap jumps to the first unread message
     // (paging older history in if needed); Mark As Read dismisses it.

@@ -111,6 +111,7 @@ mod sidebar;
 mod messages;
 pub(crate) mod drafts;
 pub(crate) mod outbox;
+pub(crate) mod typing;
 mod jump;
 mod unread;
 
@@ -734,22 +735,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // (the clones share the same `RefCell` — that's the point).
     let rail_unread: Rc<RefCell<HashMap<i64, (i64, i64)>>> = live_unread.clone();
 
-    // Live typing-indicator state, keyed per live channel: the user most
-    // recently seen typing in that channel, as `(user_id, display_label, gen)`.
-    // `gen` is bumped on every inbound `Typing` frame for the channel; it is the
-    // guard that lets a 5-second auto-clear `after_ms_detached` task
-    // self-cancel — it fires only if the captured `gen` still matches the map's
-    // current entry for that channel, so a newer frame (which bumps `gen`)
-    // turns the older, still-pending clear into a no-op instead of wiping a
-    // fresh indicator. Only one user per channel is tracked — the latest typer
-    // — which matches a single "… is typing…" line (the server fans out every
-    // member's typing to the whole channel audience). Mutating the `Rc` does
-    // not trigger reactivity, so `live_typing_rev` is bumped on every change
-    // and folded into the typing row's `switch` key (the `live_revision` idiom).
-    let live_typing: Rc<RefCell<HashMap<i64, (i64, String, i64)>>> =
-        Rc::new(RefCell::new(HashMap::new()));
-    let live_typing_rev: Signal<u32> = signal(0);
-
     // Live member-roster state for the moderation panel (LIVE mode only). The
     // roster is fetched via the new backend `list_members` endpoint when a live
     // server is selected (see the rail on_touch below) and re-fetched after a
@@ -793,7 +778,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // socket disconnect) over the gateway, so the member panel can show a
     // per-row status dot. Mutating the `Rc` does not trigger reactivity, so
     // `live_presence_rev` is bumped on every frame and folded into the member
-    // panel's `switch` key (the `live_revision` / `live_typing_rev` idiom). A
+    // panel's `switch` key (the `live_revision` idiom). A
     // member with no frame yet (just after the roster loads) reads as absent
     // and is rendered as a grey "offline" dot.
     let live_presence: Rc<RefCell<HashMap<i64, String>>> =
@@ -1442,8 +1427,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         live_servers: live_servers.clone(),
         live_timeout_confirm: live_timeout_confirm.clone(),
         live_timeout_duration: live_timeout_duration.clone(),
-        live_typing: live_typing.clone(),
-        live_typing_rev: live_typing_rev.clone(),
         live_unread: live_unread.clone(),
         live_unread_rev: live_unread_rev.clone(),
         load_busy: load_busy.clone(),
@@ -1488,6 +1471,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // Before any section builds its rows: they read the outbox, and
     // `popups::msg_menu`.
     outbox::install(on_screen);
+    typing::install(gateway);
     let popups::PopupsParts { catcher_el: popup_catcher_el, exclusive_el: popup_exclusive_el } = popups::build(&s);
 
     let gateway_effects::GatewayEffectsParts { gateway_incoming_effect, mention_reset_effect } = gateway_effects::build(&s);

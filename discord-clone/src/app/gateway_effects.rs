@@ -10,7 +10,7 @@ pub(super) struct GatewayEffectsParts {
 }
 
 pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
-    let ShellState { active_live_channel, active_live_server, friends_open, friends_snap, gateway, joined_voice, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_dm_active, live_dm_messages, live_dm_mode, live_dm_revision, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_servers, live_typing, live_typing_rev, live_unread, live_unread_rev, unread_channel_server, live_voice_roster, live_voice_rev, load_busy, notif_level, reaction_rev, reactions, user_status, authed, user_popup, user_profile, blocked_users, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, friends_open, friends_snap, gateway, joined_voice, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_dm_active, live_dm_messages, live_dm_mode, live_dm_revision, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_servers, live_unread, live_unread_rev, unread_channel_server, live_voice_roster, live_voice_rev, load_busy, notif_level, reaction_rev, reactions, user_status, authed, user_popup, user_profile, blocked_users, .. } = s.clone();
     let popup_ctx = user_popups::UserPopupCtx {
         popup: user_popup,
         profile: user_profile,
@@ -60,8 +60,6 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
     let unread_live_rev = live_unread_rev.clone();
     let unread_owner = unread_channel_server.clone();
     let my_id = crate::auth::CURRENT_USER_ID.load(std::sync::atomic::Ordering::SeqCst);
-    let typing_buf = live_typing.clone();
-    let typing_rev = live_typing_rev.clone();
     // Scrollback markers: cleared/set by the page's `WsServerMsg::History`
     // frame (see the `History` arm below). Cloned so the `move` closure owns
     // them.
@@ -171,6 +169,9 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                 // Bump the revision only when a message actually landed — a pure
                 // dedup (re-delivery) is a no-op that must not force a rebuild.
                 landed |= changed;
+                if *new {
+                    typing::stopped(*channel_id, *author_id);
+                }
                 if changed && *author_id == me {
                     outbox::came_back(outbox::Echo {
                         conversation: *channel_id,
@@ -286,6 +287,7 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                 dm_id, author_id, author_username, content, sticker, message_id, ..
             }) = frame
             {
+                typing::stopped(*dm_id, *author_id);
                 if *author_id == crate::auth::CURRENT_USER_ID.load(std::sync::atomic::Ordering::SeqCst) {
                     outbox::came_back(outbox::Echo {
                         conversation: *dm_id,
@@ -478,50 +480,8 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                 presence_buf.borrow_mut().insert(user_id, status);
                 presence_rev.set(presence_rev.get() + 1);
             }
-            // Typing frame from another member of the channel: record who is
-            // typing in `live_typing` and bump `live_typing_rev` so the
-            // typing_row `switch` re-renders. The auto-clear task self-cancels
-            // on a newer frame (generation guard) — a fresh frame restarts the
-            // 5-second window without clearing the still-visible indicator.
-            if let Some(discord_server::server_settings::WsServerMsg::Typing {
-                channel_id,
-                user_id,
-                seq: _,
-            }) = frame
-            {
-                // `frame` is a `&WsServerMsg` borrowed for this one call, so
-                // copy the fields out to owned `i64`s — the auto-clear closure
-                // below outlives `frame` and cannot borrow into it.
-                let channel_id = *channel_id;
-                let user_id = *user_id;
-                let label = crate::mentions::username_of(user_id)
-                    .map(|u| crate::auth::shown_name(&u))
-                    .unwrap_or_else(|| "Someone".to_string());
-                let new_gen = {
-                    let mut map = typing_buf.borrow_mut();
-                    let entry = map
-                        .entry(channel_id)
-                        .or_insert((user_id, label.clone(), 0));
-                    entry.0 = user_id;
-                    entry.1 = label;
-                    entry.2 += 1;
-                    entry.2
-                };
-                typing_rev.set(typing_rev.get() + 1);
-                // Schedule a one-shot auto-clear. The closure captures CLONES
-                // of the shared handles (not the outer `Fn` closure's own
-                // `typing_buf`/`typing_rev`, which it must keep using on every
-                // frame). After 5 s it clears the entry only if no newer Typing
-                // frame has arrived (the stored `gen` still equals `new_gen`).
-                let clear_buf = typing_buf.clone();
-                let clear_rev = typing_rev.clone();
-                after_ms_detached(5_000, move || {
-                    let stored_gen = clear_buf.borrow().get(&channel_id).map(|e| e.2);
-                    if typing_clear_is_due(stored_gen, new_gen) {
-                        clear_buf.borrow_mut().remove(&channel_id);
-                        clear_rev.set(clear_rev.get() + 1);
-                    }
-                });
+            if let Some(discord_server::server_settings::WsServerMsg::Typing { channel_id, user_id, .. }) = frame {
+                typing::heard(*channel_id, *user_id);
             }
             // A member joined or left the server (another account redeemed an
             // invite, or was kicked/banned by someone else). Re-fetch the
@@ -790,33 +750,4 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
     );
 
     GatewayEffectsParts { gateway_incoming_effect, mention_reset_effect }
-}
-
-/// Pure expiry decision for a pending `live_typing` clear: the clear is
-/// due only while the channel's entry still carries the generation the
-/// clear was scheduled for. A newer Typing frame bumps the stored `gen`
-/// and turns this (older) clear into a no-op — that frame schedules its
-/// own timer. A missing entry is a no-op too.
-fn typing_clear_is_due(stored_gen: Option<i64>, scheduled_gen: i64) -> bool {
-    stored_gen == Some(scheduled_gen)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::typing_clear_is_due;
-
-    /// Pins the typing-indicator expiry rule. The 5-second detached timer
-    /// is the only expiry path — the server sends no typing-stop event —
-    /// so these three cases are the whole rule: the clear removes the
-    /// entry only if no newer Typing frame has arrived since it was
-    /// scheduled (stored `gen` still equals the scheduled `gen`).
-    #[test]
-    fn typing_entry_expiry_is_pinned() {
-        // No newer frame: the entry is still the one the clear was for.
-        assert!(typing_clear_is_due(Some(3), 3));
-        // A newer frame bumped the generation: this clear is stale, no-op.
-        assert!(!typing_clear_is_due(Some(4), 3));
-        // The entry is already gone: no-op.
-        assert!(!typing_clear_is_due(None, 3));
-    }
 }

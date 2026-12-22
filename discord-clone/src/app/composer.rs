@@ -97,7 +97,7 @@ pub(super) struct ComposerParts {
 }
 
 pub(super) fn build(s: &ShellState) -> ComposerParts {
-    let ShellState { active_live_channel, attach_busy, attach_error, attach_next_key, composer, emoji_open, gateway, gif_open, live_channels, live_messages, pending_attachment, reply_ctx, reply_target, .. } = s.clone();
+    let ShellState { active_live_channel, attach_busy, attach_error, attach_next_key, composer, emoji_open, gif_open, live_channels, live_messages, pending_attachment, reply_ctx, reply_target, .. } = s.clone();
     // --- composer --------------------------------------------------------
     // One rounded bar holds the whole composer row: the '+' attach icon on
     // the left, the borderless text input filling the middle, and the GIF
@@ -293,43 +293,10 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
             field.with(|field| field.focus());
         },
     );
-    // Throttle for the outbound Typing frame: channel_id -> epoch-millis of the
-    // last Typing frame sent while typing in that channel. At most one per ~3 s
-    // per channel, so a fast typer doesn't flood the gateway. Plain
-    // `Rc<RefCell<HashMap>>` — no reactivity needed (it only gates the side
-    // effect below, never renders anything).
-    let typing_last_sent_h: Rc<RefCell<HashMap<i64, i64>>> =
-        Rc::new(RefCell::new(HashMap::new()));
-    let typing_chan_h = active_live_channel.clone();
-    let typing_gateway_h = gateway; // `UseSocket` is `Copy`
-    // Update on every keystroke: recompute from the (already-updated) value,
-    // and — in live mode with actual text — emit a throttled Typing frame so
-    // other members' clients see "… is typing…". The server fans that out to
-    // the channel audience (minus the sender), so this is the client half of
-    // the typing indicator; the inbound half is the `Typing` arm in the
-    // gateway effect above.
+    // Update on every keystroke: recompute from the (already-updated) value, and
+    // tell the others in the channel.
     let update_on_type = move |s: String| {
-        // Throttled outbound Typing frame: at most one per channel per ~3 s,
-        // and only while there is actual text. Evaluated BEFORE
-        // `composer_sig.set(s)` because `set` moves `s` — the check only borrows
-        // it via `trim()`. The server fans the frame out to the channel
-        // audience (minus the sender), so this is the client half; the inbound
-        // half is the `Typing` arm in the gateway effect above.
-        let open_live = typing_chan_h.get();
-        if !s.trim().is_empty() {
-            if let Some(cid) = open_live {
-                let now_ms = runtime_shared::time::epoch_millis();
-                let too_soon = typing_last_sent_h
-                    .borrow()
-                    .get(&cid)
-                    .map(|last| now_ms - *last < 3_000)
-                    .unwrap_or(false);
-                if !too_soon {
-                    typing_gateway_h.announce_typing(cid);
-                    typing_last_sent_h.borrow_mut().insert(cid, now_ms);
-                }
-            }
-        }
+        typing::announce(active_live_channel.get(), &s);
         composer_sig.set(s);
         (recompute2)();
         (emoji_recompute2)();
