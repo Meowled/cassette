@@ -77,7 +77,8 @@ pub(super) fn user_panel(
             };
             // The shared 10px presence dot, ring cut out in the panel's own
             // fill — the one convention used on every avatar surface.
-            let dot = crate::avatar_chip::presence_dot(status.color(), USER_BAR);
+            let status_role = status.color();
+            let dot = crate::avatar_chip::presence_dot(move || status_role, USER_BAR);
             let text_stack = StyleRules {
                 flex_direction: Some(FlexDirection::Column),
                 flex_grow: Some(grow(1.0)),

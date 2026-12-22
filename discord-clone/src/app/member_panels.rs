@@ -319,7 +319,7 @@ pub(super) fn live_member_panel(
         // The shared 10px presence dot with its ring cut out in the panel
         // background — one convention for every surface (member list, DM
         // list, user panel, profile card).
-        let dot = crate::avatar_chip::presence_dot(presence_color, BG_SIDEBAR);
+        let dot = crate::avatar_chip::presence_dot(move || presence_color, BG_SIDEBAR);
 
         let row = ui! {
             view(style = StyleRules {

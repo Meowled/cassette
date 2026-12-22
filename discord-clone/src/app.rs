@@ -100,6 +100,7 @@ mod layout;
 use layout::*;
 mod shell_state;
 use shell_state::{ShellState, enter_live_server};
+pub(crate) use shell_state::PresenceRole;
 mod gateway_effects;
 mod reconnect;
 mod rail;
@@ -1059,10 +1060,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let live_dm_messages: Rc<RefCell<Vec<crate::live_dm_view::LiveDmMsg>>> =
         Rc::new(RefCell::new(Vec::new()));
     let live_dm_revision: Signal<u32> = signal(0);
-    // The "start a new DM" draft (a numeric user id), owned here so the typed
-    // value survives a list rebuild (when `start_dm` lands, `live_dms` is
-    // updated and the list `switch` re-creates its rows — an in-row signal
-    // would drop the draft at exactly that moment).
     // --- friends panel (live) ----------------------------------------------
     // The "Friends" entry at the TOP of the live DM list column (see the
     // `friends_entry` splice in `live_dm_view::live_dm_list`) + the panel
@@ -1070,8 +1067,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // render site) + the `on_message` callback above. `friends_open` says
     // which of the two the DM screen's main area shows. Both the entry and
     // the panel are `Rc<dyn Fn() -> Element>` factories (`Element` is not
-    // `Clone`; the live DM list's rows rebuild on every `live_dms` change, so
-    // the entry must be re-buildable inside that `Fn` render). The signals the
+    // `Clone`, and the panel is built anew each time it shows). The signals the
     // factories touch are cloned into locals first (a `move` factory must own
     // them; the clones share the same backing cells, so a `.set` from inside
     // reaches the panes exactly as on the canonical names).
@@ -1142,7 +1138,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
             })
         }
     });
-    let live_dm_new_id: Signal<String> = signal(String::new());
     // "Message" on the friends page and on a profile card: the conversation
     // with that person takes the main area.
     let on_dm_message: Rc<dyn Fn(i64)> = {
@@ -1403,7 +1398,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         live_dm_active: live_dm_active.clone(),
         live_dm_messages: live_dm_messages.clone(),
         live_dm_mode: live_dm_mode.clone(),
-        live_dm_new_id: live_dm_new_id.clone(),
         live_dm_revision: live_dm_revision.clone(),
         live_dms: live_dms.clone(),
         live_edit_text: live_edit_text.clone(),

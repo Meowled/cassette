@@ -140,8 +140,7 @@ pub(super) struct UserPopupsParts {
 pub(super) fn build(s: &ShellState) -> UserPopupsParts {
     let ShellState {
         active_live_server, composer, live_ban_confirm, live_kick_confirm, live_members, live_timeout_confirm,
-        on_dm_message: open_dm, profile_mode, user_popup, user_profile, blocked_users, live_revision, live_presence,
-        live_presence_rev, ..
+        on_dm_message: open_dm, profile_mode, user_popup, user_profile, blocked_users, live_revision, ..
     } = s.clone();
     let ctx = UserPopupCtx {
         popup: user_popup,
@@ -152,23 +151,22 @@ pub(super) fn build(s: &ShellState) -> UserPopupsParts {
     };
     // Rebuilding a card starts its decoration and its effect over, so the key
     // holds what the popup shows and nothing that moves for other reasons (a
-    // new message, someone else coming online). `names_version` covers names,
-    // members and roles.
+    // new message, someone coming online: the dot on the card reads that by
+    // itself). `names_version` covers names, members and roles.
+    let presence_role = s.presence_role();
     let user_popup_el = switch(
         move || {
             let popup = user_popup.get()?;
             let profile = user_profile.get().filter(|p| p.user_id == popup.user_id());
             crate::mentions::revision();
-            live_presence_rev.get();
-            let status = live_presence.borrow().get(&popup.user_id()).cloned();
-            Some((popup, profile, crate::mentions::names_version(), status))
+            Some((popup, profile, crate::mentions::names_version()))
         },
-        move |open: &Option<(UserPopup, Option<UserProfile>, u64, Option<String>)>| {
-            let Some((popup, profile, _names_version, status)) = open.clone() else {
+        move |open: &Option<(UserPopup, Option<UserProfile>, u64)>| {
+            let Some((popup, profile, _names_version)) = open.clone() else {
                 return ui! { view(style = StyleRules { width: Some(px(0.0)), height: Some(px(0.0)), ..Default::default() }) {} };
             };
             let body = match popup {
-                UserPopup::Card { x, y, .. } => profile_card(profile, x, y, ctx, open_dm.clone(), profile_mode, status),
+                UserPopup::Card { x, y, .. } => profile_card(profile, x, y, ctx, open_dm.clone(), profile_mode, presence_role.clone()),
                 UserPopup::Menu { user_id, x, y } => user_menu(
                     user_id, profile, x, y, ctx, open_dm.clone(), composer, live_members,
                     live_kick_confirm, live_ban_confirm, live_timeout_confirm,
@@ -209,7 +207,7 @@ fn profile_card(
     ctx: UserPopupCtx,
     open_dm: Rc<dyn Fn(i64)>,
     profile_mode: Signal<bool>,
-    status: Option<String>,
+    presence_role: PresenceRole,
 ) -> Element {
     let (left, top) = place(x, y, CARD_W, CARD_H);
     let effect = signal(profile.as_ref().and_then(|p| p.profile_effect.clone()));
@@ -340,10 +338,7 @@ fn profile_card(
                     ..Default::default()
                 }) {
                     { crate::avatar_chip::avatar_chip(name.as_str(), BUTTON, 80.0) }
-                    { crate::avatar_chip::presence_dot(
-                        crate::avatar_chip::presence_status_role(status.as_deref().unwrap_or("offline")),
-                        theme::BG_USER_PANEL,
-                    ) }
+                    { crate::avatar_chip::presence_dot(move || presence_role(user_id), theme::BG_USER_PANEL) }
                 }
             }
             view(style = StyleRules {

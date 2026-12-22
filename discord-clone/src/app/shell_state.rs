@@ -60,7 +60,6 @@ pub(super) struct ShellState {
     pub(super) live_dm_active: Signal<Option<i64>>,
     pub(super) live_dm_messages: Rc<RefCell<Vec<crate::live_dm_view::LiveDmMsg>>>,
     pub(super) live_dm_mode: Signal<bool>,
-    pub(super) live_dm_new_id: Signal<String>,
     pub(super) live_dm_revision: Signal<u32>,
     pub(super) live_dms: Signal<Vec<crate::dms::Dm>>,
     pub(super) live_edit_text: Signal<String>,
@@ -241,6 +240,20 @@ pub(super) fn open_channel(s: &ShellState, sid: i64, channel_id: i64) {
     s.active_live_channel.set(Some(channel_id));
     crate::auth::save_last_view_channel(sid, channel_id);
     s.gateway.request_history(channel_id, None);
+}
+
+/// What colours a person's presence dot (a theme role), by user id. Read live.
+pub(crate) type PresenceRole = Rc<dyn Fn(i64) -> &'static str>;
+
+impl ShellState {
+    /// See [`PresenceRole`].
+    pub(super) fn presence_role(&self) -> PresenceRole {
+        let (presence, rev) = (self.live_presence.clone(), self.live_presence_rev);
+        Rc::new(move |user_id| {
+            rev.get();
+            crate::avatar_chip::presence_status_role(presence.borrow().get(&user_id).map_or("offline", String::as_str))
+        })
+    }
 }
 
 /// Show the direct conversation `dm_id`, wherever the user is now.

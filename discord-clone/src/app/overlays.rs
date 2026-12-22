@@ -15,7 +15,7 @@ pub(super) struct OverlaysParts {
 pub(super) fn build(s: &ShellState) -> OverlaysParts {
     let ShellState { active_live_server, authed, blocked_users,
         deafened, camera, screen_share, voice_error, joined_voice,
-        friends_add_error, friends_add_username, friends_entry, friends_open, friends_snap, friends_tab, gateway, live_dm_active, live_dm_messages, live_dm_mode, live_dm_new_id, live_dm_revision, live_dms, live_invite_code, live_invite_error, live_invite_mode, live_members, live_presence, live_presence_rev, live_revision, muted, notif_level, notif_mode, on_dm_message, profile_mode, shortcuts_mode, share_dialog_open, live_channels, live_servers, status_menu, user_status, .. } = s.clone();
+        friends_add_error, friends_add_username, friends_entry, friends_open, friends_snap, friends_tab, gateway, live_dm_active, live_dm_messages, live_dm_mode, live_dm_revision, live_dms, live_invite_code, live_invite_error, live_invite_mode, live_members, live_presence, live_presence_rev, live_revision, muted, notif_level, notif_mode, on_dm_message, profile_mode, shortcuts_mode, share_dialog_open, live_channels, live_servers, status_menu, user_status, .. } = s.clone();
 
     // The DM screen's left column ends with the same profile bar the server
     // sidebar shows (Discord convention). Built here because `user_panel`
@@ -200,15 +200,13 @@ pub(super) fn build(s: &ShellState) -> OverlaysParts {
         live_dm_active,
         live_dm_messages,
         live_dm_revision,
-        live_dm_new_id,
         friends_snap,
         live_members,
         gateway,
         friends_entry,
         friends_open,
         friends_panel,
-        live_presence.clone(),
-        live_presence_rev.clone(),
+        s.presence_role(),
         blocked_users,
         live_dm_profile,
     );

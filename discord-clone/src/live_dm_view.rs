@@ -26,7 +26,6 @@
 
 use crate::theme;
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use runtime_core::primitives::portal::ElementSide;
@@ -37,7 +36,7 @@ use runtime_core::{
     signal, switch, ui,
 };
 
-use crate::app::{drafts, format_full_when, format_when, message_row, outbox, row_key, same_group, typing};
+use crate::app::{drafts, format_full_when, format_when, message_row, outbox, row_key, same_group, typing, PresenceRole};
 use crate::dms::Dm;
 use crate::connection_bar::ConnectionBar;
 use crate::gif_picker::{GifPicker, gif_button};
@@ -153,10 +152,6 @@ fn dm_matches(candidates: &[(i64, String)], query: &str, limit: usize) -> Vec<(i
         .collect()
 }
 
-/// "Find or start a conversation" at the top of the DM list: typing filters
-/// friends and members of the open server, and tapping a match opens (or
-/// starts) the DM with them and clears the box.
-///
 /// One search result row: avatar chip, name, and a tap that opens that
 /// person's DM.
 fn live_dm_result_row(
@@ -199,19 +194,19 @@ fn live_dm_result_row(
     }
 }
 
-/// `query` is owned in `app_shell` scope (not here) so the draft survives a
-/// list rebuild: when a DM starts, `live_dms` changes and the list `switch`
-/// re-runs its arm, re-creating this row.
+/// "Find or start a conversation" at the top of the DM list: typing filters
+/// friends and members of the open server, and tapping a match opens (or
+/// starts) the DM with them and clears the box.
 fn live_dm_find_row(
     live_dms: Signal<Vec<Dm>>,
     active: Signal<Option<i64>>,
     msgs: Rc<RefCell<Vec<LiveDmMsg>>>,
     rev: Signal<u32>,
-    query: Signal<String>,
     friends: Signal<Vec<crate::friends_view::FriendRow>>,
     members: Signal<Vec<crate::moderation::MemberInfo>>,
     friends_open: Signal<bool>,
 ) -> Element {
+    let query = signal(String::new());
     let on_change = move |s: String| {
         query.set(s);
     };
@@ -219,44 +214,40 @@ fn live_dm_find_row(
         font_size: Some(px(13.0)),
         ..crate::style_helpers::text_field_style()
     };
-    let render =
-        move |q: &String| -> Element {
-            if q.trim().is_empty() {
-                return ui! { view(style = StyleRules { height: Some(px(0.0)), ..Default::default() }) {} };
-            }
-            let found = dm_matches(&dm_candidates(&friends.get(), &members.get()), q, 8);
-            if found.is_empty() {
-                return ui! {
-                    text(style = StyleRules {
-                        font_size: Some(px(12.0)),
-                        color: Some(col(theme::TEXT_MUTED)),
-                        padding_top: Some(px(6.0)),
-                        padding_left: Some(px(4.0)),
-                        ..Default::default()
-                    }) { "No friends or members match".to_string() }
-                };
-            }
-            let msgs_h = Rc::clone(&msgs);
-            ui! {
-                view(style = StyleRules {
-                    flex_direction: Some(FlexDirection::Column),
-                    padding_top: Some(px(4.0)),
+    // `None` while nothing is typed.
+    let found = memo(move || {
+        let q = query.get();
+        (!q.trim().is_empty()).then(|| dm_matches(&dm_candidates(&friends.get(), &members.get()), &q, 8))
+    });
+    let results = switch(
+        move || found.get(),
+        move |found: &Option<Vec<(i64, String)>>| match found {
+            None => fragment(Vec::new()),
+            Some(found) if found.is_empty() => ui! {
+                text(style = StyleRules {
+                    font_size: Some(px(12.0)),
+                    color: Some(col(theme::TEXT_MUTED)),
+                    padding_top: Some(px(6.0)),
+                    padding_left: Some(px(4.0)),
                     ..Default::default()
-                }) {
-                    // Keyed on user_id so a per-row DM handler stays on its own
-                    // person when the search results change.
-                    for (user_id, name) in found, key = user_id {
-                        { live_dm_result_row(user_id, name.clone(), live_dms, active, msgs_h.clone(), rev, query, friends_open) }
+                }) { "No friends or members match".to_string() }
+            },
+            Some(found) => {
+                let (found, msgs) = (found.clone(), msgs.clone());
+                ui! {
+                    view(style = StyleRules {
+                        flex_direction: Some(FlexDirection::Column),
+                        padding_top: Some(px(4.0)),
+                        ..Default::default()
+                    }) {
+                        for (user_id, name) in found, key = user_id {
+                            { live_dm_result_row(user_id, name.clone(), live_dms, active, msgs.clone(), rev, query, friends_open) }
+                        }
                     }
                 }
             }
-        };
-
-    let results = ui! {
-        match query.get() {
-            key => {{ (render)(&key) }},
-        }
-    };
+        },
+    );
     ui! {
         view(style = StyleRules {
             flex_direction: Some(FlexDirection::Column),
@@ -378,16 +369,16 @@ mod tests {
     }
 }
 
-/// One row in the live DM list: an avatar chip (the other participant's
-/// initial), their username, and a "live" hint line. Tapping it selects the
-/// DM (fetches its history into `live_dm_messages` + bumps `live_dm_revision`)
+/// One row in the live DM list: the other participant's avatar with their
+/// presence, or the group icon, beside the title. Tapping it selects the DM
+/// (fetches its history into `live_dm_messages` + bumps `live_dm_revision`)
 /// and puts it in place of the Friends panel.
 fn live_dm_row(
     dm: Dm,
     active: Signal<Option<i64>>,
     msgs: Rc<RefCell<Vec<LiveDmMsg>>>,
     rev: Signal<u32>,
-    presence: Rc<RefCell<HashMap<i64, String>>>,
+    presence_role: PresenceRole,
     friends_open: Signal<bool>,
 ) -> Element {
     // The "other" participant: the one whose id isn't the signed-in user.
@@ -402,7 +393,6 @@ fn live_dm_row(
         .or_else(|| dm.participants.first().cloned());
     let dm_id = dm.channel_id;
     let is_group = dm.is_group;
-    let title = crate::group_dm::dm_title(&dm);
     let subtitle = is_group.then(|| format!("{} Members", dm.participants.len()));
     // A 1:1 row is keyed by the other person's username (avatar lookups); a
     // group row has no avatar, just the group icon.
@@ -411,13 +401,7 @@ fn live_dm_row(
     } else {
         other.as_ref().map(|p| p.username.clone()).unwrap_or_else(|| format!("user #{}", dm_id))
     };
-    // The participant's presence status drives the row's dot. A 1:1 row's
-    // other participant falls back: the signed-in user (their own presence
-    // is in the map once the socket is up) reads online before any frame.
     let other_id = other.as_ref().map(|p| p.user_id).unwrap_or(0);
-    let status_str = presence.borrow().get(&other_id).cloned()
-        .unwrap_or((if other_id == me { "online" } else { "offline" }).to_string());
-    let status_role = crate::avatar_chip::presence_status_role(status_str.as_str());
 
     let hovered = signal(false);
     let row_style = move || {
@@ -465,6 +449,11 @@ fn live_dm_row(
     } else {
         crate::avatar_chip::avatar_chip(name.as_str(), theme::ACCENT, 34.0)
     };
+    let dot = if is_group {
+        fragment(Vec::new())
+    } else {
+        crate::avatar_chip::presence_dot(move || presence_role(other_id), theme::BG_SECONDARY)
+    };
     let avatar_chip = ui! {
         view(style = StyleRules {
             width: Some(px(34.0)),
@@ -474,9 +463,7 @@ fn live_dm_row(
             ..Default::default()
         }) {
             { inner_chip }
-            if !is_group {
-                { crate::avatar_chip::presence_dot(status_role, theme::BG_SECONDARY) }
-            }
+            dot
         }
     };
     let subtitle_el = subtitle.map(|line| {
@@ -496,7 +483,12 @@ fn live_dm_row(
                 min_width: Some(px(0.0)),
                 ..Default::default()
             }) {
-                text(style = name_style) { title }
+                text(style = name_style) {
+                    move || {
+                        crate::mentions::people_revision();
+                        crate::group_dm::dm_title(&dm)
+                    }
+                }
                 if let Some(el) = subtitle_el {
                     el
                 }
@@ -528,24 +520,20 @@ fn is_user_menu_press(ev: &TouchEvent) -> bool {
     ev.phase == TouchPhase::Began && runtime_shared::touch::pointer_button().opens_context_menu()
 }
 
-/// The live DM list column: a "DIRECT MESSAGES" section label, a
-/// "start a new DM" row, and a scrollable list of `live_dms` rows. The
-/// `switch` key is `live_dms` (the fetched list), so when the fetch lands the
-/// rows appear; `active`/`revision` are also read so the highlight + message
-/// pane stay in sync. `new_id` is the "start a new DM" draft, owned in
-/// `app_shell` scope so it survives a list rebuild.
+/// The live DM list column: the "Find or start a conversation" field, the
+/// Friends entry, a "DIRECT MESSAGES" section label, a scrollable list of
+/// `live_dms` rows, and the profile bar. Each row redraws by itself, so the
+/// field keeps its caret while people come and go and conversations change.
 fn live_dm_list(
     live_dms: Signal<Vec<Dm>>,
     active: Signal<Option<i64>>,
-    _msgs: Rc<RefCell<Vec<LiveDmMsg>>>,
+    msgs: Rc<RefCell<Vec<LiveDmMsg>>>,
     rev: Signal<u32>,
-    query: Signal<String>,
     friends: Signal<Vec<crate::friends_view::FriendRow>>,
     members: Signal<Vec<crate::moderation::MemberInfo>>,
     friends_entry: Rc<dyn Fn() -> Element>,
     picker: Signal<Option<crate::group_dm::Picker>>,
-    presence: Rc<RefCell<HashMap<i64, String>>>,
-    presence_rev: Signal<u32>,
+    presence_role: PresenceRole,
     friends_open: Signal<bool>,
     profile_entry: Rc<dyn Fn() -> Element>,
 ) -> Element {
@@ -568,96 +556,68 @@ fn live_dm_list(
         ..section_label()
     };
 
-    let render =
-        move |key: &(Vec<Dm>, u32)| -> Element {
-            let (dms, _rev) = key;
-            // The render closure is `Fn` (called on every key change) — clone
-            // the captured styles so the closure borrows them rather than
-            // moving them out (the whiteboard idiom, cf. `app.rs`'s sidebar).
-            let column_style = column_style.clone();
-            let section_style = section_style.clone();
-            let find_row = live_dm_find_row(
-                live_dms.clone(),
-                active.clone(),
-                _msgs.clone(),
-                rev.clone(),
-                query,
-                friends,
-                members,
-                friends_open.clone(),
-            );
-            let rows: Vec<Element> = dms
-                .iter()
-                .cloned()
-                .map(|dm| live_dm_row(dm, active.clone(), _msgs.clone(), rev.clone(), presence.clone(), friends_open))
-                .collect();
-            let entry = (friends_entry)();
-            let no_dms = dms.is_empty();
-            ui! {
-                view(style = column_style) {
-                    { find_row }
-                    { entry }
+    let find_row = live_dm_find_row(live_dms, active, msgs.clone(), rev, friends, members, friends_open);
+    let entry = (friends_entry)();
+    ui! {
+        view(style = column_style) {
+            find_row
+            entry
+            view(style = StyleRules {
+                flex_direction: Some(FlexDirection::Row),
+                align_items: Some(AlignItems::Center),
+                padding_right: Some(px(16.0)),
+                ..Default::default()
+            }) {
+                text(style = StyleRules { flex_grow: Some(grow(1.0)), ..section_style }) { "Direct Messages".to_string() }
+                IconButton(
+                    test_id = "new-group-dm",
+                    label = "Create Group DM",
+                    glyph = icons_lucide::PLUS,
+                    size = IconButtonSize::Small,
+                    on_press = move || picker.set(Some(crate::group_dm::Picker::NewGroup)),
+                )
+            }
+            view(style = StyleRules {
+                flex_grow: Some(grow(1.0)),
+                overflow: Some(Overflow::Hidden),
+                ..Default::default()
+            }) {
+                // Empty DM list: a message glyph + one line, so the column
+                // points at the search field above rather than going blank.
+                if live_dms.get().is_empty() {
                     view(style = StyleRules {
-                        flex_direction: Some(FlexDirection::Row),
+                        width: Some(px(56.0)),
+                        height: Some(px(56.0)),
                         align_items: Some(AlignItems::Center),
-                        padding_right: Some(px(16.0)),
+                        justify_content: Some(JustifyContent::Center),
+                        margin_top: Some(px(16.0)),
                         ..Default::default()
                     }) {
-                        text(style = StyleRules { flex_grow: Some(grow(1.0)), ..section_style }) { "Direct Messages".to_string() }
-                        IconButton(
-                            test_id = "new-group-dm",
-                            label = "Create Group DM",
-                            glyph = icons_lucide::PLUS,
-                            size = IconButtonSize::Small,
-                            on_press = move || picker.set(Some(crate::group_dm::Picker::NewGroup)),
-                        )
+                        runtime_core::icon(icons_lucide::MESSAGE_CIRCLE)
+                            .color(move || theme::live(theme::TEXT_MUTED))
+                            .size(28.0)
                     }
-                    view(style = StyleRules {
-                        flex_grow: Some(grow(1.0)),
-                        overflow: Some(Overflow::Hidden),
+                    text(style = StyleRules {
+                        margin_top: Some(px(12.0)),
+                        font_size: Some(px(14.0)),
+                        color: Some(col(theme::TEXT_MUTED)),
                         ..Default::default()
-                    }) {
-                        // Empty DM list: a message glyph + one line, so the
-                        // column points at the search field above rather than
-                        // going blank.
-                        if no_dms {
-                            view(style = StyleRules {
-                                width: Some(px(56.0)),
-                                height: Some(px(56.0)),
-                                align_items: Some(AlignItems::Center),
-                                justify_content: Some(JustifyContent::Center),
-                                margin_top: Some(px(16.0)),
-                                ..Default::default()
-                            }) {
-                                runtime_core::icon(icons_lucide::MESSAGE_CIRCLE)
-                                    .color(move || theme::live(theme::TEXT_MUTED))
-                                    .size(28.0)
-                            }
-                            text(style = StyleRules {
-                                margin_top: Some(px(12.0)),
-                                font_size: Some(px(14.0)),
-                                color: Some(col(theme::TEXT_MUTED)),
-                                ..Default::default()
-                            }) { "No direct messages yet — search or start one above.".to_string() }
-                        }
-                        scroll_view(style = StyleRules {
-                            flex_grow: Some(grow(1.0)),
-                            ..Default::default()
-                        }) { rows }
+                    }) { "No direct messages yet — search or start one above.".to_string() }
+                }
+                scroll_view(style = StyleRules {
+                    flex_grow: Some(grow(1.0)),
+                    ..Default::default()
+                }) {
+                    for dm in live_dms, key = row_key(&dm) {
+                        { live_dm_row(dm.clone(), active, msgs.clone(), rev, presence_role.clone(), friends_open) }
                     }
-                    // The profile bar at the bottom of the list column, as the
-                    // server sidebar has it (Discord convention).
-                    { (profile_entry)() }
                 }
             }
-        };
-
-    let list = ui! {
-        match (live_dms.get(), presence_rev.get()) {
-            key => {{ (render)(&key) }},
+            // The profile bar at the bottom of the list column, as the
+            // server sidebar has it (Discord convention).
+            { (profile_entry)() }
         }
-    };
-    list
+    }
 }
 
 // --- conversation ------------------------------------------------------------
@@ -1260,24 +1220,22 @@ pub fn dm_incoming_effect(
 /// same paint-last idiom as the mock `dm_region`).
 ///
 /// `live_dms` is the fetched conversation list, `active` the selected DM id,
-/// `msgs`/`rev` the fetched-history buffer + rebuild counter, `new_id` the
-/// "Find or start a conversation" draft, `friends`/`members` the people it
-/// searches, and `gateway` the connection the `DmMessage` frames come from.
+/// `msgs`/`rev` the fetched-history buffer + rebuild counter,
+/// `friends`/`members` the people "Find or start a conversation" searches, and
+/// `gateway` the connection the `DmMessage` frames come from.
 /// All are owned in `app_shell` scope so state survives a close/re-open.
 pub fn live_dm_screen(
     live_dms: Signal<Vec<Dm>>,
     active: Signal<Option<i64>>,
     msgs: Rc<RefCell<Vec<LiveDmMsg>>>,
     rev: Signal<u32>,
-    new_id: Signal<String>,
     friends: Signal<Vec<crate::friends_view::FriendRow>>,
     members: Signal<Vec<crate::moderation::MemberInfo>>,
     gateway: crate::backend::Gateway,
     friends_entry: Rc<dyn Fn() -> Element>,
     friends_open: Signal<bool>,
     friends_panel: Rc<dyn Fn() -> Element>,
-    presence: Rc<RefCell<HashMap<i64, String>>>,
-    presence_rev: Signal<u32>,
+    presence_role: PresenceRole,
     blocked: Signal<Vec<crate::blocks::BlockedUser>>,
     profile_entry: Rc<dyn Fn() -> Element>,
 ) -> Element {
@@ -1329,7 +1287,7 @@ pub fn live_dm_screen(
                 overflow: Some(Overflow::Hidden),
                 ..Default::default()
             }) {
-                live_dm_list(live_dms.clone(), active.clone(), msgs.clone(), rev.clone(), new_id, friends, members, friends_entry, picker, presence.clone(), presence_rev.clone(), friends_open.clone(), profile_entry.clone())
+                live_dm_list(live_dms, active, msgs, rev, friends, members, friends_entry, picker, presence_role, friends_open, profile_entry)
             }
             view(style = move || StyleRules {
                 flex_direction: Some(FlexDirection::Column),
