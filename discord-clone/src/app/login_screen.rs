@@ -192,6 +192,9 @@ pub(super) fn login_screen(authed: Signal<bool>, busy: Signal<bool>) -> Element 
     }
 
     let card_style = StyleRules {
+        // Above the washes behind it, which reach under the card on a phone: a browser draws a
+        // positioned view over its siblings that are not.
+        position: Some(Position::Relative),
         width: Some(px(crate::app::mobile::fit_width(480.0))),
         padding_top: Some(px(32.0)),
         padding_bottom: Some(px(36.0)),
