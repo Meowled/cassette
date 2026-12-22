@@ -21,6 +21,12 @@ pub use crate::styles::IconButtonBoxSize as IconButtonSize;
 #[derive(Clone)]
 pub struct Press(Rc<dyn Fn()>);
 
+impl Press {
+    pub fn run(&self) {
+        (self.0)()
+    }
+}
+
 impl<F: Fn() + 'static> From<F> for Press {
     fn from(run: F) -> Self {
         Press(Rc::new(run))
@@ -100,7 +106,7 @@ pub fn IconButton(
     content.extend(children);
     let mut button = pressable(content, move || {
         used.set(!switches);
-        (on_press.0)();
+        on_press.run();
     })
     .on_hover(move |over| {
         hovered.set(over);

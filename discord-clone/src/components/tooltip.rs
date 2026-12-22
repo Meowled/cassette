@@ -12,15 +12,18 @@ use runtime_core::{component, fragment, signal, ui, view, Element, IntoElement, 
 
 use crate::styles::{TooltipArrow, TooltipArrowEdge, TooltipBubble, TooltipLabel};
 
-/// The space between the trigger and the bubble; the arrow sits in it.
+/// The space between the trigger and the bubble unless the caller sets one;
+/// the arrow sits in it.
 const GAP_PX: f32 = 8.0;
 
-/// `children` with a bubble saying `label` on `side` of them while the pointer
-/// is over them. There is no bubble while `label` is empty.
+/// `children` with a bubble saying `label` on `side` of them, `gap` pixels
+/// away, while the pointer is over them. There is no bubble while `label` is
+/// empty.
 #[component]
 pub fn Tooltip(
     label: String,
     #[prop(static, default = ElementSide::Above)] side: ElementSide,
+    #[prop(static, default = GAP_PX)] gap: f32,
     children: Vec<Element>,
 ) -> Element {
     let hovered = signal(false);
@@ -34,7 +37,7 @@ pub fn Tooltip(
                 target = AnchorTarget::from(trigger),
                 side = side,
                 align = ElementAlign::Center,
-                offset = GAP_PX,
+                offset = gap,
                 backdrop = BackdropMode::None,
             ) {
                 view(style = TooltipBubble()) {

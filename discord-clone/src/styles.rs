@@ -6,8 +6,8 @@
 
 use runtime_core::stylesheet;
 use runtime_core::{
-    AlignItems, Color, Cursor, FlexDirection, FlexWrap, FontWeight, JustifyContent, Length, PointerEvents, Position,
-    Shadow, Tokenized, Transform, UserSelect,
+    AlignItems, Color, Cursor, FlexDirection, FlexWrap, FontWeight, JustifyContent, Length, Overflow, PointerEvents,
+    Position, Shadow, Tokenized, Transform, UserSelect,
 };
 
 use crate::style_helpers::col;
@@ -397,6 +397,142 @@ stylesheet! {
         transitions {
             background: 120ms EaseOut,
             transform: 120ms EaseOut,
+        }
+    }
+}
+
+/// The server rail's width, and the size of a tile on it.
+const RAIL_PX: f32 = 72.0;
+const RAIL_TILE_PX: f32 = 48.0;
+
+stylesheet! {
+    /// One row of the server rail. It is as wide as the rail, so the pill at
+    /// its start sits on the window's edge.
+    pub RailSlot<()> {
+        base(_t) {
+            position: Position::Relative,
+            width: RAIL_PX,
+            height: RAIL_TILE_PX,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+        }
+    }
+}
+
+stylesheet! {
+    /// The white pill at the rail's edge, centred beside its tile.
+    pub RailPill<()> {
+        base(_t) {
+            position: Position::Absolute,
+            left: 0.0,
+            width: 4.0,
+            border_top_right_radius: 4.0,
+            border_bottom_right_radius: 4.0,
+            background: col(theme::TEXT_STRONG),
+            pointer_events: PointerEvents::None,
+        }
+        variant reach {
+            #[default]
+            hidden(_t) { height: 0.0, top: 24.0 }
+            unread(_t) { height: 8.0, top: 20.0 }
+            pointed(_t) { height: 20.0, top: 14.0 }
+            open(_t) { height: 40.0, top: 4.0 }
+        }
+        transitions {
+            height: 150ms EaseOut,
+            top: 150ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    /// A rail tile: a circle at rest, a rounded square while `lit`. It cuts a
+    /// server's picture to its own shape.
+    pub RailTileBox<()> {
+        base(_t) {
+            width: RAIL_TILE_PX,
+            height: RAIL_TILE_PX,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            overflow: Overflow::Hidden,
+            border_radius: 24.0,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        variant lit {
+            #[default]
+            off(_t) {}
+            on(_t) { border_radius: 16.0 }
+        }
+        variant fill {
+            #[default]
+            rest(_t) { background: col(theme::BG_SECONDARY) }
+            raised(_t) { background: col(theme::BG_SELECTED) }
+            accent(_t) { background: col(theme::ACCENT) }
+            success(_t) { background: col(theme::SUCCESS_STRONG) }
+        }
+        state pressed(_t) {
+            transform: vec![Transform::TranslateY(Length::Px(1.0))],
+        }
+        transitions {
+            border_radius: 150ms EaseOut,
+            background: 150ms EaseOut,
+        }
+    }
+}
+
+/// The size of a server's letter on its tile.
+const RAIL_LETTER_PX: f32 = 18.0;
+
+stylesheet! {
+    /// The letter of a server that has no picture.
+    pub RailLetter<()> {
+        base(_t) {
+            font_size: RAIL_LETTER_PX,
+            font_weight: FontWeight::Bold,
+            color: col(theme::TEXT_NORMAL),
+        }
+        variant lit {
+            #[default]
+            off(_t) {}
+            on(_t) { color: col(theme::TEXT_ON_ACCENT) }
+        }
+    }
+}
+
+/// The space beside a rail badge's digits, and the digits' size.
+const RAIL_BADGE_PAD: f32 = 4.0;
+const RAIL_BADGE_TEXT_PX: f32 = 11.0;
+
+stylesheet! {
+    /// The red count over a rail tile's lower right corner, with a ring of the
+    /// rail's colour around it.
+    pub RailBadge<()> {
+        base(_t) {
+            position: Position::Absolute,
+            right: 9.0,
+            bottom: -3.0,
+            min_width: 22.0,
+            height: 22.0,
+            padding_horizontal: RAIL_BADGE_PAD,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            border_radius: 11.0,
+            border_width: 3.0,
+            border_color: col(theme::BG_TERTIARY),
+            background: col(theme::DANGER),
+            pointer_events: PointerEvents::None,
+        }
+    }
+}
+
+stylesheet! {
+    pub RailBadgeText<()> {
+        base(_t) {
+            font_size: RAIL_BADGE_TEXT_PX,
+            font_weight: FontWeight::Bold,
+            color: col(theme::TEXT_ON_ACCENT),
         }
     }
 }
