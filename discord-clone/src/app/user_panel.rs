@@ -3,7 +3,8 @@
 //! colors/helpers in scope.
 
 use crate::icon_button::{IconButton, IconButtonSize};
-use crate::styles::{MenuRow, MenuRowSelected, UserTag, UserTagOpen, UserTagSlot};
+use crate::menu::MenuItem;
+use crate::styles::{UserTag, UserTagOpen, UserTagSlot};
 use crate::theme;
 use crate::tooltip::Tooltip;
 use super::*;
@@ -266,20 +267,16 @@ pub(super) fn user_panel(
             // carries one icon less. Each row keeps the test id the separate button had.
             let video_menu: Signal<bool> = signal(false);
             let video_ref: Ref<ViewHandle> = Ref::new();
-            let menu_text = StyleRules { font_size: Some(px(14.0)), color: Some(col(TEXT)), ..Default::default() };
-            let cam_label = camera_state.clone();
-            let text_for_cam = menu_text.clone();
-            let cam_btn = move || ui! {
-                view(style = MenuRow(), test_id = "user-camera") {
-                    if camera_state.get() {
-                        icon(VIDEO).color(|| theme::live(theme::ACCENT)).size(18.0)
-                    } else {
-                        icon(VIDEO_OFF).color(|| theme::live(TEXT_MUTED)).size(18.0)
-                    }
-                    text(style = text_for_cam.clone()) { move || if cam_label.get() { "Turn Off Camera".to_string() } else { "Turn On Camera".to_string() } }
-                }
-                .on_touch(move |ev| {
-                    if ev.phase == TouchPhase::Ended {
+            // The menu is built each time it opens, so its rows read the
+            // camera and the share once.
+            let cam_btn = move || {
+                let on = camera_state.peek();
+                ui! {
+                MenuItem(
+                    test_id = "user-camera",
+                    label = if on { "Turn Off Camera" } else { "Turn On Camera" },
+                    glyph = Some(if on { VIDEO_OFF } else { VIDEO }),
+                    on_press = move || {
                         video_menu.set(false);
                         let c2 = !camera_state.get();
                         match joined_for_flags.get() {
@@ -306,26 +303,26 @@ pub(super) fn user_panel(
                             }
                             None => camera_state.set(c2),
                         }
-                    }
-                    TouchResponse::CONSUMED
-                })
+                    },
+                )
+                }
             };
             let share_state = screen_share.clone();
             let cam_for_share = camera.clone();
-            let share_label = share_state.clone();
-            let share_btn = move || ui! {
-                view(style = MenuRow(), test_id = "user-share") {
-                    icon(SCREEN_SHARE).color(move || theme::live(if share_label.get() { theme::ACCENT } else { TEXT_MUTED })).size(18.0)
-                    text(style = menu_text.clone()) { move || if share_label.get() { "Stop Sharing".to_string() } else { "Share Screen".to_string() } }
-                }
-                .on_touch(move |ev| {
-                    if ev.phase == TouchPhase::Ended {
+            let share_btn = move || {
+                let on = share_state.peek();
+                ui! {
+                MenuItem(
+                    test_id = "user-share",
+                    label = if on { "Stop Sharing" } else { "Share Screen" },
+                    glyph = Some(if on { icons_lucide::SCREEN_SHARE_OFF } else { SCREEN_SHARE }),
+                    on_press = move || {
                         video_menu.set(false);
                         let s2 = !share_state.get();
                         // Starting a share in a call asks what resolution and frame rate first.
                         if s2 && joined_for_flags.get().is_some() {
                             share_dialog.set(true);
-                            return TouchResponse::CONSUMED;
+                            return;
                         }
                         match joined_for_flags.get() {
                             Some((_, ch)) => {
@@ -354,9 +351,9 @@ pub(super) fn user_panel(
                             }
                             None => share_state.set(s2),
                         }
-                    }
-                    TouchResponse::CONSUMED
-                })
+                    },
+                )
+                }
             };
             // Settings gear: opens the full-screen User Settings overlay
             // (the same build-once/toggle idiom as before). Log Out and the
@@ -439,14 +436,7 @@ pub(super) fn user_panel(
                         backdrop = BackdropMode::Dismiss,
                         on_dismiss = move || video_menu.set(false),
                     ) {
-                        view(style = StyleRules {
-                            flex_direction: Some(FlexDirection::Column),
-                            padding_top: Some(px(6.0)),
-                            padding_bottom: Some(px(6.0)),
-                            padding_left: Some(px(6.0)),
-                            padding_right: Some(px(6.0)),
-                            ..crate::style_helpers::popover_panel()
-                        }, test_id = "video-menu") {
+                        view(style = StyleRules { width: Some(px(190.0)), ..crate::style_helpers::menu_panel() }, test_id = "video-menu") {
                             { share_btn() }
                             { cam_btn() }
                         }
@@ -511,11 +501,27 @@ fn status_menu_view(
                     Status::Dnd => "status-row-dnd",
                     Status::Invisible => "status-row-invisible",
                 };
-                status_menu_row(st.name(), Some(st.color()), st.hint(), st == current, test_id, move || {
-                    open.set(false);
-                    set_status(user_status, st);
-                    gateway.set_status(st.wire().to_string());
-                })
+                ui! {
+                    MenuItem(
+                        test_id = test_id,
+                        label = st.name(),
+                        hint = st.hint(),
+                        selected = st == current,
+                        on_press = move || {
+                            open.set(false);
+                            set_status(user_status, st);
+                            gateway.set_status(st.wire().to_string());
+                        },
+                    ) {
+                        view(style = StyleRules {
+                            width: Some(px(10.0)),
+                            height: Some(px(10.0)),
+                            flex_shrink: Some(grow(0.0)),
+                            background: Some(col(st.color())),
+                            ..rounded(5.0)
+                        }) {}
+                    }
+                }
             };
             ui! {
                 view(style = StyleRules {
@@ -524,93 +530,25 @@ fn status_menu_view(
                     right: Some(px(8.0)),
                     bottom: Some(px(56.0)),
                     z_index: Some(super::popups::POPUP_Z),
-                    gap: Some(px(2.0)),
-                    padding_top: Some(px(6.0)),
-                    padding_bottom: Some(px(6.0)),
-                    padding_left: Some(px(6.0)),
-                    padding_right: Some(px(6.0)),
-                    ..crate::style_helpers::popover_panel()
+                    ..crate::style_helpers::menu_panel()
                 }, test_id = "status-menu") {
                     { row(Status::Online) }
                     { row(Status::Idle) }
                     { row(Status::Dnd) }
                     { row(Status::Invisible) }
-                    view(style = StyleRules {
-                        height: Some(px(1.0)),
-                        margin_top: Some(px(4.0)),
-                        margin_bottom: Some(px(4.0)),
-                        background: Some(col(theme::DIVIDER)),
-                        ..Default::default()
-                    }) {}
-                    {
-                        status_menu_row("Edit Profile", None, None, false, "status-row-edit-profile", move || {
+                    view(style = crate::styles::MenuDivider()) {}
+                    MenuItem(
+                        test_id = "status-row-edit-profile",
+                        label = "Edit Profile",
+                        glyph = Some(icons_lucide::PENCIL),
+                        on_press = move || {
                             open.set(false);
                             profile_mode.set(true);
-                        })
-                    }
+                        },
+                    )
                 }
             }
         }}
-    }
-}
-
-/// One row of the status menu: an optional status dot, the label, and an
-/// optional hint line beneath it. `selected` marks the current status;
-/// `test_id` names the row for the robot suite.
-fn status_menu_row(
-    label: &'static str,
-    dot: Option<&'static str>,
-    hint: Option<&'static str>,
-    selected: bool,
-    test_id: &'static str,
-    on_pick: impl Fn() + 'static,
-) -> Element {
-    let dot_el = dot.map(|c| {
-        ui! {
-            view(style = StyleRules {
-                width: Some(px(10.0)),
-                height: Some(px(10.0)),
-                flex_shrink: Some(grow(0.0)),
-                background: Some(col(c)),
-                ..rounded(5.0)
-            }) {}
-        }
-    });
-    let hint_el = hint.map(|h| {
-        ui! {
-            text(style = StyleRules {
-                font_size: Some(px(12.0)),
-                color: Some(col(TEXT_MUTED)),
-                ..Default::default()
-            }) { h.to_string() }
-        }
-    });
-    ui! {
-        view(style = MenuRow().selected(if selected { MenuRowSelected::On } else { MenuRowSelected::Off }), test_id = test_id) {
-            if let Some(d) = dot_el {
-                d
-            }
-            view(style = StyleRules {
-                flex_direction: Some(FlexDirection::Column),
-                ..Default::default()
-            }) {
-                text(style = StyleRules {
-                    font_size: Some(px(14.0)),
-                    font_weight: Some(FontWeight::Medium),
-                    color: Some(col(TEXT)),
-                    ..Default::default()
-                }) { label.to_string() }
-                if let Some(h) = hint_el {
-                    h
-                }
-            }
-        }
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
-                on_pick();
-            }
-            TouchResponse::CONSUMED
-        })
     }
 }
 

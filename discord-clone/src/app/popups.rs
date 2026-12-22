@@ -25,6 +25,9 @@ pub(super) const POPUP_Z: i32 = 60;
 
 thread_local! {
     static MSG_MENU: Cell<Option<Signal<Option<MessageKey>>>> = const { Cell::new(None) };
+    /// Where the pointer was when a right-click opened the message menu;
+    /// `None` when the message bar's button did.
+    static MSG_MENU_AT: Cell<Option<(f32, f32)>> = const { Cell::new(None) };
 }
 
 /// The shared "which message's ⋯ menu is open" signal (set up by [`build`]).
@@ -43,13 +46,22 @@ impl MenuHandle {
         msg_menu().get() == Some(self.key)
     }
 
-    pub(super) fn set(&self, open: bool) {
+    /// Open it at `at`, a point in the window, or beside the message bar.
+    pub(super) fn open(&self, at: Option<(f32, f32)>) {
+        MSG_MENU_AT.with(|m| m.set(at));
+        msg_menu().set(Some(self.key));
+    }
+
+    pub(super) fn close(&self) {
         let menu = msg_menu();
-        if open {
-            menu.set(Some(self.key));
-        } else if menu.get() == Some(self.key) {
+        if menu.get() == Some(self.key) {
             menu.set(None);
         }
+    }
+
+    /// The point it was opened at, if it was a point.
+    pub(super) fn opened_at(&self) -> Option<(f32, f32)> {
+        MSG_MENU_AT.with(|m| m.get())
     }
 }
 

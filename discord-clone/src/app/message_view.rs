@@ -2,8 +2,13 @@
 //! Split out of `app.rs`; `use super::*` keeps app.rs's imports and shared
 //! colors/helpers in scope.
 
+use crate::icon_button::Press;
+use crate::menu::MenuItem;
+use crate::message_action_bar::MessageActionBar;
 use crate::theme;
 use super::*;
+use runtime_core::primitives::portal::ViewportRect;
+use runtime_core::{rx, IconData};
 
 /// Discord's message-grouping window: consecutive messages from the same
 /// author closer together than this (seconds) collapse into one group —
@@ -1265,136 +1270,83 @@ pub(crate) fn message_row(
 // call `message_row` directly and never reach this, so they keep rendering
 // exactly as before (no per-row controls added to a loop that shouldn't have them).
 
-/// The small overflow menu that the action bar's "more" button opens. Rendered
-/// only while `open` is true (the `switch` primitive, same show/hide idiom as
-/// `MessageActionBar`); it drops just below the bar. `on_pin` shows the pin
-/// toast; every entry closes the menu on tap.
-pub(super) fn message_overflow_menu(
-    open: super::popups::MenuHandle,
-    on_copy: Rc<dyn Fn()>,
-    on_pin: Rc<dyn Fn()>,
-    // Optional owner-only entries (Edit / Delete) — the caller passes them only
-    // for the current user's own messages (live rows, `is_mine`); mock rows
-    // pass `None` and the menu keeps its two shared entries. When present they
-    // render as the menu's last two rows, so the whole message-action set
-    // (react / reply / copy / pin / edit / delete) lives in this one
-    // hover-gated surface instead of a separate always-visible inline bar.
-    on_edit: Option<Rc<dyn Fn()>>,
-    on_delete: Option<Rc<dyn Fn()>>,
-) -> Element {
-    switch(
-        move || open.get(),
-        move |show: &bool| {
-            if !show {
-                return ui! {
-                    view(style = StyleRules {
-                        width: Some(px(0.0)),
-                        height: Some(px(0.0)),
-                        ..Default::default()
-                    }) {}
-                };
+/// What the rows of a message's menu do; a row whose action is `None` is left
+/// out.
+struct MessageMenuActions {
+    react: Option<Rc<dyn Fn()>>,
+    edit: Option<Rc<dyn Fn()>>,
+    reply: Rc<dyn Fn()>,
+    copy: Rc<dyn Fn()>,
+    pin: Option<Rc<dyn Fn()>>,
+    delete: Option<Rc<dyn Fn()>>,
+}
+
+/// A message's menu, while `open`: everything that can be done with the
+/// message. It opens under the message bar (`bar`), or at the pointer after a
+/// right-click, in the overlay layer, so the end of the message list cannot cut
+/// it off. Every row closes it.
+fn message_overflow_menu(open: super::popups::MenuHandle, bar: Ref<ViewHandle>, actions: MessageMenuActions) -> Element {
+    ui! {
+        if open.get() {{
+            // (label, test id, icon, takes something away, action); `None` is
+            // a line between groups.
+            type Row = (&'static str, &'static str, IconData, bool, Rc<dyn Fn()>);
+            let mut rows: Vec<Option<Row>> = Vec::new();
+            if let Some(react) = actions.react.clone() {
+                rows.push(Some(("Add Reaction", "menu-react", SMILE_PLUS, false, react)));
             }
-            let pin = on_pin.clone();
-            let edit = on_edit.clone();
-            let delete = on_delete.clone();
-            // A generic tap row: one `Rc<dyn Fn()>` per entry, fired on touch
-            // end, then the menu closes. (The earlier `MoreMenuAction` enum
-            // hard-coded the two shared actions; Edit/Delete arrived after, so
-            // the row now takes its handler directly.)
-            let menu_row = |label: &'static str, test_id: &'static str, action: Rc<dyn Fn()>, open: super::popups::MenuHandle| -> Element {
-                let row_style = StyleRules {
-                    padding_top: Some(px(8.0)),
-                    padding_bottom: Some(px(8.0)),
-                    padding_left: Some(px(12.0)),
-                    padding_right: Some(px(12.0)),
-                    flex_direction: Some(FlexDirection::Row),
-                    align_items: Some(AlignItems::Center),
-                    ..Default::default()
-                };
-                let label_style = StyleRules {
-                    font_size: Some(px(14.0)),
-                    color: Some(col(TEXT)),
-                    ..Default::default()
-                };
-                let open_c = open;
-                let touch = move |ev: &runtime_shared::TouchEvent| {
-                    if ev.phase == TouchPhase::Ended {
-                        action();
-                        open_c.set(false);
-                    }
-                    TouchResponse::CONSUMED
-                };
-                ui! {
-                    view(style = row_style, test_id = test_id) {
-                        text(style = label_style) { label.to_string() }
-                    }
-                    .on_touch(touch)
-                }
+            if let Some(edit) = actions.edit.clone() {
+                rows.push(Some(("Edit Message", "menu-edit-message", icons_lucide::PENCIL, false, edit)));
+            }
+            rows.push(Some(("Reply", "menu-reply", icons_lucide::REPLY, false, actions.reply.clone())));
+            rows.push(None);
+            rows.push(Some(("Copy Text", "menu-copy-text", icons_lucide::COPY, false, actions.copy.clone())));
+            if let Some(pin) = actions.pin.clone() {
+                rows.push(Some(("Pin Message", "menu-pin-message", PIN, false, pin)));
+            }
+            if let Some(delete) = actions.delete.clone() {
+                rows.push(None);
+                rows.push(Some(("Delete Message", "menu-delete-message", icons_lucide::TRASH_2, true, delete)));
+            }
+            let rows: Vec<Element> = rows
+                .into_iter()
+                .map(|row| match row {
+                    None => ui! { view(style = crate::styles::MenuDivider()) {} },
+                    Some((label, test_id, glyph, danger, action)) => ui! {
+                        MenuItem(
+                            test_id = test_id,
+                            label = label,
+                            glyph = Some(glyph),
+                            danger = danger,
+                            on_press = move || {
+                                action();
+                                open.close();
+                            },
+                        )
+                    },
+                })
+                .collect();
+            let (target, align) = match open.opened_at() {
+                Some((x, y)) => (
+                    AnchorTarget::from_fn(move || Some(ViewportRect { x, y, width: 1.0, height: 1.0 })),
+                    ElementAlign::Start,
+                ),
+                None => (AnchorTarget::from(bar), ElementAlign::End),
             };
             ui! {
-                view(style = StyleRules {
-                    position: Some(Position::Absolute),
-                    top: Some(px(40.0)),
-                    right: Some(px(12.0)),
-                    width: Some(px(190.0)),
-                    z_index: Some(super::popups::POPUP_Z),
-                    // Clip, don't scroll: this is a short fixed list (3–5 rows)
-                    // that must never scroll; `hidden` keeps the surface from
-                    // showing a scrollbar if a row ever wraps past the box.
-                    overflow: Some(Overflow::Hidden),
-                    ..crate::style_helpers::popover_panel()
-                }) {
-                    { menu_row("Copy text", "menu-copy-text", on_copy.clone(), open) }
-                    {
-                        if pin_entry_shown(
-                            crate::mentions::can_here(discord_server::permissions::Permissions::MANAGE_MESSAGES),
-                            crate::backend::capabilities().pins,
-                        ) {
-                            menu_row("Pin message", "menu-pin-message", pin.clone(), open)
-                        } else {
-                            ui! {
-                                view(style = StyleRules {
-                                    width: Some(px(0.0)),
-                                    height: Some(px(0.0)),
-                                    ..Default::default()
-                                }) {}
-                            }
-                        }
-                    }
-                    // Owner-only entries: present only when the caller supplied
-                    // handlers (live rows the current user owns). Each renders a
-                    // zero-size placeholder otherwise so the branch still yields
-                    // an `Element` for the `ui!` child slot.
-                    {
-                        if let Some(edit) = edit {
-                            menu_row("Edit", "menu-edit-message", edit, open)
-                        } else {
-                            ui! {
-                                view(style = StyleRules {
-                                    width: Some(px(0.0)),
-                                    height: Some(px(0.0)),
-                                    ..Default::default()
-                                }) {}
-                            }
-                        }
-                    }
-                    {
-                        if let Some(delete) = delete {
-                            menu_row("Delete", "menu-delete-message", delete, open)
-                        } else {
-                            ui! {
-                                view(style = StyleRules {
-                                    width: Some(px(0.0)),
-                                    height: Some(px(0.0)),
-                                    ..Default::default()
-                                }) {}
-                            }
-                        }
-                    }
+                anchored_overlay(
+                    target = target,
+                    side = ElementSide::Below,
+                    align = align,
+                    offset = 4.0,
+                    backdrop = BackdropMode::None,
+                ) {
+                    view(style = StyleRules { width: Some(px(200.0)), ..crate::style_helpers::menu_panel() }, test_id = "message-menu") { rows }
+                    .on_touch(|_| TouchResponse::CONSUMED)
                 }
             }
-        },
-    )
+        }}
+    }
 }
 
 /// A channel message row with the hover `MessageActionBar` + overflow menu.
@@ -1471,25 +1423,31 @@ pub(super) fn message_row_with_actions(
         reply_t.set(Some(id));
     });
 
+    // Bound to the message bar while it is mounted: the menu and the reaction
+    // picker open beside it.
+    let bar_ref: Ref<ViewHandle> = Ref::new();
+
     // React: point the shared picker at this row's `MessageKey` — the exact
     // entry point `reaction_area`'s add button uses. No second UI.
-    let picker_c = picker;
     let on_react = Rc::new(move || {
-        picker_c.set(Some(key));
+        if let Some(bar) = AnchorTarget::from(bar_ref).rect() {
+            crate::emoji_picker::set_anchor(bar.x, bar.y + bar.height);
+        }
+        picker.set(Some(key));
     });
 
     // More: toggle the overflow menu. The reaction picker's full-window
     // backdrop paints over the row area, so opening the menu while the picker
     // is up would bury the menu's rows (the Edit row intercepted by the
     // picker in the last test) — close the picker as the menu opens.
-    let menu_c = menu_open;
-    let on_more = Rc::new(move || {
-        let opening = !menu_c.get();
-        menu_c.set(opening);
-        if opening {
-            picker_c.set(None);
+    let on_more = move || {
+        if menu_open.get() {
+            menu_open.close();
+        } else {
+            picker.set(None);
+            menu_open.open(None);
         }
-    });
+    };
 
     // "Pin message" (from the overflow menu): the caller supplies `on_pin`. The
     // MOCK rows flash the "Message pinned!" toast (and auto-dismiss it); the
@@ -1515,21 +1473,43 @@ pub(super) fn message_row_with_actions(
         });
     });
 
-    let bar = crate::message_action_bar::message_action_bar(hovered, on_react, on_reply, on_more);
-    let menu = message_overflow_menu(menu_open, on_copy, on_pin, on_edit, on_delete);
+    use discord_server::permissions::Permissions;
+    let menu = message_overflow_menu(
+        menu_open,
+        bar_ref,
+        MessageMenuActions {
+            react: crate::mentions::can_here(Permissions::ADD_REACTIONS).then(|| on_react.clone() as Rc<dyn Fn()>),
+            edit: on_edit.clone(),
+            reply: on_reply.clone(),
+            copy: on_copy,
+            pin: pin_entry_shown(crate::mentions::can_here(Permissions::MANAGE_MESSAGES), crate::backend::capabilities().pins)
+                .then_some(on_pin),
+            delete: on_delete,
+        },
+    );
 
     let MessageKey::Live { id: row_id } = key;
     let jumped_to = super::jump::target() == Some(row_id);
 
     let row = ui! {
-        view(style = StyleRules {
+        view(style = move || StyleRules {
             position: Some(Position::Relative),
             flex_direction: Some(FlexDirection::Column),
+            // The row stays marked while its menu is open and has the pointer.
+            background: Some(col(if menu_open.get() { BG_HOVER } else { "transparent" })),
             ..Default::default()
         }, test_id = "msg-row") {
             { base }
-            { bar }
-            { menu }
+            MessageActionBar(
+                shown = hovered,
+                menu_open = rx!(menu_open.get()),
+                at = bar_ref,
+                on_react = move || on_react(),
+                on_edit = on_edit.map(|edit| Press::from(move || edit())),
+                on_reply = move || on_reply(),
+                on_more = on_more,
+            )
+            menu
         }
         .on_hover(move |on| hovered.set(on))
         // Right-click anywhere on the message opens its menu (the same one
@@ -1538,8 +1518,8 @@ pub(super) fn message_row_with_actions(
             if ev.phase == TouchPhase::Began
                 && runtime_shared::touch::pointer_button().opens_context_menu()
             {
-                hovered.set(true);
-                menu_open.set(true);
+                picker.set(None);
+                menu_open.open(Some((ev.window_position.x, ev.window_position.y)));
                 return TouchResponse::CONSUMED;
             }
             TouchResponse::IGNORED

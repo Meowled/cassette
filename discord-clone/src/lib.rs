@@ -90,6 +90,8 @@ mod password_resets;
 
 #[path = "components/tooltip.rs"]
 mod tooltip;
+#[path = "components/menu.rs"]
+mod menu;
 #[path = "components/rail_tile.rs"]
 mod rail_tile;
 #[path = "components/icon_button.rs"]

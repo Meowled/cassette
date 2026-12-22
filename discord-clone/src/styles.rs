@@ -580,34 +580,118 @@ stylesheet! {
     }
 }
 
-/// The space inside a menu row, and between its icon and its label.
-const MENU_ROW_PAD_X: f32 = 10.0;
-const MENU_ROW_PAD_Y: f32 = 7.0;
+/// The space inside a menu row, and between its parts.
+const MENU_ROW_PAD_X: f32 = 8.0;
+const MENU_ROW_PAD_Y: f32 = 6.0;
 const MENU_ROW_GAP: f32 = 10.0;
+/// The size of a menu row's label, and of the small print under it.
+const MENU_LABEL_PX: f32 = 14.0;
+const MENU_HINT_PX: f32 = 12.0;
 
 stylesheet! {
-    /// One choice in a popup menu; `selected` marks the current one.
+    /// One choice in a popup menu. `selected` marks the one in force; `lit`
+    /// and `danger` are the fills under the pointer.
     pub MenuRow<()> {
         base(_t) {
             flex_direction: FlexDirection::Row,
             align_items: AlignItems::Center,
+            flex_shrink: 0.0,
             gap: MENU_ROW_GAP,
+            min_height: 32.0,
             padding_horizontal: MENU_ROW_PAD_X,
             padding_vertical: MENU_ROW_PAD_Y,
             border_radius: 4.0,
             cursor: Cursor::Pointer,
             user_select: UserSelect::None,
         }
-        variant selected {
+        variant fill {
             #[default]
-            off(_t) {}
-            on(_t) { background: col(theme::BG_SELECTED) }
-        }
-        state hovered(_t) {
-            background: col(theme::BG_HOVER),
+            rest(_t) { background: col("transparent") }
+            selected(_t) { background: col(theme::BG_SELECTED) }
+            lit(_t) { background: col(theme::ACCENT_HOVER) }
+            danger(_t) { background: col(theme::DANGER_STRONG) }
         }
         state pressed(_t) {
-            background: col(theme::BG_SELECTED),
+            transform: vec![Transform::Scale(0.98)],
+        }
+    }
+}
+
+stylesheet! {
+    /// The column a menu row's label and small print stand in.
+    pub MenuText<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+        }
+    }
+}
+
+stylesheet! {
+    pub MenuLabel<()> {
+        base(_t) {
+            font_size: MENU_LABEL_PX,
+            font_weight: FontWeight::Medium,
+        }
+        variant tone {
+            #[default]
+            rest(_t) { color: col(theme::TEXT_NORMAL) }
+            danger(_t) { color: col(theme::DANGER) }
+            lit(_t) { color: col(theme::TEXT_ON_ACCENT) }
+        }
+    }
+}
+
+stylesheet! {
+    pub MenuHint<()> {
+        base(_t) {
+            font_size: MENU_HINT_PX,
+        }
+        variant tone {
+            #[default]
+            rest(_t) { color: col(theme::TEXT_MUTED) }
+            lit(_t) { color: col(theme::TEXT_ON_ACCENT) }
+        }
+    }
+}
+
+/// The space around a menu's dividing line.
+const MENU_DIVIDER_GAP: f32 = 4.0;
+
+stylesheet! {
+    /// The line between two groups of menu rows.
+    pub MenuDivider<()> {
+        base(_t) {
+            height: 1.0,
+            flex_shrink: 0.0,
+            margin_vertical: MENU_DIVIDER_GAP,
+            margin_horizontal: MENU_DIVIDER_GAP,
+            background: col(theme::DIVIDER),
+        }
+    }
+}
+
+/// The space inside the message bar, and between its buttons.
+const MESSAGE_BAR_PAD: f32 = 2.0;
+
+stylesheet! {
+    /// The bar of buttons over a message's top right corner. It straddles the
+    /// row's top edge, so it covers little of what the message says.
+    pub MessageBar<()> {
+        base(_t) {
+            position: Position::Absolute,
+            top: -16.0,
+            right: 16.0,
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: MESSAGE_BAR_PAD,
+            padding: MESSAGE_BAR_PAD,
+            border_radius: 8.0,
+            border_width: 1.0,
+            border_color: col(theme::DIVIDER),
+            background: col(theme::BG_PRIMARY),
+            shadow: Shadow { x: 0.0, y: 2.0, blur: 8.0, color: col(theme::SHADOW) },
         }
     }
 }

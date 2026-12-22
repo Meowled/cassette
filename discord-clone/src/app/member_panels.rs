@@ -2,6 +2,7 @@
 //! Split out of `app.rs`; `use super::*` keeps app.rs's imports and shared
 //! colors/helpers in scope.
 
+use crate::menu::MenuItem;
 use crate::theme;
 use super::*;
 use runtime_core::primitives::portal::ViewportRect;
@@ -80,83 +81,43 @@ fn chan_menu_anchor(row: Ref<ViewHandle>) -> AnchorTarget {
     AnchorTarget::from_fn(move || usable_menu_rect(inner.rect()))
 }
 
-/// A small popup action menu anchored below a target element (the member-
-/// row / channel-row context menu Discord opens from a row tap). Rendered by
-/// a `switch` keyed on a SHARED `Signal<Option<i64>>` — the row's tap handler
-/// sets it to `Some(key)`, so exactly one menu (the tapped row's) mounts,
-/// anchored below that row. Backdrop is `BackdropMode::None`: the rest of the
-/// screen stays interactive (a menu, not a full-screen modal). Rows are
-/// (label, destructive-red?, handler); a row tap fires its handler then
-/// closes the menu (the downstream confirm steps — kick/ban/timeout inline
-/// two-steps, rename/delete modals — stay as they were).
+/// A small popup menu under the row it belongs to (a channel's, a category's).
+/// The open one is named by a SHARED `Signal<Option<i64>>`: the row's handler
+/// sets it to `Some(key)`, so one menu shows at a time. There is no backdrop,
+/// so the rest of the screen stays in use; the click-outside layer closes it.
+/// `rows` are (label, takes something away, handler); a press on one runs its
+/// handler and closes the menu.
 pub(super) fn action_menu(
     open: Signal<Option<i64>>,
     key: i64,
     anchor: Ref<ViewHandle>,
     rows: Vec<(String, bool, Rc<dyn Fn()>)>,
 ) -> Element {
-    switch(
-        move || open.get(),
-        move |sel: &Option<i64>| {
-            if *sel != Some(key) {
-                return ui! {
-                    view(style = StyleRules {
-                        width: Some(px(0.0)),
-                        height: Some(px(0.0)),
-                        ..Default::default()
-                    }) {}
-                };
-            }
-            // The render closure is `Fn` — clone the (non-`Copy`) row list
-            // into a local so the `for` below can consume it each render.
-            let rows = rows.clone();
-            ui! {
-                anchored_overlay(
-                    target = chan_menu_anchor(anchor),
-                    side = ElementSide::Below,
-                    align = ElementAlign::Start,
-                    offset = 6.0,
-                    backdrop = BackdropMode::None,
-                ) {
-                    view(style = StyleRules {
-                        width: Some(px(150.0)),
-                        gap: Some(px(2.0)),
-                        padding_left: Some(px(8.0)),
-                        padding_right: Some(px(8.0)),
-                        overflow: Some(Overflow::Hidden),
-                        ..crate::style_helpers::popover_panel()
-                    }) {
-                        for (label, red, on) in rows.into_iter() {
-                            view(style = StyleRules {
-                                padding_top: Some(px(8.0)),
-                                padding_bottom: Some(px(8.0)),
-                                padding_left: Some(px(12.0)),
-                                padding_right: Some(px(12.0)),
-                                flex_direction: Some(FlexDirection::Row),
-                                align_items: Some(AlignItems::Center),
-                                ..Default::default()
-                            }) {
-                                text(style = StyleRules {
-                                    font_size: Some(px(14.0)),
-                                    // Destructive actions read as RED TEXT only
-                                    // (Discord's treatment) — never a filled pill.
-                                    color: Some(col(if red { BADGE } else { TEXT })),
-                                    ..Default::default()
-                                }) { label.clone() }
-                            }
-                            .on_touch(move |ev| {
-                                if ev.phase == TouchPhase::Ended {
-                                    on();
-                                    open.set(None);
-                                }
-                                TouchResponse::CONSUMED
-                            })
-                        }
+    ui! {
+        if open.get() == Some(key) {
+            anchored_overlay(
+                target = chan_menu_anchor(anchor),
+                side = ElementSide::Below,
+                align = ElementAlign::Start,
+                offset = 6.0,
+                backdrop = BackdropMode::None,
+            ) {
+                view(style = StyleRules { width: Some(px(200.0)), ..crate::style_helpers::menu_panel() }) {
+                    for (label, danger, run) in rows.clone().into_iter() {
+                        MenuItem(
+                            label = label,
+                            danger = danger,
+                            on_press = move || {
+                                run();
+                                open.set(None);
+                            },
+                        )
                     }
                 }
+                .on_touch(|_| TouchResponse::CONSUMED)
             }
-        },
-    )
+        }
+    }
 }
 
 /// The live-server member panel: the real membership of the active backend

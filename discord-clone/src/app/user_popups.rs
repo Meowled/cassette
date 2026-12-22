@@ -8,6 +8,7 @@
 //! (`user_popup` / `user_profile`), owned by `app_shell`, so the async
 //! profile fetch can always write its result.
 
+use crate::menu::MenuItem;
 use crate::theme;
 use super::*;
 
@@ -562,14 +563,15 @@ fn user_menu(
         if in_roster && crate::mentions::my_rank().outranks(crate::mentions::rank_of(user_id)) {
             items.push(None);
             let before = items.len();
+            let shown = crate::auth::shown_name(&p.username);
             if crate::mentions::can(P::KICK_MEMBERS) {
-                items.push(Some((format!("Kick {}", p.username), true, Rc::new(move || { kick.set(Some(user_id)); close(); }))));
+                items.push(Some((format!("Kick {shown}"), true, Rc::new(move || { kick.set(Some(user_id)); close(); }))));
             }
             if crate::mentions::can(P::MODERATE_MEMBERS) {
-                items.push(Some((format!("Timeout {}", p.username), false, Rc::new(move || { timeout.set(Some(user_id)); close(); }))));
+                items.push(Some((format!("Timeout {shown}"), false, Rc::new(move || { timeout.set(Some(user_id)); close(); }))));
             }
             if crate::mentions::can(P::BAN_MEMBERS) {
-                items.push(Some((format!("Ban {}", p.username), true, Rc::new(move || { ban.set(Some(user_id)); close(); }))));
+                items.push(Some((format!("Ban {shown}"), true, Rc::new(move || { ban.set(Some(user_id)); close(); }))));
             }
             if items.len() == before {
                 items.pop();
@@ -586,42 +588,15 @@ fn user_menu(
         close();
     }))));
 
-    let est_h = items.iter().map(|i| if i.is_some() { 34.0 } else { 9.0 }).sum::<f32>() + 12.0;
+    // About how tall it will be, to place it: a row or a line with the gap
+    // after it, and the panel's own padding.
+    let est_h = items.iter().map(|i| if i.is_some() { 34.0 } else { 11.0 }).sum::<f32>() + 14.0;
     let (left, top) = place(x, y, MENU_W, est_h);
     let rows: Vec<Element> = items.into_iter().map(|item| match item {
-        None => ui! {
-            view(style = StyleRules { height: Some(px(1.0)), margin_top: Some(px(4.0)), margin_bottom: Some(px(4.0)), margin_left: Some(px(8.0)), margin_right: Some(px(8.0)), background: Some(col(BORDER)), ..Default::default() }) {}
+        None => ui! { view(style = crate::styles::MenuDivider()) {} },
+        Some((label, red, action)) => ui! {
+            MenuItem(test_id = "user-menu-action", label = label, danger = red, on_press = move || (action)())
         },
-        Some((label, red, action)) => {
-            let hovered = signal(false);
-            ui! {
-                view(style = move || StyleRules {
-                    height: Some(px(32.0)),
-                    padding_left: Some(px(8.0)),
-                    padding_right: Some(px(8.0)),
-                    margin_left: Some(px(6.0)),
-                    margin_right: Some(px(6.0)),
-                    flex_direction: Some(FlexDirection::Row),
-                    align_items: Some(AlignItems::Center),
-                    background: Some(col(if hovered.get() { if red { theme::DANGER_STRONG } else { theme::ACCENT_HOVER } } else { "transparent" })),
-                    ..rounded(4.0)
-                }, test_id = "user-menu-action") {
-                    text(style = move || StyleRules {
-                        font_size: Some(px(14.0)),
-                        font_weight: Some(FontWeight::SemiBold),
-                        color: Some(col(if red && !hovered.get() { theme::DANGER } else { TEXT })),
-                        ..Default::default()
-                    }) { label.clone() }
-                }
-                .on_hover(move |on| hovered.set(on))
-                .on_touch(move |ev| {
-                    if ev.phase == TouchPhase::Ended {
-                        (action)();
-                    }
-                    TouchResponse::CONSUMED
-                })
-            }
-        }
     }).collect();
     ui! {
         view(style = StyleRules {
@@ -629,9 +604,7 @@ fn user_menu(
             left: Some(px(left)),
             top: Some(px(top)),
             width: Some(px(MENU_W)),
-            padding_top: Some(px(6.0)),
-            padding_bottom: Some(px(6.0)),
-            ..crate::style_helpers::popover_panel()
+            ..crate::style_helpers::menu_panel()
         }) { rows }
         .on_touch(|_| TouchResponse::CONSUMED)
     }

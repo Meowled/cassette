@@ -156,6 +156,22 @@ pub fn popover_panel() -> StyleRules {
     )
 }
 
+/// The space between a popup menu's edge and its rows.
+const MENU_PAD: f32 = 6.0;
+
+/// The chrome of a popup menu: a [`popover_panel`] around a column of
+/// `MenuItem` rows. Callers set the width.
+pub fn menu_panel() -> StyleRules {
+    StyleRules {
+        gap: Some(px(2.0)),
+        padding_top: Some(px(MENU_PAD)),
+        padding_right: Some(px(MENU_PAD)),
+        padding_bottom: Some(px(MENU_PAD)),
+        padding_left: Some(px(MENU_PAD)),
+        ..popover_panel()
+    }
+}
+
 /// The app's single canonical **text-field** style: every typed input
 /// (login, sign-up, role name, emoji name, invite code, Join a Server,
 /// DM search, settings fields) shares this treatment — a 1px DIVIDER edge

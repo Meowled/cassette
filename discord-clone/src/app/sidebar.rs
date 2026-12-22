@@ -1,9 +1,11 @@
 //! `app_shell` section, split out of `app.rs`. Reads the shared state
 //! through `ShellState`; returns the elements the final layout places.
 
+use crate::icon_button::{IconButton, IconButtonSize};
+use crate::menu::MenuItem;
 use crate::theme;
 use super::*;
-use runtime_core::{component, ui};
+use runtime_core::{component, rx, ui, IconData};
 
 /// The voice-list row's ring decision, kept pure so it is testable:
 /// a speaking person who is not muted — neither server-side nor locally on
@@ -620,21 +622,6 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
                     // Rename/Delete popup is open), captured for `chan_actions`
                     // and the per-row hover handlers.
                     let chan_menu = live_chan_menu.clone();
-                    // Shared style for the live channel row action icon buttons
-                    // (hover gear) and the new-channel "+" header action. A
-                    // rules *closure* (like `live_row_style` below) so the
-                    // gear's nested `move` render closures can capture it and
-                    // re-build it on every re-render (StyleRules is not `Copy`)
-                    // without the E0507 "move out of Fn" the per-use `.clone()`
-                    // hits when the style itself is a plain local.
-                    let chan_btn_style = move || StyleRules {
-                        width: Some(px(22.0)),
-                        height: Some(px(22.0)),
-                        align_items: Some(AlignItems::Center),
-                        justify_content: Some(JustifyContent::Center),
-                        flex_shrink: Some(runtime_core::Tokenized::Literal(0.0)),
-                        ..rounded(6.0)
-                    };
                     // The per-row name is shared into both `move` tap handlers via
                     // an `Rc<String>` (`Clone`), so neither handler moves a `String`
                     // out of this `Fn` closure (E0507) — the established idiom for
@@ -799,45 +786,26 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
                         };
                         let has_menu = !menu_items.is_empty();
                         let menu = action_menu(chan_menu, cid, row_ref, menu_items);
-                        // The gear: mounted only while hovered (and only when
-                        // this row has any menu entry at all — `has_menu` is
-                        // the Copy snapshot computed BEFORE `menu_items` is
-                        // moved into `action_menu` above, so the gear's `Fn`
-                        // render closure borrows a bool, never the Vec), and a
-                        // tap opens this row's Rename/Delete menu.
+                        // The gear opens this row's menu. It shows while the
+                        // row is hovered or its menu is open, and only when the
+                        // menu has any entry at all.
                         let gear = ui! {
-                            switch(
-                                move || hovered.get() && has_menu,
-                                move |on: &bool| {
-                                    if !*on {
-                                        ui! {
-                                            view(style = StyleRules {
-                                                width: Some(px(0.0)),
-                                                height: Some(px(0.0)),
-                                                ..Default::default()
-                                            }) {}
-                                        }
-                                    } else {
-                                        ui! {
-                                            view(style = chan_btn_style(), test_id = "live-channel-gear") {
-                                                icon(SETTINGS).color(|| theme::live(TEXT_MUTED)).size(14.0)
-                                            }
-                                            .on_touch(move |ev| {
-                                                if ev.phase == TouchPhase::Ended {
-                                                    chan_menu.set(Some(cid));
-                                                }
-                                                TouchResponse::CONSUMED
-                                            })
-                                        }
-                                    }
-                                },
-                            )
+                            if has_menu && (hovered.get() || chan_menu.get() == Some(cid)) {
+                                IconButton(
+                                    test_id = "live-channel-gear",
+                                    label = "Edit Channel",
+                                    glyph = SETTINGS,
+                                    size = IconButtonSize::Small,
+                                    open = rx!(chan_menu.get() == Some(cid)),
+                                    on_press = move || chan_menu.set(Some(cid)),
+                                )
+                            }
                         };
                         ui! {
                             view(style = StyleRules {
                                 position: Some(Position::Absolute),
-                                top: Some(px(6.0)),
-                                right: Some(px(8.0)),
+                                top: Some(px(5.0)),
+                                right: Some(px(6.0)),
                                 flex_direction: Some(FlexDirection::Row),
                                 align_items: Some(AlignItems::Center),
                                 gap: Some(px(2.0)),
@@ -1633,45 +1601,28 @@ fn live_category_header(
         Vec::new()
     };
     let menu = action_menu(chan_menu, id, row_ref, menu_items);
-    // The manage gear: the channel rows' rule (mounted only while the row is
-    // hovered) plus `manage` — a viewer who may manage the category gets it,
-    // everyone else never sees it. A tap opens this category's Rename/Delete
-    // menu; the gear consumes the press, so the row's own collapse toggle
-    // (its `Ended` handler) does not also fire.
+    // The manage gear, by the channel rows' rule, for a viewer who may manage
+    // the category. It opens this category's Rename/Delete menu.
+    // It is laid over the row's end, so that its coming and going does not
+    // move the channels below.
     let gear: Element = ui! {
-        switch(
-            move || hovered.get() && manage,
-            move |on: &bool| {
-                if !*on {
-                    ui! {
-                        view(style = StyleRules {
-                            width: Some(px(0.0)),
-                            height: Some(px(0.0)),
-                            ..Default::default()
-                        }) {}
-                    }
-                } else {
-                    ui! {
-                        view(style = StyleRules {
-                            width: Some(px(22.0)),
-                            height: Some(px(22.0)),
-                            align_items: Some(AlignItems::Center),
-                            justify_content: Some(JustifyContent::Center),
-                            flex_shrink: Some(grow(0.0)),
-                            ..rounded(6.0)
-                        }, test_id = "live-category-gear") {
-                            icon(SETTINGS).color(|| theme::live(TEXT_MUTED)).size(14.0)
-                        }
-                        .on_touch(move |ev| {
-                            if ev.phase == TouchPhase::Ended {
-                                chan_menu.set(Some(id));
-                            }
-                            TouchResponse::CONSUMED
-                        })
-                    }
-                }
-            },
-        )
+        if manage && (hovered.get() || chan_menu.get() == Some(id)) {
+            view(style = StyleRules {
+                position: Some(Position::Absolute),
+                top: Some(px(12.0)),
+                right: Some(px(14.0)),
+                ..Default::default()
+            }) {
+                IconButton(
+                    test_id = "live-category-gear",
+                    label = "Edit Category",
+                    glyph = SETTINGS,
+                    size = IconButtonSize::Small,
+                    open = rx!(chan_menu.get() == Some(id)),
+                    on_press = move || chan_menu.set(Some(id)),
+                )
+            }
+        }
     };
     ui! {
         view(style = StyleRules {
@@ -1694,8 +1645,6 @@ fn live_category_header(
                 color: Some(col(TEXT_MUTED)),
                 letter_spacing: Some(Tokenized::Literal(0.3)),
                 text_transform: Some(TextTransform::Uppercase),
-                // The name takes the row's slack, so the gear sits at the
-                // row's right end.
                 flex_grow: Some(grow(1.0)),
                 ..Default::default()
             }) { name }
@@ -1768,8 +1717,9 @@ fn server_dropdown(
             }
             use discord_server::permissions::Permissions as P;
             let is_owner = crate::mentions::my_rank() == discord_server::permissions::Rank::Owner;
-            // (label, test_id, red, close after, action); `None` is a divider.
-            let mut items: Vec<Option<(String, &'static str, bool, bool, Rc<dyn Fn()>)>> = Vec::new();
+            // (label, test_id, icon, red, close after, action); `None` is a divider.
+            type Item = (String, &'static str, IconData, bool, bool, Rc<dyn Fn()>);
+            let mut items: Vec<Option<Item>> = Vec::new();
             // Everyone: "Mark Server As Read" when some channel of the active
             // server still carries unread state, cleared through the shared
             // batch helper — one pass over the channels, each revision signal
@@ -1791,6 +1741,7 @@ fn server_dropdown(
                 items.push(Some((
                     "Mark Server As Read".to_string(),
                     "menu-mark-server-read",
+                    icons_lucide::CHECK_CHECK,
                     false,
                     true,
                     Rc::new(move || {
@@ -1799,44 +1750,44 @@ fn server_dropdown(
                 )));
             }
             if crate::mentions::can(P::CREATE_INVITE) {
-                items.push(Some(("Invite People".to_string(), "menu-invite", false, true, invite.clone())));
+                items.push(Some(("Invite People".to_string(), "menu-invite", USER_PLUS, false, true, invite.clone())));
             }
             if let Some(sid) = server.get() {
                 use discord_server::notification_settings::{NotificationSetting, Scope};
                 let name = servers.get().into_iter().find(|s| s.id == sid).map(|s| s.name).unwrap_or_default();
                 if crate::notif_prefs::muted(Scope::Server, sid) {
-                    items.push(Some(("Unmute Server".to_string(), "menu-unmute-server", false, true, Rc::new(move || {
+                    items.push(Some(("Unmute Server".to_string(), "menu-unmute-server", icons_lucide::BELL, false, true, Rc::new(move || {
                         let s = crate::notif_prefs::get(Scope::Server, sid);
                         crate::notif_prefs::set(NotificationSetting { muted_until: None, ..s });
                     }))));
                 } else {
                     let n = name.clone();
-                    items.push(Some(("Mute Server".to_string(), "menu-mute-server", false, true, Rc::new(move || {
+                    items.push(Some(("Mute Server".to_string(), "menu-mute-server", BELL_OFF, false, true, Rc::new(move || {
                         crate::notif_menu::open_for(Scope::Server, sid, n.clone())
                     }))));
                 }
-                items.push(Some(("Notification Settings".to_string(), "menu-notification-settings", false, true, Rc::new(move || {
+                items.push(Some(("Notification Settings".to_string(), "menu-notification-settings", icons_lucide::BELL, false, true, Rc::new(move || {
                     crate::notif_menu::open_for(Scope::Server, sid, name.clone())
                 }))));
             }
             if crate::server_settings_panel::any_section() {
-                items.push(Some(("Server Settings".to_string(), "menu-server-settings", false, true, settings.clone())));
+                items.push(Some(("Server Settings".to_string(), "menu-server-settings", SETTINGS, false, true, settings.clone())));
             }
             if crate::mentions::can(P::MANAGE_CHANNELS) {
                 let c1 = create.clone();
-                items.push(Some(("Create Channel".to_string(), "menu-create-channel", false, true, Rc::new(move || (c1)("text")))));
+                items.push(Some(("Create Channel".to_string(), "menu-create-channel", icons_lucide::CIRCLE_PLUS, false, true, Rc::new(move || (c1)("text")))));
             }
             // Categories are server-level rows: the server's `create_category`
             // requires `ManageSpaceSettings`, which the client's table maps
             // from `MANAGE_SERVER` — not the channel gate above.
             if crate::mentions::can(P::MANAGE_SERVER) {
                 let c2 = create.clone();
-                items.push(Some(("Create Category".to_string(), "menu-create-category", false, true, Rc::new(move || (c2)("category")))));
+                items.push(Some(("Create Category".to_string(), "menu-create-category", icons_lucide::FOLDER_PLUS, false, true, Rc::new(move || (c2)("category")))));
             }
             if !is_owner {
                 items.push(None);
                 let label = if *confirming { "Click again to leave" } else { "Leave Server" };
-                items.push(Some((label.to_string(), "menu-leave-server", true, *confirming, Rc::new(move || {
+                items.push(Some((label.to_string(), "menu-leave-server", icons_lucide::LOG_OUT, true, *confirming, Rc::new(move || {
                     if !confirm_leave.get() {
                         confirm_leave.set(true);
                         return;
@@ -1861,42 +1812,21 @@ fn server_dropdown(
                 }))));
             }
             let rows: Vec<Element> = items.into_iter().map(|item| match item {
-                None => ui! {
-                    view(style = StyleRules { height: Some(px(1.0)), margin_top: Some(px(4.0)), margin_bottom: Some(px(4.0)), margin_left: Some(px(8.0)), margin_right: Some(px(8.0)), background: Some(col(BORDER)), ..Default::default() }) {}
-                },
-                Some((label, test_id, red, close_after, action)) => {
-                    let hovered = signal(false);
-                    ui! {
-                        view(style = move || StyleRules {
-                            height: Some(px(32.0)),
-                            padding_left: Some(px(8.0)),
-                            padding_right: Some(px(8.0)),
-                            margin_left: Some(px(6.0)),
-                            margin_right: Some(px(6.0)),
-                            flex_direction: Some(FlexDirection::Row),
-                            align_items: Some(AlignItems::Center),
-                            background: Some(col(if hovered.get() { if red { theme::DANGER_STRONG } else { theme::ACCENT_HOVER } } else { "transparent" })),
-                            ..rounded(4.0)
-                        }, test_id = test_id) {
-                            text(style = move || StyleRules {
-                                font_size: Some(px(14.0)),
-                                font_weight: Some(FontWeight::SemiBold),
-                                color: Some(col(if red && !hovered.get() { theme::DANGER } else { TEXT })),
-                                ..Default::default()
-                            }) { label.clone() }
-                        }
-                        .on_hover(move |on| hovered.set(on))
-                        .on_touch(move |ev| {
-                            if ev.phase == TouchPhase::Ended {
-                                (action)();
-                                if close_after || !red {
-                                    open.set(false);
-                                }
+                None => ui! { view(style = crate::styles::MenuDivider()) {} },
+                Some((label, test_id, glyph, red, close_after, action)) => ui! {
+                    MenuItem(
+                        test_id = test_id,
+                        label = label,
+                        glyph = Some(glyph),
+                        danger = red,
+                        on_press = move || {
+                            (action)();
+                            if close_after || !red {
+                                open.set(false);
                             }
-                            TouchResponse::CONSUMED
-                        })
-                    }
-                }
+                        },
+                    )
+                },
             }).collect();
             // In the framework's overlay layer, anchored under the header: an absolutely placed box below its (short) header
             // was clipped away on Android, which cuts children to their parent's bounds, so the menu showed nothing there.
@@ -1908,12 +1838,7 @@ fn server_dropdown(
                     offset = 2.0,
                     backdrop = BackdropMode::None,
                 ) {
-                    view(style = StyleRules {
-                        width: Some(px(220.0)),
-                        padding_top: Some(px(6.0)),
-                        padding_bottom: Some(px(6.0)),
-                        ..crate::style_helpers::popover_panel()
-                    }) { rows }
+                    view(style = StyleRules { width: Some(px(220.0)), ..crate::style_helpers::menu_panel() }) { rows }
                     .on_touch(|_| TouchResponse::CONSUMED)
                 }
             }
