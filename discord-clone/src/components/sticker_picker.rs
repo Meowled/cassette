@@ -8,6 +8,7 @@
 
 use crate::backend::Sticker;
 use crate::composer_icons::sticker_url;
+use crate::icon_button::{Glyph, IconButton, IconButtonSize};
 use crate::style_helpers::{col, px, rounded};
 use crate::theme;
 use icons_lucide::SEARCH;
@@ -46,35 +47,20 @@ pub(crate) fn StickerButton(
     on: Signal<bool>,
     #[prop(static)] close_others: Vec<Signal<bool>>,
 ) -> Element {
-    let hovered = signal(false);
     ui! {
-        view(style = move || StyleRules {
-            width: Some(px(28.0)),
-            height: Some(px(28.0)),
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::Center),
-            flex_shrink: Some(Tokenized::Literal(0.0)),
-            background: Some(col(if hovered.get() { theme::BG_HOVER } else { "transparent" })),
-            ..rounded(14.0)
-        }, test_id = "sticker-button") {
-            image(
-                src = move || sticker_url(
-                    theme::live(if hovered.get() { theme::INTERACTIVE } else { theme::TEXT_MUTED }).0
-                ),
-                alt = "Sticker",
-                style = StyleRules { width: Some(px(24.0)), height: Some(px(24.0)), ..Default::default() },
-            )
-        }
-        .on_hover(move |on_| hovered.set(on_))
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
+        IconButton(
+            test_id = "sticker-button",
+            label = "Stickers",
+            glyph = Glyph::Drawing(sticker_url),
+            size = IconButtonSize::Large,
+            open = on,
+            on_press = move || {
                 for other in &close_others {
                     other.set(false);
                 }
                 on.set(sticker_open_condition(on.get()));
-            }
-            TouchResponse::CONSUMED
-        })
+            },
+        )
     }
 }
 

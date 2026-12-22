@@ -1,10 +1,10 @@
 //! Small shared controls: a text button, a text field and an on/off switch.
 
 use runtime_core::{
-    ui, AlignItems, Element, FlexDirection, JustifyContent, Position, PointerEvents, Signal, StyleRules, Tokenized, TouchPhase,
-    TouchResponse,
+    ui, AlignItems, Element, FlexDirection, JustifyContent, Position, Signal, StyleRules, Tokenized, TouchPhase, TouchResponse,
 };
 
+use crate::icon_button::{IconButton, IconButtonSize};
 use crate::style_helpers::{col, px, rounded};
 use crate::theme;
 
@@ -49,35 +49,17 @@ pub fn button_view_live(
     }
 }
 
-/// A modal's header close glyph: ✕ in a ring, top-right of the card, tap
-/// closes. The ✕ text carries no hit testing so the ring's `on_touch` sees
-/// taps on the glyph itself (a Text child would swallow them).
+/// A dialog's close button, in the top right corner of its card.
 pub fn modal_close_button(on_press: impl Fn() + 'static) -> Element {
     ui! {
         view(style = StyleRules {
             position: Some(Position::Absolute),
             right: Some(px(12.0)),
             top: Some(px(12.0)),
-            width: Some(px(32.0)),
-            height: Some(px(32.0)),
-            background: Some(col(theme::BUTTON_SECONDARY)),
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::Center),
-            ..rounded(16.0)
+            ..Default::default()
         }) {
-            text(style = StyleRules {
-                pointer_events: Some(PointerEvents::None),
-                font_size: Some(px(16.0)),
-                color: Some(col(theme::TEXT_MUTED)),
-                ..Default::default()
-            }) { "✕".to_string() }
+            IconButton(label = "Close", glyph = icons_lucide::X, size = IconButtonSize::Large, on_press = on_press)
         }
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
-                on_press();
-            }
-            TouchResponse::CONSUMED
-        })
     }
 }
 

@@ -1,11 +1,11 @@
 //! `reply_preview_bar` — the "Replying to …" strip for the Discord clone.
 //! Rendered directly above the composer while the user is composing a reply:
 //! it names the message the user is replying to ("Replying to <author>:
-//! <snippet>") with a small "×" cancel control at the right.
+//! <snippet>") with a small cancel button at the right.
 //!
 //! Data-driven: the bar reads a `Signal<Option<(String, String)>>` — `None`
 //! while no reply is active (the strip renders nothing), `Some((author,
-//! snippet))` while one is (the strip shows). Tapping the "×" calls the
+//! snippet))` while one is (the strip shows). The cancel button calls the
 //! `on_cancel` callback, which the caller (the composer in `app.rs`) backs by
 //! clearing the same signal.
 //!
@@ -19,19 +19,14 @@
 //!   idiom, no reactive f-string slot needed), and the `on_cancel` `Rc` is
 //!   cloned in the arm (branch-local, owned) so its `move` handler can own
 //!   it;
-//! - the `view` + `.on_touch(|ev| …)` "×" box is the app's standard click
-//!   pattern (the runtime's `button` helper takes a fixed `label` prop, which
-//!   doesn't fit a small square "×" glyph button);
 //! - every style is written INLINE in `style = …` (created fresh per
 //!   evaluation) — the crate's universal style idiom.
 use crate::theme;
 use std::rc::Rc;
 
-use crate::style_helpers::{col, px, rounded};
-use runtime_core::{
-    ui, AlignItems, Element, FlexDirection, JustifyContent, Signal, StyleRules, Tokenized,
-    TouchPhase, TouchResponse,
-};
+use crate::icon_button::{IconButton, IconButtonSize};
+use crate::style_helpers::{col, px};
+use runtime_core::{ui, AlignItems, Element, FlexDirection, Signal, StyleRules, Tokenized};
 
 // `StyleRules::flex_grow` is `Option<Tokenized<f32>>` — the one-line local
 // helper `app.rs` defines, kept local so this file stays self-contained.
@@ -43,8 +38,8 @@ fn grow(v: f32) -> Tokenized<f32> {
 // sits over the chat surface, so it takes a slightly lighter fill than the
 // chat background with a hairline bottom border to read as an inset strip.
 
-/// The "Replying to <author>: <snippet>" strip with a "×" cancel control.
-/// Shown while `reply` is `Some((author, snippet))`; the "×" calls `on_cancel`
+/// The "Replying to <author>: <snippet>" strip with a cancel button. Shown
+/// while `reply` is `Some((author, snippet))`; the button calls `on_cancel`
 /// (the caller clears `reply`). Renders nothing while `reply` is `None`.
 pub fn reply_preview_bar(
     reply: Signal<Option<(String, String)>>,
@@ -93,32 +88,13 @@ pub fn reply_preview_bar(
                             ..Default::default()
                         }) {}
 
-                        // The small "×" cancel control: an 18px disc with a
-                        // centered glyph. The `move` closure captures a branch-
-                        // local `Clone` of `on_cancel` (so it stays `Fn` and
-                        // callable on every press); the `TouchPhase::Ended`
-                        // guard + `CONSUMED` response is the crate's standard
-                        // click pattern.
-                        view(style = StyleRules {
-                            width: Some(px(18.0)),
-                            height: Some(px(18.0)),
-                            align_items: Some(AlignItems::Center),
-                            justify_content: Some(JustifyContent::Center),
-                            background: Some(col(theme::BG_SELECTED)),
-                            ..rounded(9.0)
-                        }) {
-                            text(style = StyleRules {
-                                font_size: Some(px(12.0)),
-                                color: Some(col(theme::TEXT_STRONG)),
-                                ..Default::default()
-                            }) { "×".to_string() }
-                        }
-                        .on_touch(move |ev| {
-                            if ev.phase == TouchPhase::Ended {
-                                cancel();
-                            }
-                            TouchResponse::CONSUMED
-                        })
+                        IconButton(
+                            test_id = "reply-cancel",
+                            label = "Cancel Reply",
+                            glyph = icons_lucide::X,
+                            size = IconButtonSize::Small,
+                            on_press = move || cancel(),
+                        )
                     }
                 }
             }},

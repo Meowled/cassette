@@ -401,6 +401,43 @@ stylesheet! {
     }
 }
 
+stylesheet! {
+    /// The ring around the ✕ that closes a full-screen page.
+    pub CloseRing<()> {
+        base(_t) {
+            width: 36.0,
+            height: 36.0,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            border_radius: 18.0,
+            border_width: 2.0,
+            border_color: col(theme::TEXT_MUTED),
+            cursor: Cursor::Pointer,
+        }
+        state hovered(_t) {
+            background: col(theme::BG_HOVER),
+            border_color: col(theme::TEXT_STRONG),
+        }
+        state pressed(_t) {
+            transform: vec![Transform::Scale(0.92)],
+        }
+        transitions {
+            background: 120ms EaseOut,
+            transform: 120ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    /// One of the app's own drawings as an `IconButton`'s icon.
+    pub IconDrawing<()> {
+        base(_t) {
+            width: 24.0,
+            height: 24.0,
+        }
+    }
+}
+
 /// The server rail's width, and the size of a tile on it.
 const RAIL_PX: f32 = 72.0;
 const RAIL_TILE_PX: f32 = 48.0;

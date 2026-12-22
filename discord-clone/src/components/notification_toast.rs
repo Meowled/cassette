@@ -20,11 +20,11 @@
 //! job (`notify::notify_message` arms it) — this component only owns the
 //! manual "x".
 
+use crate::icon_button::{IconButton, IconButtonSize};
 use crate::theme;
 use crate::style_helpers::{col, px, rounded};
-use runtime_core::{
-    ui, AlignItems, Element, FlexDirection, Position, Signal, StyleRules, TouchPhase, TouchResponse,
-};
+use runtime_core::primitives::portal::ElementSide;
+use runtime_core::{ui, AlignItems, Element, FlexDirection, Position, Signal, StyleRules};
 
 // Discord dark palette (kept local so the component is self-contained).
 
@@ -76,39 +76,13 @@ pub fn notification_toast(
                         ..Default::default()
                     }) { move || body.get().to_string() }
                 }
-                // The close "x": a 24x24 tap target. `.on_touch` clears
-                // `visible` on `TouchPhase::Ended` — the app's standard click
-                // pattern. `visible` is `Copy`, so the `move` handler captures
-                // a copy of the same signal the branch reads.
-                view(style = StyleRules {
-                    width: Some(px(24.0)),
-                    height: Some(px(24.0)),
-                    position: Some(Position::Relative),
-                    flex_direction: Some(FlexDirection::Row),
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(runtime_core::JustifyContent::Center),
-                    border_top_width: Some(runtime_core::Tokenized::Literal(1.0)),
-                    border_right_width: Some(runtime_core::Tokenized::Literal(1.0)),
-                    border_bottom_width: Some(runtime_core::Tokenized::Literal(1.0)),
-                    border_left_width: Some(runtime_core::Tokenized::Literal(1.0)),
-                    border_top_color: Some(col(theme::BUTTON_SECONDARY)),
-                    border_right_color: Some(col(theme::BUTTON_SECONDARY)),
-                    border_bottom_color: Some(col(theme::BUTTON_SECONDARY)),
-                    border_left_color: Some(col(theme::BUTTON_SECONDARY)),
-                    ..rounded(6.0)
-                }) {
-                    text(style = StyleRules {
-                        font_size: Some(px(14.0)),
-                        color: Some(col(theme::TEXT_MUTED)),
-                        ..Default::default()
-                    }) { "x".to_string() }
-                }
-                .on_touch(move |ev| {
-                    if ev.phase == TouchPhase::Ended {
-                        visible.set(false);
-                    }
-                    TouchResponse::CONSUMED
-                })
+                IconButton(
+                    label = "Dismiss",
+                    glyph = icons_lucide::X,
+                    size = IconButtonSize::Small,
+                    side = ElementSide::Below,
+                    on_press = move || visible.set(false),
+                )
             }
         }
     }

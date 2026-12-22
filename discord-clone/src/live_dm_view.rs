@@ -31,6 +31,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use runtime_core::primitives::portal::ElementSide;
 use runtime_core::{
     AlignItems, Element, FlexDirection, FontWeight, JustifyContent, KeyEvent,
     KeyOutcome, Overflow, Position, Signal, StyleRules, Tokenized,
@@ -40,6 +41,7 @@ use runtime_core::{
 use crate::app::{format_when, message_row, same_group};
 use crate::dms::Dm;
 use crate::gif_picker::{GifPicker, gif_button};
+use crate::icon_button::{IconButton, IconButtonSize};
 use crate::sticker_picker::{StickerPicker, StickerButton};
 use crate::send_failed_indicator::SendFailedIndicator;
 use crate::style_helpers::{col, pct, px, section_label, rounded};
@@ -567,15 +569,13 @@ fn live_dm_list(
                         ..Default::default()
                     }) {
                         text(style = StyleRules { flex_grow: Some(grow(1.0)), ..section_style }) { "Direct Messages".to_string() }
-                        view(test_id = "new-group-dm") {
-                            runtime_core::icon(icons_lucide::PLUS).color(|| theme::live(theme::TEXT_MUTED)).size(16.0)
-                        }
-                        .on_touch(move |ev| {
-                            if ev.phase == TouchPhase::Ended {
-                                picker.set(Some(crate::group_dm::Picker::NewGroup));
-                            }
-                            TouchResponse::CONSUMED
-                        })
+                        IconButton(
+                            test_id = "new-group-dm",
+                            label = "Create Group DM",
+                            glyph = icons_lucide::PLUS,
+                            size = IconButtonSize::Small,
+                            on_press = move || picker.set(Some(crate::group_dm::Picker::NewGroup)),
+                        )
                     }
                     view(style = StyleRules {
                         flex_grow: Some(grow(1.0)),
@@ -980,35 +980,34 @@ fn live_dm_conversation(
             };
             let group_controls = is_group.then(|| {
                 let member_count = this_dm.as_ref().map_or(0, |d| d.participants.len());
-                let members_color = move || theme::live(if members_open.get() { theme::TEXT_STRONG } else { theme::TEXT_MUTED });
                 ui! {
                     view(style = StyleRules {
                         flex_direction: Some(FlexDirection::Row),
                         align_items: Some(AlignItems::Center),
-                        gap: Some(px(14.0)),
+                        gap: Some(px(4.0)),
                         ..Default::default()
                     }) {
                         text(style = StyleRules { font_size: Some(px(13.0)), color: Some(col(theme::TEXT_MUTED)), ..Default::default() }) {
                             format!("{member_count} members")
                         }
-                        view(test_id = "group-add-people") {
-                            runtime_core::icon(icons_lucide::USER_PLUS).color(|| theme::live(theme::TEXT_MUTED)).size(18.0)
-                        }
-                        .on_touch(move |ev| {
-                            if ev.phase == TouchPhase::Ended {
-                                picker.set(Some(crate::group_dm::Picker::AddTo(cid)));
-                            }
-                            TouchResponse::CONSUMED
-                        })
-                        view(test_id = "group-members-toggle") {
-                            runtime_core::icon(icons_lucide::USERS).color(members_color).size(18.0)
-                        }
-                        .on_touch(move |ev| {
-                            if ev.phase == TouchPhase::Ended {
-                                members_open.set(!members_open.get());
-                            }
-                            TouchResponse::CONSUMED
-                        })
+                        IconButton(
+                            test_id = "group-add-people",
+                            label = "Add People",
+                            glyph = icons_lucide::USER_PLUS,
+                            size = IconButtonSize::Large,
+                            side = ElementSide::Below,
+                            on_press = move || picker.set(Some(crate::group_dm::Picker::AddTo(cid))),
+                        )
+                        IconButton(
+                            test_id = "group-members-toggle",
+                            label = "Show Member List",
+                            active = members_open,
+                            active_label = Some("Hide Member List"),
+                            glyph = icons_lucide::USERS,
+                            size = IconButtonSize::Large,
+                            side = ElementSide::Below,
+                            on_press = move || members_open.set(!members_open.get()),
+                        )
                     }
                 }
             });

@@ -36,8 +36,8 @@ use crate::cassette_pair::{CassetteOfferView, ThemeOfferView};
 use crate::style_helpers::{col, pct, px, rounded, section_label};
 use std::rc::Rc;
 use runtime_core::{
-    component, icon, signal, switch, ui, AlignItems, Element, FlexDirection, JustifyContent, Position,
-    Signal, StyleRules, TouchPhase, TouchResponse,
+    component, icon, pressable, signal, switch, ui, AlignItems, Element, FlexDirection, IntoElement, JustifyContent,
+    Position, Signal, StyleRules, TouchPhase, TouchResponse,
 };
 
 
@@ -1694,6 +1694,7 @@ fn phone_index_exit(close: &Option<Rc<dyn Fn()>>) -> Element {
                 align_items: Some(AlignItems::Center),
                 justify_content: Some(JustifyContent::Center),
                 flex_shrink: Some(runtime_core::Tokenized::Literal(0.0)),
+                cursor: Some(runtime_core::Cursor::Pointer),
                 ..rounded(6.0)
             }
         }, test_id = "settings-exit") {
@@ -1817,32 +1818,12 @@ pub(crate) fn settings_layout(nav: Vec<Element>, panel: Element, close: Option<R
                     gap: Some(px(6.0)),
                     ..Default::default()
                 }) {
-                    view(style = StyleRules {
-                        width: Some(px(36.0)),
-                        height: Some(px(36.0)),
-                        align_items: Some(AlignItems::Center),
-                        justify_content: Some(JustifyContent::Center),
-                        border_top_width: Some(runtime_core::Tokenized::Literal(2.0)),
-                        border_right_width: Some(runtime_core::Tokenized::Literal(2.0)),
-                        border_bottom_width: Some(runtime_core::Tokenized::Literal(2.0)),
-                        border_left_width: Some(runtime_core::Tokenized::Literal(2.0)),
-                        border_top_color: Some(col(theme::TEXT_MUTED)),
-                        border_right_color: Some(col(theme::TEXT_MUTED)),
-                        border_bottom_color: Some(col(theme::TEXT_MUTED)),
-                        border_left_color: Some(col(theme::TEXT_MUTED)),
-                        ..rounded(18.0)
-                    }, test_id = "settings-close") {
-                        text(style = StyleRules { font_size: Some(px(16.0)), color: Some(col(theme::TEXT_MUTED)), pointer_events: Some(runtime_core::PointerEvents::None), ..Default::default() }) { "✕".to_string() }
-                    }
-                    .on_touch(move |ev| {
-                        if ev.phase == TouchPhase::Ended {
-                            if let Some(c) = &close {
-                                // The next settings screen opens on its list.
-                                crate::app::mobile::show_settings_nav(true);
-                                c();
-                            }
+                    close_ring(move || {
+                        if let Some(c) = &close {
+                            // The next settings screen opens on its list.
+                            crate::app::mobile::show_settings_nav(true);
+                            c();
                         }
-                        TouchResponse::CONSUMED
                     })
                     text(style = StyleRules {
                         font_size: Some(px(13.0)),
@@ -1854,6 +1835,18 @@ pub(crate) fn settings_layout(nav: Vec<Element>, panel: Element, close: Option<R
             }
         }
     }
+}
+
+/// The ✕ in a ring that closes settings, above the "ESC" that names its key.
+fn close_ring(on_press: impl Fn() + 'static) -> Element {
+    let hovered = signal(false);
+    let color = move || theme::live(if hovered.get() { theme::TEXT_STRONG } else { theme::TEXT_MUTED });
+    pressable(vec![icon(icons_lucide::X).color(color).size(18.0).into_element()], on_press)
+        .on_hover(move |on| hovered.set(on))
+        .with_style(crate::styles::CloseRing())
+        .test_id("settings-close")
+        .a11y_label("Close Settings")
+        .into_element()
 }
 
 /// One sidebar row: a section (selects `index`), or with `danger` the Log

@@ -10,11 +10,26 @@ use runtime_core::accessibility::AccessibilityTraits;
 use runtime_core::primitives::portal::ElementSide;
 use runtime_core::{component, icon, pressable, rx, signal, ui, Element, IconData, IntoElement};
 
-use crate::styles::{IconButtonBox, IconButtonBoxOpen, IconButtonBoxSize};
+use crate::styles::{IconButtonBox, IconButtonBoxOpen, IconButtonBoxSize, IconDrawing};
 use crate::theme;
 use crate::tooltip::Tooltip;
 
 pub use crate::styles::IconButtonBoxSize as IconButtonSize;
+
+/// What the button shows.
+#[derive(Clone, Copy)]
+pub enum Glyph {
+    /// A line icon.
+    Icon(IconData),
+    /// The app's own drawing: returns its image address for a colour.
+    Drawing(fn(String) -> String),
+}
+
+impl From<IconData> for Glyph {
+    fn from(icon: IconData) -> Self {
+        Glyph::Icon(icon)
+    }
+}
 
 /// What a press runs; any closure converts into one, so a call site can write
 /// `on_press = move || …`.
@@ -39,8 +54,8 @@ impl Default for Press {
     }
 }
 
-/// The icon's size in each size of box.
-fn glyph_px(size: IconButtonSize) -> f32 {
+/// A line icon's size in each size of box.
+fn icon_px(size: IconButtonSize) -> f32 {
     match size {
         IconButtonBoxSize::Small => 16.0,
         IconButtonBoxSize::Medium => 18.0,
@@ -51,13 +66,14 @@ fn glyph_px(size: IconButtonSize) -> f32 {
 /// A square button showing `glyph`; `label` says what a press does.
 ///
 /// A button that switches something on and off passes `active`, live. While it
-/// is on the button takes `active_label`, `active_glyph` and `active_tint`.
+/// is on the button takes `active_label`, `active_glyph` (a line icon in place
+/// of a line icon) and `active_tint`.
 /// `children` are drawn over the icon (a count badge).
 #[component]
 pub fn IconButton(
     #[prop(static)] test_id: &'static str,
     #[prop(static)] label: &'static str,
-    #[prop(required)] glyph: IconData,
+    #[prop(static, default = Glyph::Icon(icons_lucide::CIRCLE))] glyph: Glyph,
     #[prop(static)] on_press: Press,
     active: bool,
     #[prop(static)] active_label: Option<&'static str>,
@@ -86,21 +102,28 @@ pub fn IconButton(
             label.to_string()
         })
     };
-    let glyph_el = {
-        let (tinted, swapped) = (active.clone(), active.clone());
-        icon(glyph)
-            .data(move || if swapped.get() { active_glyph.unwrap_or(glyph) } else { glyph })
-            .color(move || {
-                theme::live(if tinted.get() {
-                    active_tint
-                } else if hovered.get() {
-                    theme::TEXT_STRONG
-                } else {
-                    theme::INTERACTIVE
-                })
+    let tint = {
+        let active = active.clone();
+        move || {
+            theme::live(if active.get() {
+                active_tint
+            } else if hovered.get() {
+                theme::TEXT_STRONG
+            } else {
+                theme::INTERACTIVE
             })
-            .size(glyph_px(size.get_untracked()))
-            .into_element()
+        }
+    };
+    let glyph_el = match glyph {
+        Glyph::Icon(glyph) => {
+            let active = active.clone();
+            icon(glyph)
+                .data(move || if active.get() { active_glyph.unwrap_or(glyph) } else { glyph })
+                .color(tint)
+                .size(icon_px(size.get_untracked()))
+                .into_element()
+        }
+        Glyph::Drawing(paint) => ui! { image(src = move || paint(tint().0), alt = "", style = IconDrawing()) },
     };
     let mut content = vec![glyph_el];
     content.extend(children);

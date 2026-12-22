@@ -19,7 +19,7 @@ use std::cell::Cell;
 use runtime_core::Signal;
 
 use super::*;
-use crate::theme;
+use crate::icon_button::{IconButton, IconButtonSize};
 
 /// Windows narrower than this (CSS px) get the one-pane phone layout.
 pub(crate) const PHONE_MAX: f32 = 768.0;
@@ -163,30 +163,18 @@ pub(crate) fn media_max_width(desktop: f32) -> f32 {
 
 /// A header's "back" button (a left arrow, as Discord's), running `on_back`; renders nothing off a phone.
 pub(crate) fn back_button(id: &'static str, on_back: fn()) -> Element {
-    switch(is_phone, move |phone: &bool| {
-        if !*phone {
-            return ui! { view(style = StyleRules::default()) {} };
+    ui! {
+        if is_phone() {
+            IconButton(
+                test_id = id,
+                label = "Back",
+                glyph = icons_lucide::ARROW_LEFT,
+                size = IconButtonSize::Touch,
+                side = ElementSide::Below,
+                on_press = on_back,
+            )
         }
-        ui! {
-            view(style = StyleRules {
-                width: Some(px(32.0)),
-                height: Some(px(32.0)),
-                margin_right: Some(px(4.0)),
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
-                flex_shrink: Some(grow(0.0)),
-                ..rounded(6.0)
-            }, test_id = id) {
-                icon(icons_lucide::ARROW_LEFT).color(|| theme::live(TEXT_MUTED)).size(22.0)
-            }
-            .on_touch(move |ev| {
-                if ev.phase == TouchPhase::Ended {
-                    on_back();
-                }
-                TouchResponse::CONSUMED
-            })
-        }
-    })
+    }
 }
 
 /// Android's Back button and back gesture: back inside the app, not out of it.

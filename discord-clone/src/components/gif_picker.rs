@@ -16,6 +16,7 @@ use crate::style_helpers::{col, px, rounded};
 use discord_server::gifs::{Gif, GifPage};
 use icons_lucide::SEARCH;
 use crate::composer_icons::gif_url;
+use crate::icon_button::{Glyph, IconButton, IconButtonSize};
 use runtime_core::{
     after_ms_detached, component, icon, memo, signal, ui, AlignItems, Element,
     FlexDirection, JustifyContent, ObjectFit, Overflow, Signal, StyleRules,
@@ -33,45 +34,25 @@ const GAP: f32 = 8.0;
 const COL_W: f32 = (CARD_W - 2.0 * PAD - GAP) / 2.0;
 const DEBOUNCE_MS: i32 = 400;
 
-/// The composer's in-bar GIF icon button: a hover chip (transparent at rest,
-/// `BG_HOVER` while hovered, glyph `TEXT_MUTED` → `INTERACTIVE`) holding
-/// Discord's GIF badge, inside the rounded composer bar. An `on_touch`
-/// continuation toggles `on` on release (and closes `close_others`, e.g. the
-/// emoji popover, when present — the DM composer passes `None`). Shared by
-/// the channel composer in `app/composer.rs` and the live DM composer in
+/// The composer's GIF button: opens and closes the picker (`on`), closing
+/// `close_others`, the composer's other pickers. Shared by the channel
+/// composer in `app/composer.rs` and the live DM composer in
 /// `live_dm_view.rs`.
 pub(crate) fn gif_button(on: Signal<bool>, close_others: Vec<Signal<bool>>) -> Element {
-    let hovered = signal(false);
     ui! {
-        // GIF = open/close the GIF picker (closing the emoji picker's
-        // toggle lives in each composer's own on_touch site below).
-        view(style = move || StyleRules {
-            width: Some(px(28.0)),
-            height: Some(px(28.0)),
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::Center),
-            flex_shrink: Some(Tokenized::Literal(0.0)),
-            background: Some(col(if hovered.get() { theme::BG_HOVER } else { "transparent" })),
-            ..rounded(14.0)
-        }, test_id = "gif-button") {
-            image(
-                src = move || gif_url(
-                    theme::live(if hovered.get() { theme::INTERACTIVE } else { theme::TEXT_MUTED }).0
-                ),
-                alt = "GIF",
-                style = StyleRules { width: Some(px(24.0)), height: Some(px(24.0)), ..Default::default() },
-            )
-        }
-        .on_hover(move |on_| hovered.set(on_))
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
+        IconButton(
+            test_id = "gif-button",
+            label = "GIFs",
+            glyph = Glyph::Drawing(gif_url),
+            size = IconButtonSize::Large,
+            open = on,
+            on_press = move || {
                 for other in &close_others {
                     other.set(false);
                 }
                 on.set(!on.get());
-            }
-            TouchResponse::CONSUMED
-        })
+            },
+        )
     }
 }
 

@@ -11,6 +11,7 @@ use runtime_core::{
     JustifyContent, Overflow, Position, Signal, StyleRules, Tokenized, TouchPhase, TouchResponse,
 };
 
+use crate::icon_button::{IconButton, IconButtonSize};
 use crate::style_helpers::{col, pct, px, rounded};
 use crate::theme;
 
@@ -450,15 +451,13 @@ pub(crate) fn dialog() -> Element {
                             }) { "Channel Permissions".to_string() }
                             text(style = small(theme::TEXT_MUTED)) { title }
                         }
-                        view {
-                            text(style = StyleRules { font_size: Some(px(20.0)), color: Some(col(theme::TEXT_MUTED)), ..Default::default() }) { "✕".to_string() }
-                        }
-                        .on_touch(move |ev| {
-                                if ev.phase == TouchPhase::Ended {
-                                    close.set(None);
-                                }
-                                TouchResponse::CONSUMED
-                            })
+                        IconButton(
+                            test_id = "channel-permissions-close",
+                            label = "Close",
+                            glyph = icons_lucide::X,
+                            size = IconButtonSize::Large,
+                            on_press = move || close.set(None),
+                        )
                     }
                     { private_row }
                     { access_el }

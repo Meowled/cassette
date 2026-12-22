@@ -33,9 +33,11 @@
 //!   for its per-row edit/delete closures) — a `ui!` `for` cannot attach a
 //!   distinct captured closure per row.
 
+use crate::icon_button::{IconButton, IconButtonSize};
 use crate::theme;
 use icons_lucide::{PIN, PIN_OFF};
 use runtime_core::icon;
+use runtime_core::primitives::portal::ElementSide;
 use crate::pins::PinnedMessage;
 use crate::backend::{unpin_message};
 use crate::style_helpers::{col, px, pct, rounded};
@@ -70,7 +72,7 @@ pub fn pinned_messages_panel(
             let err_c = error;
             let msgs_c = messages;
 
-            // Header: title + close ("x") that clears `open`.
+            // Header: title + close button.
             let header = ui! {
                 view(style = StyleRules {
                     flex_direction: Some(FlexDirection::Row),
@@ -105,34 +107,14 @@ pub fn pinned_messages_panel(
                             }) { format!("({count_val})") }
                         }
                     }
-                    view(style = StyleRules {
-                        width: Some(px(28.0)),
-                        height: Some(px(28.0)),
-                        flex_direction: Some(FlexDirection::Row),
-                        align_items: Some(AlignItems::Center),
-                        justify_content: Some(JustifyContent::Center),
-                        border_top_width: Some(runtime_core::Tokenized::Literal(1.0)),
-                        border_right_width: Some(runtime_core::Tokenized::Literal(1.0)),
-                        border_bottom_width: Some(runtime_core::Tokenized::Literal(1.0)),
-                        border_left_width: Some(runtime_core::Tokenized::Literal(1.0)),
-                        border_top_color: Some(col(theme::TEXT_MUTED)),
-                        border_right_color: Some(col(theme::TEXT_MUTED)),
-                        border_bottom_color: Some(col(theme::TEXT_MUTED)),
-                        border_left_color: Some(col(theme::TEXT_MUTED)),
-                        ..rounded(6.0)
-                    }, test_id = "pins-panel-close") {
-                        text(style = StyleRules {
-                            font_size: Some(px(14.0)),
-                            color: Some(col(theme::TEXT_MUTED)),
-                            ..Default::default()
-                        }) { "x".to_string() }
-                    }
-                    .on_touch(move |ev| {
-                        if ev.phase == TouchPhase::Ended {
-                            open_c.set(false);
-                        }
-                        TouchResponse::CONSUMED
-                    })
+                    IconButton(
+                        test_id = "pins-panel-close",
+                        label = "Close",
+                        glyph = icons_lucide::X,
+                        size = IconButtonSize::Large,
+                        side = ElementSide::Below,
+                        on_press = move || open_c.set(false),
+                    )
                 }
             };
 

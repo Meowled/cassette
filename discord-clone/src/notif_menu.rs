@@ -11,6 +11,7 @@ use runtime_core::{
     StyleRules, TouchPhase, TouchResponse,
 };
 
+use crate::icon_button::{IconButton, IconButtonSize};
 use crate::style_helpers::{col, pct, px, rounded};
 use crate::theme;
 
@@ -169,15 +170,13 @@ pub(crate) fn dialog() -> Element {
                                     ..Default::default()
                                 }) { title.clone() }
                             }
-                            view {
-                                text(style = StyleRules { font_size: Some(px(18.0)), color: Some(col(theme::TEXT_MUTED)), ..Default::default() }) { "✕".to_string() }
-                            }
-                            .on_touch(move |ev| {
-                                if ev.phase == TouchPhase::Ended {
-                                    open.set(None);
-                                }
-                                TouchResponse::CONSUMED
-                            })
+                            IconButton(
+                                test_id = "notif-menu-close",
+                                label = "Close",
+                                glyph = icons_lucide::X,
+                                size = IconButtonSize::Large,
+                                on_press = move || open.set(None),
+                            )
                         }
                         { heading(mute_heading) }
                         if muted {

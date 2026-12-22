@@ -1,9 +1,9 @@
 //! `app_shell` section, split out of `app.rs`. Reads the shared state
 //! through `ShellState`; returns the elements the final layout places.
 
-use crate::theme;
 use super::*;
 use crate::gif_picker::{GifPicker, gif_button};
+use crate::icon_button::{Glyph, IconButton, IconButtonSize};
 use crate::sticker_picker::{StickerPicker, StickerButton};
 use crate::emoji_autocomplete::EmojiSuggestion;
 
@@ -63,27 +63,17 @@ fn attachment_chip_cell(k: i64, filename: String, url: String, rm: runtime_core:
             ..Default::default()
         }) {
             { thumb }
-            view(style = StyleRules {
-                width: Some(px(16.0)),
-                height: Some(px(16.0)),
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
-                ..rounded(8.0)
-            }) {
-                text(style = StyleRules {
-                    font_size: Some(px(12.0)),
-                    color: Some(col(TEXT_MUTED)),
-                    ..Default::default()
-                }) { "✕".to_string() }
-            }
-            .on_touch(move |ev| {
-                if ev.phase == TouchPhase::Ended {
+            IconButton(
+                test_id = "composer-unstage",
+                label = "Remove Attachment",
+                glyph = icons_lucide::X,
+                size = IconButtonSize::Small,
+                on_press = move || {
                     let mut staged = rm.get();
                     staged.retain(|(entry_key, _, _, _)| *entry_key != k);
                     rm.set(staged);
-                }
-                TouchResponse::CONSUMED
-            })
+                },
+            )
         }
     }
 }
@@ -162,9 +152,7 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
     // of the bar, transparent so the bar's own background reads as one
     // surface, starts at the bar's 40px field height, and grows with the
     // content up to `COMPOSER_MAX_ROWS` lines before it starts to scroll.
-    // Its icon slots (the '+' and the smiley) sit inside the bar too —
-    // transparent chips that lighten (`BG_HOVER` fill, `INTERACTIVE` glyph)
-    // while hovered, the `nav_row` hover-chip pattern from `settings_suite`.
+    // Its icon buttons (the '+' and the pickers) sit inside the bar too.
 
     // One send action, fired by the Enter key on the composer (Discord has no
     // visible Send button — Enter is the only submit affordance). Every captured
@@ -876,12 +864,6 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
         },
     );
 
-    // Per-icon hover chips inside the bar (the `nav_row` pattern in
-    // `settings_suite`: a `hovered` signal fed by `on_hover`, read by the
-    // slot's style and its glyph colour).
-    let attach_hovered: Signal<bool> = signal(false);
-    let emoji_hovered: Signal<bool> = signal(false);
-
     // The composer column: built from the send handlers (enter/stop/close)
     // defined in the closures above.
     let composer_area = ui! {
@@ -919,33 +901,20 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
                 SlashCommandDropdown()
             }
             view(style = composer_style) {
-                // '+' icon slot inside the bar, on the left: transparent
-                // chip that lightens (BG_HOVER) and the glyph lightens
-                // (INTERACTIVE) while hovered.
-                // Hidden without Attach Files (once permissions have loaded).
-                view(style = move || StyleRules {
-                    width: Some(px(if !crate::mentions::perms_known() || crate::mentions::can_here(discord_server::permissions::Permissions::ATTACH_FILES) { 28.0 } else { 0.0 })),
-                    height: Some(px(28.0)),
-                    overflow: Some(Overflow::Hidden),
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::Center),
-                    flex_shrink: Some(grow(0.0)),
-                    background: Some(col(if attach_hovered.get() { BG_HOVER } else { "transparent" })),
-                    ..rounded(14.0)
-                }, test_id = "composer-attach") {
-                    icon(PLUS).color(move || theme::live(if attach_hovered.get() { theme::INTERACTIVE } else { TEXT_MUTED })).size(16.0)
-                }
-                .on_hover(move |on| attach_hovered.set(on))
                 // `+` = open the file picker and stage a real image
                 // attachment (up to the shared per-message cap). The
                 // strip above the composer mirrors the staged list.
-                .on_touch(move |ev| {
-                    if ev.phase == TouchPhase::Ended {
-                        do_attach();
-                    }
-                    TouchResponse::CONSUMED
-                })
-                { composer_input }
+                // Left out without Attach Files (once permissions have loaded).
+                if !crate::mentions::perms_known() || crate::mentions::can_here(discord_server::permissions::Permissions::ATTACH_FILES) {
+                    IconButton(
+                        test_id = "composer-attach",
+                        label = "Attach a File",
+                        glyph = PLUS,
+                        size = IconButtonSize::Large,
+                        on_press = do_attach,
+                    )
+                }
+                composer_input
                 // GIF = open/close the GIF picker (closes the emoji one,
                 // like the reference app). Chip shared with the DM composer.
                 // Hidden when the backend has no GIF service.
@@ -957,34 +926,19 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
                 if crate::backend::capabilities().stickers {
                     StickerButton(on = sticker_open, close_others = vec![gif_open, emoji_open])
                 }
-                view(style = move || StyleRules {
-                    width: Some(px(28.0)),
-                    height: Some(px(28.0)),
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::Center),
-                    flex_shrink: Some(grow(0.0)),
-                    background: Some(col(if emoji_hovered.get() { BG_HOVER } else { "transparent" })),
-                    ..rounded(14.0)
-                }, test_id = "composer-emoji") {
-                    image(
-                        src = move || crate::composer_icons::emoji_url(
-                            theme::live(if emoji_hovered.get() { theme::INTERACTIVE } else { theme::TEXT_MUTED }).0
-                        ),
-                        alt = "Emoji",
-                        style = StyleRules { width: Some(px(24.0)), height: Some(px(24.0)), ..Default::default() },
-                    )
-                }
-                .on_hover(move |on| emoji_hovered.set(on))
-                // Smile = open/close the emoji popover (a `Copy` handle
-                // on `emoji_open`, mirroring the attachment button).
-                .on_touch(move |ev| {
-                    if ev.phase == TouchPhase::Ended {
+                // Smile = open/close the emoji popover (closes the others).
+                IconButton(
+                    test_id = "composer-emoji",
+                    label = "Emoji",
+                    glyph = Glyph::Drawing(crate::composer_icons::emoji_url),
+                    size = IconButtonSize::Large,
+                    open = emoji_open,
+                    on_press = move || {
                         gif_open.set(false);
                         sticker_open.set(false);
                         emoji_open.set(!emoji_open.get());
-                    }
-                    TouchResponse::CONSUMED
-                })
+                    },
+                )
                 // When the open channel lacks Send Messages, a muted line
                 // covers the bar (once permissions have loaded). Reactive so
                 // a denial that lands while the composer is open — and a

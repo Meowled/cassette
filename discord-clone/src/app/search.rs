@@ -3,6 +3,7 @@
 //! `discord_server::search`) and lists the results in a dropdown; clicking a
 //! result jumps to the message.
 
+use crate::icon_button::{IconButton, IconButtonSize};
 use crate::theme;
 use discord_server::search::SearchResults;
 use super::*;
@@ -250,16 +251,16 @@ pub(super) fn search_box(server: Signal<Option<i64>>, server_name: String, on_ju
                             color: Some(col(theme::TEXT_MUTED)),
                             ..Default::default()
                         }) { heading }
-                        view(style = StyleRules { padding_left: Some(px(8.0)), padding_right: Some(px(4.0)), ..Default::default() }) {
-                            text(style = StyleRules { font_size: Some(px(18.0)), color: Some(col(theme::TEXT_MUTED)), ..Default::default() }) { "×".to_string() }
-                        }
-                        .on_touch(move |ev| {
-                            if ev.phase == TouchPhase::Ended {
+                        IconButton(
+                            test_id = "search-close",
+                            label = "Close Search",
+                            glyph = icons_lucide::X,
+                            size = IconButtonSize::Small,
+                            on_press = move || {
                                 results.set(None);
                                 error.set(String::new());
-                            }
-                            TouchResponse::CONSUMED
-                        })
+                            },
+                        )
                     }
                     scroll_view(style = StyleRules { flex_shrink: Some(grow(1.0)), ..Default::default() }) {
                         view(style = StyleRules {

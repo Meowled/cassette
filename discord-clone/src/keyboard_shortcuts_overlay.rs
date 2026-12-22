@@ -6,10 +6,11 @@
 //! sizes this subtree to full screen when on and zero when off (the same
 //! build-once/toggle idiom as `profile_settings`). No backend call.
 
+use crate::icon_button::{IconButton, IconButtonSize};
 use crate::theme;
 use runtime_core::{
     AlignItems, Element, FlexDirection, FontWeight, JustifyContent, Overflow, Position, Signal,
-    StyleRules, TouchPhase, TouchResponse, ui,
+    StyleRules, ui,
 };
 
 use crate::style_helpers::{col, pct, px, rounded};
@@ -97,22 +98,6 @@ pub fn keyboard_shortcuts_overlay(open: Signal<bool>) -> Element {
         ..Default::default()
     };
 
-    let close = open.clone();
-    let close_btn_style = StyleRules {
-        width: Some(px(28.0)),
-        height: Some(px(28.0)),
-        align_items: Some(AlignItems::Center),
-        justify_content: Some(JustifyContent::Center),
-        color: Some(col(theme::TEXT_MUTED)),
-        font_size: Some(px(16.0)),
-        ..rounded(6.0)
-    };
-    let close_text_style = StyleRules {
-        color: Some(col(theme::TEXT_MUTED)),
-        font_size: Some(px(16.0)),
-        ..Default::default()
-    };
-
     let title_style = StyleRules {
         font_size: Some(px(16.0)),
         font_weight: Some(FontWeight::SemiBold),
@@ -161,15 +146,7 @@ pub fn keyboard_shortcuts_overlay(open: Signal<bool>) -> Element {
                         ..Default::default()
                     }) {
                         text(style = title_style.clone()) { "Keyboard Shortcuts".to_string() }
-                        view(style = close_btn_style.clone()) {
-                            text(style = close_text_style.clone()) { "✕".to_string() }
-                        }
-                        .on_touch(move |_ev| {
-                            if _ev.phase == TouchPhase::Ended {
-                                close.set(!close.get());
-                            }
-                            TouchResponse::CONSUMED
-                        })
+                        IconButton(label = "Close", glyph = icons_lucide::X, size = IconButtonSize::Large, on_press = move || open.set(false))
                     }
                     view(style = StyleRules {
                         flex_direction: Some(FlexDirection::Column),
