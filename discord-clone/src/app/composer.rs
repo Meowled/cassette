@@ -10,6 +10,10 @@ use crate::emoji_autocomplete::EmojiSuggestion;
 /// The composer text area's starting field height (px) — the height the
 /// single-line input used, so the bar's proportions do not change.
 const COMPOSER_MIN_HEIGHT: f32 = 40.0;
+/// The height of a line in the composer, and the space over and under the text
+/// that puts one line in the middle of the starting height.
+const COMPOSER_LINE: f32 = 22.0;
+const COMPOSER_PAD_Y: f32 = (COMPOSER_MIN_HEIGHT - COMPOSER_LINE) / 2.0;
 /// The composer text area grows with the content up to this many lines of
 /// text, then scrolls inside itself.
 const COMPOSER_MAX_ROWS: u32 = 8;
@@ -820,18 +824,20 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
     // `COMPOSER_MAX_ROWS` lines, then scrolls inside itself. `text_area`
     // takes its placeholder at create time and the placeholder names the
     // active channel, so a keyed switch rebuilds the input whenever that
-    // name changes. The handlers and the value signal are shared handles:
-    // the switch's render closure runs once per rebuild, and closures are
-    // not `Clone`.
+    // name changes. It also rebuilds when a phone shows or hides the chat: a
+    // text area measures its text when it is built, and in a hidden pane it
+    // has no width to measure with. The handlers and the value signal are
+    // shared handles: the switch's render closure runs once per rebuild, and
+    // closures are not `Clone`.
     let composer_key_rc: Rc<dyn Fn(&KeyEvent) -> KeyOutcome> = Rc::new(composer_key);
     let update_on_type_rc: Rc<dyn Fn(String)> = Rc::new(update_on_type);
     let composer_for_input = composer.clone();
     let composer_input = switch(
         {
             let placeholder = composer_placeholder.read_only();
-            move || placeholder.get()
+            move || (placeholder.get(), mobile::hidden(mobile::Pane::Chat))
         },
-        move |ph: &Option<String>| {
+        move |(ph, _): &(Option<String>, bool)| {
             let mut builder = runtime_vocabulary::builders::text_area()
                 .value(composer_for_input.clone())
                 .on_change({
@@ -843,16 +849,21 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
                     move |ev: &KeyEvent| (key)(ev)
                 })
                 .max_rows(COMPOSER_MAX_ROWS)
-                .style(StyleRules {
+                .style(move || StyleRules {
                     // Starts at the bar's 40px field height and grows with
                     // the content; the borderless-field recipe comes from
-                    // `borderless_input`, carrying over only the horizontal
-                    // padding, transparent fill, flex grow and default text
-                    // colour.
+                    // `borderless_input`, carrying over only the padding,
+                    // transparent fill, flex grow and text style.
                     flex_grow: Some(grow(1.0)),
                     min_height: Some(px(COMPOSER_MIN_HEIGHT)),
+                    padding_top: Some(px(COMPOSER_PAD_Y)),
+                    padding_bottom: Some(px(COMPOSER_PAD_Y)),
                     padding_left: Some(px(12.0)),
                     padding_right: Some(px(12.0)),
+                    // The size of a message. Safari on a phone zooms the page
+                    // into a field whose text is smaller than 16px.
+                    font_size: Some(px(if mobile::is_phone() { 16.0 } else { 15.0 })),
+                    line_height: Some(runtime_core::Tokenized::Literal(COMPOSER_LINE)),
                     background: Some(col("transparent")),
                     color: Some(col(TEXT)),
                     ..borderless_input()
