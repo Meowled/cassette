@@ -10,7 +10,7 @@ pub(super) struct GatewayEffectsParts {
 }
 
 pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
-    let ShellState { active_live_channel, active_live_server, friends_open, friends_snap, gateway, joined_voice, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_dm_active, live_dm_mode, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_servers, live_typing, live_typing_rev, live_unread, live_unread_rev, unread_channel_server, live_voice_roster, live_voice_rev, load_busy, notif_level, reaction_rev, reactions, user_status, authed, user_popup, user_profile, blocked_users, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, friends_open, friends_snap, gateway, joined_voice, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_dm_active, live_dm_messages, live_dm_mode, live_dm_revision, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_servers, live_typing, live_typing_rev, live_unread, live_unread_rev, unread_channel_server, live_voice_roster, live_voice_rev, load_busy, notif_level, reaction_rev, reactions, user_status, authed, user_popup, user_profile, blocked_users, .. } = s.clone();
     let popup_ctx = user_popups::UserPopupCtx {
         popup: user_popup,
         profile: user_profile,
@@ -26,6 +26,22 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
     // The rail shows connection state itself (see `rail.rs`: a red/yellow dot
     // only while Closed/Error/Connecting, nothing while connected), so no
     // status element is emitted here.
+
+    // Messages sent while the connection was down do not come by themselves. The
+    // open channel asks for its history again (see `app_shell`), and so does the
+    // open direct conversation.
+    {
+        let watch = RefCell::new(super::reconnect::ReconnectWatch::new());
+        let messages = live_dm_messages.clone();
+        runtime_core::effect!({
+            let open = gateway.connection_status() == server::SocketStatus::Open;
+            if watch.borrow_mut().update(open) {
+                if let Some(dm) = live_dm_active.peek() {
+                    crate::group_dm::load_history(dm, messages.clone(), live_dm_revision);
+                }
+            }
+        });
+    }
 
     // Reactive "watch every frame" effect: `switch` re-runs its arm whenever
     // frame. This one runs a SIDE EFFECT (absorb the message into `live_messages`
