@@ -728,56 +728,42 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
         },
     );
 
-    // Reset a channel's unread-mention count the moment it's opened, so the
-    // red badge disappears as soon as the user reads it. This lives here as a
-    // side-effect `switch` keyed on the active live channel (rather than in the
-    // per-row click handler) because that handler can't mutate the shared `Rc`
-    // mention buffer out of the sidebar's `FnMut` builder. Bumping
-    // `live_mention_rev` forces the sidebar `switch` to re-read the now-zero
-    // count and drop the badge.
+    // The open channel counts as read: opening it clears its unread state, so
+    // the badge drops at once, and leaving it tells the server how far it was
+    // read, for whatever arrived in between. This lives here as a side-effect
+    // `switch` keyed on the active live channel (rather than in the per-row
+    // click handler) because that handler can't mutate the shared `Rc` buffers
+    // out of the sidebar's `FnMut` builder.
     let mention_reset_buf = live_mentioned.clone();
     let mention_reset_rev = live_mention_rev.clone();
     let unread_reset_buf = live_unread.clone();
     let unread_reset_rev = live_unread_rev.clone();
     let msgs_for_mark_read = live_messages.clone();
+    let open_before: Cell<Option<i64>> = Cell::new(None);
     let mention_reset_effect = switch(
         move || active_live_channel.get(),
         move |chan: &Option<i64>| {
+            if let Some(left) = open_before.replace(*chan) {
+                let newest = msgs_for_mark_read.borrow().get(&left).and_then(|msgs| msgs.last()).map(|m| m.0);
+                if let Some(last_id) = newest {
+                    // Detached: the mark-read's result isn't read by the screen, so
+                    // the RPC must finish even after the row rebuilds.
+                    runtime_core::driver::spawn_detached(async move {
+                        let _ = crate::backend::mark_read(left, last_id).await;
+                    });
+                }
+            }
             if let Some(cid) = *chan {
                 // Many unread messages: offer the jump-to-first-unread bar.
                 let unread = unread_reset_buf.borrow().get(&cid).map_or(0, |u| u.0);
                 super::messages::note_unread_on_open(cid, unread);
-                if *mention_reset_buf.borrow().get(&cid).unwrap_or(&0) > 0 {
-                    mention_reset_buf.borrow_mut().insert(cid, 0);
-                    mention_reset_rev.set(mention_reset_rev.get() + 1);
-                }
-                // Real backend read-state: mark this channel read up to its
-                // most recent message (the newest buffered wire id, which is
-                // the latest loaded history entry or live frame so far — the
-                // `live_messages` buffer is oldest-first). The RPC is
-                // fire-and-forget (a rejection is a backend auth issue, not a
-                // UI state to surface here), and the local unread count is
-                // cleared OPTIMISTICALLY right away: opening a channel has
-                // read its buffered messages by definition, so the badge must
-                // drop immediately rather than waiting for the ack.
-                if *unread_reset_buf.borrow().get(&cid).unwrap_or(&(0, 0)) != (0, 0) {
-                    unread_reset_buf
-                        .borrow_mut()
-                        .insert(cid, (0, 0));
-                    unread_reset_rev.set(unread_reset_rev.get() + 1);
-                }
-                if let Some(last_id) = msgs_for_mark_read
-                    .borrow()
-                    .get(&cid)
-                    .and_then(|msgs| msgs.last())
-                    .map(|m| m.0)
-                {
-                    // Detached: the mark-read's result isn't read by the screen, so
-                    // the RPC must finish even after the row rebuilds.
-                    runtime_core::driver::spawn_detached(async move {
-                        let _ = crate::backend::mark_read(cid, last_id).await;
-                    });
-                }
+                super::unread::mark_channel_read(
+                    &unread_reset_buf,
+                    unread_reset_rev,
+                    &mention_reset_buf,
+                    mention_reset_rev,
+                    cid,
+                );
             }
             ui! {
                 view(style = StyleRules {
