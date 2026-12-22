@@ -898,6 +898,8 @@ pub(crate) async fn upload_bytes(name: String, bytes: Vec<u8>, mime: String, pur
         Err(e) => return Err(e),
         Ok(slot) => slot,
     };
+    // Only the client looks into the file, so it tells a picture's size.
+    let size = crate::picture_size::picture_size(&bytes);
     match client::put(slot.put_url, slot.content_type, bytes).await {
         Err(e) => return Err(e),
         Ok(_) => {},
@@ -905,8 +907,8 @@ pub(crate) async fn upload_bytes(name: String, bytes: Vec<u8>, mime: String, pur
     let upload_id = slot.id;
     let mut finish = Vec::new();
     finish.push(client::arg(upload_id));
-    finish.push(Value::Null);
-    finish.push(Value::Null);
+    finish.push(client::arg(size.map(|(width, _)| width)));
+    finish.push(client::arg(size.map(|(_, height)| height)));
     // `finish_upload` answers the `Attachment` whose `url` (`/f/<key>`) is the
     // upload's capability — the only place a fetchable url for the bytes ever
     // appears, so it is remembered against the id: an emoji's or sticker's

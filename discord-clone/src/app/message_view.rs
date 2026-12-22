@@ -40,8 +40,8 @@ const ATTACHMENT_MAX_H: f32 = 360.0;
 const ATTACHMENT_GRID_MAX: f32 = 256.0;
 
 /// The on-screen size of an image of `size` pixels inside a `max_w` x `max_h`
-/// box: scaled down to fit, never up. An unknown size (a legacy attachment or
-/// an older server) gets the whole box, and the image is letterboxed in it.
+/// box: scaled down to fit, never up. An unknown size gets the whole box, and
+/// the image is letterboxed in it.
 pub(super) fn attachment_box(size: Option<(u32, u32)>, max_w: f32, max_h: f32) -> (f32, f32) {
     match size {
         Some((w, h)) if w > 0 && h > 0 => {
@@ -53,14 +53,11 @@ pub(super) fn attachment_box(size: Option<(u32, u32)>, max_w: f32, max_h: f32) -
     }
 }
 
-/// The images attached to one live message, rendered as a row UNDER the
-/// body and lined up with its text (the same 66px inset as the reaction
-/// strip). Each image gets a definite box from the pixel size the server
-/// reports (`attachment_box`), with `object_fit` Contain as a guard. The
-/// size comes from the server because a reactive style fed from the image's
-/// `on_load` natural size never took effect in the live app (the node
-/// rendered 0x0).
-/// One attachment cell: the image sized from the server's pixel size.
+/// One attached file. An image gets a definite box from the pixel size stored
+/// with it (`attachment_box`), so the row has its height before the image has
+/// loaded. An image stored without a size takes its own once it has loaded in a
+/// browser, and the whole box on the other platforms, which lay an image out
+/// only by the size they are given.
 pub(super) fn attachment_cell(a: &discord_server::server_settings::MessageAttachment, max_w: f32, max_h: f32) -> Element {
     let data = crate::auth::media_url(a.url.clone());
     let name = a.filename.clone();
@@ -83,14 +80,18 @@ pub(super) fn attachment_cell(a: &discord_server::server_settings::MessageAttach
                 })
         };
     }
-    let (w, h) = attachment_box(a.width.zip(a.height), mobile::media_max_width(max_w), max_h);
+    let size = a.width.zip(a.height);
+    let (w, h) = attachment_box(size, mobile::media_max_width(max_w), max_h);
+    let fixed = size.is_some() || cfg!(not(target_arch = "wasm32"));
     ui! {
         image(
             src = data,
             alt = name,
             style = StyleRules {
-                width: Some(px(w)),
-                height: Some(px(h)),
+                width: fixed.then(|| px(w)),
+                height: fixed.then(|| px(h)),
+                max_width: Some(px(w)),
+                max_height: Some(px(h)),
                 flex_shrink: Some(grow(0.0)),
                 object_fit: Some(ObjectFit::Contain),
                 ..rounded(8.0)
@@ -99,6 +100,8 @@ pub(super) fn attachment_cell(a: &discord_server::server_settings::MessageAttach
     }
 }
 
+/// The files attached to one live message, in a row under its text and lined up
+/// with it (the same 66px inset as the reaction strip).
 pub(super) fn attachment_row(atts: &[discord_server::server_settings::MessageAttachment], col_w: f32) -> Element {
     // `col_w` (the live chat column) replaces the fixed 520px single-image cap
     // so a lone image ends on the text column's right edge instead of leaving

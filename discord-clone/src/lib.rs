@@ -58,6 +58,7 @@ mod settings_suite;
 mod theme_editor;
 mod profile_settings;
 mod profile_effects;
+mod picture_size;
 mod backend;
 mod dms;
 mod styles;
