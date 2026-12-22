@@ -736,11 +736,13 @@ impl GatewayHandle {
 
     /// History is a page RPC whose rows arrive as the same `Message { new:
     /// false }` frames the Cassette socket injects, so the UI's scroll path is
-    /// shared. Anchored on the handle's scope so a closed screen drops it.
+    /// shared. Anchored on the app shell: the control that asks (a channel row,
+    /// the "Load earlier" pill) is rebuilt by its own press, so a reply tied to
+    /// it would be dropped.
     pub fn request_history(self: GatewayHandle, channel_id: i64, before_id: Option<i64>) {
         let incoming = self.incoming;
         runtime_core::spawn_then_in(
-            &ScopeAlive::current(),
+            &crate::app::shell_alive(),
             history(channel_id, before_id),
             move |page| {
                 match page {
