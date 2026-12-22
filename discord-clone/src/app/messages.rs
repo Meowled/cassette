@@ -1,8 +1,10 @@
 //! `app_shell` section, split out of `app.rs`. Reads the shared state
 //! through `ShellState`; returns the elements the final layout places.
 
+use crate::icon_button::{IconButton, IconButtonSize};
 use crate::theme;
 use super::*;
+use runtime_core::rx;
 
 pub(super) struct MessagesParts {
     pub(super) header: Element,
@@ -21,6 +23,11 @@ thread_local! {
 /// on a screen.
 const UNREAD_BAR_MIN: i64 = 10;
 
+/// The header bar's height with its bottom line, the same as the sidebar's
+/// header beside it, and the space above and below what it holds.
+const HEADER_PX: f32 = 49.0;
+const HEADER_PAD_Y: f32 = 8.0;
+
 /// A channel was opened with `count` unread messages.
 pub(super) fn note_unread_on_open(channel_id: i64, count: i64) {
     if let Some(bar) = UNREAD_BAR.with(|b| b.get()) {
@@ -28,12 +35,32 @@ pub(super) fn note_unread_on_open(channel_id: i64, count: i64) {
     }
 }
 
+/// Shows and hides the member list.
+fn members_button(members_pref: Signal<Option<bool>>, size: IconButtonSize) -> Element {
+    ui! {
+        IconButton(
+            test_id = "toggle-members",
+            label = "Show Member List",
+            glyph = USERS,
+            active = rx!(super::members_visible(members_pref)),
+            active_label = Some("Hide Member List"),
+            size = size,
+            side = ElementSide::Below,
+            on_press = move || members_pref.set(Some(!super::members_visible(members_pref))),
+        )
+    }
+}
+
 pub(super) fn build(s: &ShellState) -> MessagesParts {
     let ShellState { active_live_channel, active_live_server, blocked_users, gateway, has_more_earlier, live_at_bottom, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_invite_mode, live_messages, live_servers, live_presence, live_presence_rev, live_revision, live_scroll_handle, live_typing, live_typing_rev, load_busy, member_panel_width, members_pref, picker, pin_visible, pinned_count, pinned_error, pinned_messages, pinned_panel_open, pinned_revision, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, user_popup, user_profile, .. } = s.clone();
     // --- main view -------------------------------------------------------
     let header_style = StyleRules {
-        padding_top: Some(px(10.0)),
-        padding_bottom: Some(px(10.0)),
+        // At least as tall as the sidebar's header; the phone's two-line title
+        // needs more, so the row must not shrink back to this.
+        min_height: Some(px(HEADER_PX)),
+        flex_shrink: Some(grow(0.0)),
+        padding_top: Some(px(HEADER_PAD_Y)),
+        padding_bottom: Some(px(HEADER_PAD_Y)),
         padding_left: Some(px(16.0)),
         padding_right: Some(px(16.0)),
         border_bottom_width: Some(border_width(1.0)),
@@ -49,18 +76,6 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
     };
     let hash_style = StyleRules { font_size: Some(px(20.0)), color: Some(col(TEXT_MUTED)), ..Default::default() };
     let title_style = StyleRules { font_size: Some(px(15.0)), font_weight: Some(FontWeight::SemiBold), color: Some(col(TEXT)), ..Default::default() };
-    // Small muted-grey icon button (the gavel) that opens the Server
-    // Moderation panel. A `Copy` handle on `moderation_open` is captured by
-    // its `.on_touch` closure below.
-    let moderation_style = StyleRules {
-        width: Some(px(28.0)),
-        height: Some(px(28.0)),
-        align_items: Some(AlignItems::Center),
-        justify_content: Some(JustifyContent::Center),
-        background: Some(col(COMPOSER)),
-        ..rounded(14.0)
-    };
-
     // Live-mode header: a live channel's name has no mock counterpart, so it's
     // looked up from `live_channels` (fetched when the live server was
     // selected). Backend channels have no topic, so the header shows just the
@@ -122,7 +137,6 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
             let header_style = header_style.clone();
             let hash_style = hash_style.clone();
             let title_style = title_style.clone();
-            let moderation_style = moderation_style.clone();
             // [Feature 16] Real account with no live channel: don't fall
             // through to a mock header (it would show the demo `SERVERS[0]`
             // channel). Show a neutral onboarding title during the login ->
@@ -145,11 +159,31 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                     .find(|c| c.id == live_id)
                     .map(|c| c.name.clone())
                     .unwrap_or_default();
-                // Hoisted before `ui!` (the macro has no `let`-child form):
-                // `pin_live` feeds the pin icon's open handler; `pin_count_label`
-                // is the badge's count text (read from the `switch` key's tuple).
-                let pin_live = live_id;
-                let pin_count_label = pinned_cnt.to_string();
+                let pin_count_label = if *pinned_cnt > 99 { "99+".to_string() } else { pinned_cnt.to_string() };
+                // Opens the "Pinned messages" panel and fetches this channel's
+                // pinned list and its count (the panel's Unpin buttons and the
+                // badge read the same signals the round trips update).
+                let open_pins = move || {
+                    pinned_panel_open.set(true);
+                    pinned_error.set(String::new());
+                    runtime_core::spawn_then_in(
+                        // Anchored on the app shell: the pin panel's list,
+                        // badge and error live there, and a changed count
+                        // rebuilds the header.
+                        &crate::app::shell_alive(),
+                        async move { (crate::backend::list_pinned(live_id).await, crate::backend::pinned_count(live_id).await) },
+                        move |(list, count)| {
+                            match list {
+                                Ok(list) => pinned_messages.set(list),
+                                Err(e) => pinned_error.set(e),
+                            }
+                            pinned_revision.set(pinned_revision.get() + 1);
+                            if let Ok(c) = count {
+                                pinned_count.set(c);
+                            }
+                        },
+                    );
+                };
                 // The live header early-returns here (before the mock server
                 // lookup at the bottom of this `switch` render, which would
                 // `unwrap()` a non-mock id and panic in live mode).
@@ -186,28 +220,20 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                             }
                         }
                     };
+                    let members = members_button(members_pref, IconButtonSize::Touch);
                     return ui! {
                         view(style = header_style) {
                             { mobile::back_button("mobile-back", || { mobile::set_search(false); mobile::show(mobile::Pane::List) }) }
                             { middle }
-                            view(style = moderation_style.clone(), test_id = "phone-search") {
-                                icon(if searching { icons_lucide::X } else { icons_lucide::SEARCH }).color(|| theme::live(TEXT_MUTED)).size(20.0)
-                            }
-                            .on_touch(move |ev| {
-                                if ev.phase == TouchPhase::Ended {
-                                    mobile::set_search(!searching);
-                                }
-                                TouchResponse::CONSUMED
-                            })
-                            view(style = moderation_style.clone(), test_id = "toggle-members") {
-                                icon(USERS).color(|| theme::live(TEXT_MUTED)).size(20.0)
-                            }
-                            .on_touch(move |ev| {
-                                if ev.phase == TouchPhase::Ended {
-                                    members_pref.set(Some(!super::members_visible(members_pref)));
-                                }
-                                TouchResponse::CONSUMED
-                            })
+                            IconButton(
+                                test_id = "phone-search",
+                                label = if searching { "Close Search" } else { "Search" },
+                                glyph = if searching { icons_lucide::X } else { icons_lucide::SEARCH },
+                                size = IconButtonSize::Touch,
+                                side = ElementSide::Below,
+                                on_press = move || mobile::set_search(!searching),
+                            )
+                            members
                         }
                     };
                 }
@@ -226,124 +252,37 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                         // Spacer: eats the row's remaining width so the pin /
                         // invite actions sit at the far right.
                         view(style = StyleRules { flex_grow: Some(grow(1.0)), ..Default::default() }) {}
-                        // Pin: opens the "Pinned messages" panel and fetches this
-                        // channel's REAL pinned list (the panel's Unpin buttons
-                        // and the badge below both read the same signals the
-                        // backend round trips update). `pinned_count > 0` is
-                        // folded into the `switch` key so the badge count
-                        // re-renders when an Unpin lands.
-                        view(style = moderation_style.clone(), test_id = "pin-live") {
-                            icon(PIN).color(|| theme::live(TEXT_MUTED)).size(20.0)
-                        }
-                        .on_touch(move |ev| {
-                            // Mouse hover arrives as `Hovered`; only a finished press opens.
-                            if ev.phase != TouchPhase::Ended {
-                                return TouchResponse::CONSUMED;
-                            }
-                            let open_p = pinned_panel_open;
-                            let msgs_p = pinned_messages;
-                            let err_p = pinned_error;
-                            let rev_p = pinned_revision;
-                            let cnt_p = pinned_count;
-                            open_p.set(true);
-                            err_p.set(String::new());
-                            runtime_core::spawn_then_in(
-                                // Anchored on the app shell: the pin panel's
-                                // list, badge and error live there, and opening
-                                // the panel rebuilds the header node.
-                                &crate::app::shell_alive(),
-                                async move {
-                                    (crate::backend::list_pinned(pin_live).await,
-                                     crate::backend::pinned_count(pin_live).await)
-                                },
-                                move |pinned| {
-                                    let (list, count) = pinned;
-                                    match list {
-                                        Ok(list) => {
-                                            msgs_p.set(list);
-                                            rev_p.set(rev_p.get() + 1);
-                                        }
-                                        Err(e) => {
-                                            err_p.set(e);
-                                            rev_p.set(rev_p.get() + 1);
-                                        }
-                                    }
-                                    // Refresh the badge count in the same round
-                                    // trip (the backend also returns it on Unpin,
-                                    // but on open we pull it once so the badge is
-                                    // fresh).
-                                    if let Ok(c) = count {
-                                        cnt_p.set(c);
-                                    }
-                                },
-                            );
-                            TouchResponse::CONSUMED
-                        })
-                        // Real pin count badge (replaces the static mock `3`).
-                        // `pinned_cnt` comes from the `switch` key above; a
-                        // zero count mounts no node (the runtime `if` lowers to
-                        // the `when` primitive). Same pill style as the mock
-                        // `PinCountBadge`.
-                        if *pinned_cnt > 0 {
-                            view(style = StyleRules {
-                                flex_direction: Some(FlexDirection::Row),
-                                align_items: Some(AlignItems::Center),
-                                gap: Some(px(4.0)),
-                                padding_left: Some(px(7.0)),
-                                padding_right: Some(px(7.0)),
-                                padding_top: Some(px(3.0)),
-                                padding_bottom: Some(px(3.0)),
-                                background: Some(col(theme::BG_HOVER)),
-                                ..rounded(8.0)
-                            }, test_id = "pin-count-badge") {
-                                text(style = StyleRules {
-                                    font_size: Some(px(13.0)),
-                                    color: Some(col(theme::TEXT_STRONG)),
-                                    ..Default::default()
-                                }) { "📌".to_string() }
-                                text(style = StyleRules {
-                                    font_size: Some(px(12.0)),
-                                    font_weight: Some(FontWeight::SemiBold),
-                                    color: Some(col(theme::TEXT_STRONG)),
-                                    ..Default::default()
-                                }) { pin_count_label }
-                            }
-                        }
-                        // Invite: opens the live "Invite People" overlay, which
-                        // mints a real invite for this live server.
-                        // Hidden without Create Invite.
-                        view(style = {
-                            let s = moderation_style.clone();
-                            move || if crate::mentions::can(discord_server::permissions::Permissions::CREATE_INVITE) {
-                                s.clone()
-                            } else {
-                                StyleRules {
-                                    width: Some(px(0.0)),
-                                    padding_left: Some(px(0.0)),
-                                    padding_right: Some(px(0.0)),
-                                    overflow: Some(Overflow::Hidden),
-                                    ..s.clone()
+                        // `pinned_count` is folded into the `switch` key so the
+                        // badge follows an Unpin.
+                        IconButton(
+                            test_id = "pin-live",
+                            label = "Pinned Messages",
+                            glyph = PIN,
+                            open = pinned_panel_open,
+                            size = IconButtonSize::Large,
+                            side = ElementSide::Below,
+                            on_press = open_pins,
+                        ) {
+                            if *pinned_cnt > 0 {
+                                view(style = crate::styles::CountBadge(), test_id = "pin-count-badge") {
+                                    text(style = crate::styles::CountBadgeText()) { pin_count_label }
                                 }
                             }
-                        }, test_id = "invite-live") {
-                            icon(USER_PLUS).color(|| theme::live(TEXT_MUTED)).size(20.0)
                         }
-                        .on_touch(move |ev| {
-                            if ev.phase == TouchPhase::Ended {
-                                live_invite_open.set(true);
-                            }
-                            TouchResponse::CONSUMED
-                        })
-                        // Show / hide the member list.
-                        view(style = moderation_style.clone(), test_id = "toggle-members") {
-                            icon(USERS).color(move || theme::live(if super::members_visible(members_pref) { theme::TEXT_STRONG } else { TEXT_MUTED })).size(20.0)
+                        // Opens the live "Invite People" overlay, which mints a
+                        // real invite for this live server. Hidden without
+                        // Create Invite.
+                        if crate::mentions::can(discord_server::permissions::Permissions::CREATE_INVITE) {
+                            IconButton(
+                                test_id = "invite-live",
+                                label = "Invite People",
+                                glyph = USER_PLUS,
+                                size = IconButtonSize::Large,
+                                side = ElementSide::Below,
+                                on_press = move || live_invite_open.set(true),
+                            )
                         }
-                        .on_touch(move |ev| {
-                            if ev.phase == TouchPhase::Ended {
-                                members_pref.set(Some(!super::members_visible(members_pref)));
-                            }
-                            TouchResponse::CONSUMED
-                        })
+                        { members_button(members_pref, IconButtonSize::Large) }
                         { super::search::search_box(active_live_server, search_server_name.clone(), on_jump.clone(), search_results.clone()) }
                     }
                 };

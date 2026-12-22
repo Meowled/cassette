@@ -2,8 +2,15 @@
 //! Split out of `app.rs`; `use super::*` keeps app.rs's imports and shared
 //! colors/helpers in scope.
 
+use crate::icon_button::{IconButton, IconButtonSize};
+use crate::styles::{MenuRow, MenuRowSelected, UserTag, UserTagOpen, UserTagSlot};
 use crate::theme;
+use crate::tooltip::Tooltip;
 use super::*;
+use runtime_core::{pressable, rx, IntoElement};
+
+/// The space around the panel and between its two rows.
+const PANEL_PAD: f32 = 6.0;
 
 /// The bottom-left user profile section, as Discord has it: a single row —
 /// avatar (with status dot) and name/status on the left, and the mic-mute,
@@ -13,15 +20,15 @@ use super::*;
 /// `user_status` signal, so the strip can show Idle / DND without touching
 /// the data.
 ///
-/// Clicking the avatar opens the status menu (`status_menu`): Online, Idle,
-/// Do Not Disturb, Invisible, and Edit Profile, which flips `profile_mode`
-/// to show User Settings at its Profile section. Log Out and the keyboard shortcuts are not repeated here — both
-/// are rows in the User Settings sidebar the gear opens ("Log Out" under the
-/// divider; "Keybinds" among the APP SETTINGS sections).
+/// Clicking the avatar or the name opens the status menu (`status_menu`):
+/// Online, Idle, Do Not Disturb, Invisible, and Edit Profile, which flips
+/// `profile_mode` to show User Settings at its Profile section. Log Out and
+/// the keyboard shortcuts are not repeated here: both are rows in the User
+/// Settings sidebar the gear opens.
 ///
-/// While the user is in a voice channel, the name + status line becomes a
-/// voice-connection line: a green "Voice Connected" (Discord's actual text),
-/// and a **Leave** button that disconnects.
+/// While the user is in a voice channel, a strip above the row says so (a
+/// green "Voice Connected", Discord's actual text) and holds the button that
+/// disconnects.
 /// The whole strip is wrapped in a `switch` keyed on `(status, joined_voice?)`
 /// so any of those changes re-renders the strip (the key is value-deduped,
 /// like every other `switch` here).
@@ -47,22 +54,19 @@ pub(super) fn user_panel(
             // The signed-in account: sign-in stores its username, which
             // outlives this screen.
             let username = crate::auth::current_username();
-            let voice_connected = joined.is_some();
             let panel_style = StyleRules {
                 // The status menu floats above the panel.
                 position: Some(Position::Relative),
-                padding_top: Some(px(8.0)),
-                padding_bottom: Some(px(8.0)),
-                padding_left: Some(px(8.0)),
-                padding_right: Some(px(8.0)),
-                gap: Some(px(8.0)),
+                padding_top: Some(px(PANEL_PAD)),
+                padding_bottom: Some(px(PANEL_PAD)),
+                padding_left: Some(px(PANEL_PAD)),
+                padding_right: Some(px(PANEL_PAD)),
+                gap: Some(px(PANEL_PAD)),
                 flex_direction: Some(FlexDirection::Column),
                 background: Some(col(USER_BAR)),
                 ..Default::default()
             };
             let row_style = StyleRules {
-                min_height: Some(px(32.0)),
-                gap: Some(px(8.0)),
                 // One row (avatar, name and status, then the buttons); when the sidebar is too narrow for all of it (a dragged-in
                 // desktop sidebar, a tablet or a phone) the buttons wrap onto a second line instead of squeezing the name.
                 flex_direction: Some(FlexDirection::Row),
@@ -73,21 +77,16 @@ pub(super) fn user_panel(
             // The shared 10px presence dot, ring cut out in the panel's own
             // fill — the one convention used on every avatar surface.
             let dot = crate::avatar_chip::presence_dot(status.color(), USER_BAR);
-            let text_stack = move || StyleRules {
+            let text_stack = StyleRules {
                 flex_direction: Some(FlexDirection::Column),
-                // Takes the room the avatar and the buttons leave, but never less than 40px: below that the buttons wrap to
-                // their own line (the row wraps) rather than crush the name.
                 flex_grow: Some(grow(1.0)),
-                min_width: Some(px(40.0)),
+                min_width: Some(px(0.0)),
                 overflow: Some(Overflow::Hidden),
                 ..Default::default()
             };
-            // On a phone the row is the whole window less the rail: an
-            // unshrunk name would push the three icon buttons off the
-            // right edge. `max_lines` clamps the label to one line AND
-            // lets it shrink below its natural width (the header's
-            // server-name idiom), so the buttons keep their tap size.
-            let name_style = move || StyleRules {
+            // `max_lines` clamps the label to one line and lets it shrink below
+            // its natural width; its tooltip has the whole name.
+            let name_style = StyleRules {
                 font_size: Some(px(14.0)),
                 font_weight: Some(FontWeight::SemiBold),
                 color: Some(col(TEXT)),
@@ -107,115 +106,63 @@ pub(super) fn user_panel(
                     }
                 };
 
-            // The Leave button only exists while connected. Built as a
-            // view + on_touch — the app's standard click pattern (the
-            // runtime's `button` helper takes a fixed `label` prop, which
-            // doesn't fit a styled pill; a view gives full style control).
-            let leave_btn = if voice_connected {
-                let leave_style = StyleRules {
-                    height: Some(px(24.0)),
-                    padding_left: Some(px(6.0)),
-                    padding_right: Some(px(6.0)),
-                    background: Some(col(BG_SIDEBAR)),
-                    color: Some(col(TEXT)),
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::Center),
-                    font_size: Some(px(11.0)),
-                    font_weight: Some(FontWeight::SemiBold),
-                    flex_shrink: Some(grow(0.0)),
-                    ..rounded(6.0)
-                };
-                // `None` clears the join; the sidebar `switch` key
-                // includes `joined_voice`, so the voice rows rebuild too.
-                let leave = joined_voice.clone();
-                let leave_text_style = StyleRules {
-                    color: Some(col(TEXT)),
-                    font_size: Some(px(11.0)),
-                    font_weight: Some(FontWeight::SemiBold),
-                    ..Default::default()
-                };
-                let _ = (leave_style, leave_text_style);
-                Some(ui! {
-                    view(style = StyleRules {
-                        width: Some(px(32.0)),
-                        height: Some(px(32.0)),
-                        align_items: Some(AlignItems::Center),
-                        justify_content: Some(JustifyContent::Center),
-                        flex_shrink: Some(grow(0.0)),
-                        ..rounded(6.0)
-                    }, test_id = "voice-disconnect") {
-                        icon(icons_lucide::PHONE_OFF).color(|| theme::live(TEXT)).size(18.0)
-                    }
-                    .on_touch(move |ev| {
-                        if ev.phase == TouchPhase::Ended {
-                            // Hang up for real (the same call the sidebar row and the stage make): clearing the marker alone
-                            // left the call running, mic and all, while the app said you had left.
-                            match leave.get() {
-                                Some((_, ch)) => {
-                                    let cid = ch as i64;
-                                    runtime_core::spawn_then_in(
-                                        &crate::app::shell_alive(),
-                                        crate::backend::leave_voice(cid),
-                                        move |_| {
-                                            if matches!(leave.get(), Some((_, c)) if c as i64 == cid) {
-                                                leave.set(None);
-                                            }
-                                        },
-                                    );
-                                }
-                                None => leave.set(None),
-                            }
+            // Hang up for real (the same call the sidebar row and the stage make): clearing the marker alone
+            // left the call running, mic and all, while the app said you had left. `None` clears the join; the
+            // sidebar `switch` key includes `joined_voice`, so the voice rows rebuild too.
+            let disconnect = move || match joined_voice.get() {
+                Some((_, ch)) => {
+                    let cid = ch as i64;
+                    runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::leave_voice(cid), move |_| {
+                        if matches!(joined_voice.get(), Some((_, c)) if c as i64 == cid) {
+                            joined_voice.set(None);
                         }
-                        TouchResponse::CONSUMED
-                    })
-                })
-            } else {
-                None
+                    });
+                }
+                None => joined_voice.set(None),
             };
 
-            // Click the avatar to open the status menu. The touch target is
-            // the avatar only (not the whole row) so the Leave button keeps
-            // its own region while connected.
-            let menu_toggle = status_menu;
-            let avatar = ui! {
-                view(style = StyleRules {
-                    width: Some(px(32.0)),
-                    height: Some(px(32.0)),
-                    position: Some(Position::Relative),
-                    flex_shrink: Some(grow(0.0)),
-                    ..rounded(16.0)
-                }, test_id = "user-panel-avatar") {
-                    { crate::avatar_chip::avatar_chip(&username, theme::ACCENT, 32.0) }
-                    { dot }
-                }
-                .on_touch(move |ev| {
-                    if ev.phase == TouchPhase::Ended {
-                        menu_toggle.set(!menu_toggle.get());
-                    }
-                    TouchResponse::CONSUMED
-                })
+            // The avatar and the name are one button; it opens the status menu.
+            let tag_name = username.clone();
+            let shown_name = move || {
+                crate::mentions::people_revision();
+                crate::auth::shown_name(&tag_name)
             };
-            // Mic / Video / Share Screen / deafen / settings icon buttons
-            // (Discord's user-panel voice actions). The signals are created
-            // in `app_shell` and owned here — they post through the seam
-            // when connected. The mic swaps to a slashed glyph when muted;
-            // Lucide has no headphones-off, so deafened colors the icon red
-            // instead, and Video / Share Screen light in the accent tone
-            // while on.
-            // 18px icons: the single row must fit the avatar, the name
-            // column and five icon buttons in the 224px the 240px
-            // sidebar leaves after the panel's 8px side padding.
-            let icon_btn_style = move || StyleRules {
-                // 18px icons fit the desktop sidebar's 224px row (avatar +
-                // name + five buttons); a phone's sidebar is the whole
-                // window, so the buttons grow to a comfortable tap size.
-                width: Some(px(if crate::app::mobile::is_phone() { 24.0 } else { 18.0 })),
-                height: Some(px(if crate::app::mobile::is_phone() { 24.0 } else { 18.0 })),
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
-                flex_shrink: Some(grow(0.0)),
-                ..Default::default()
+            let full_name = {
+                let shown_name = shown_name.clone();
+                rx!(if status_menu.get() { String::new() } else { shown_name() })
             };
+            let tag = pressable(
+                vec![
+                    ui! {
+                        view(style = StyleRules {
+                            width: Some(px(32.0)),
+                            height: Some(px(32.0)),
+                            position: Some(Position::Relative),
+                            flex_shrink: Some(grow(0.0)),
+                            ..rounded(16.0)
+                        }) {
+                            { crate::avatar_chip::avatar_chip(&username, theme::ACCENT, 32.0) }
+                            { dot }
+                        }
+                    },
+                    ui! {
+                        view(style = text_stack) {
+                            text(style = name_style) { move || shown_name() }
+                            second_line
+                        }
+                    },
+                ],
+                move || status_menu.set(!status_menu.get()),
+            )
+            .with_style(UserTag().open(rx!(if status_menu.get() { UserTagOpen::On } else { UserTagOpen::Off })))
+            .test_id("user-panel-avatar")
+            .a11y_label("Set status")
+            .into_element();
+            // Mic / deafen / Video and Share Screen / settings (Discord's
+            // user-panel voice actions). The signals are created in `app_shell`
+            // and owned here; they post through the seam when connected. A phone's
+            // sidebar is the whole window, so the buttons grow to a tap size there.
+            let button_size = memo(move || if crate::app::mobile::is_phone() { IconButtonSize::Touch } else { IconButtonSize::Medium });
             // The mute/deafen flags live on the server: a browser's own
             // toggle is invisible to peers, so the tap posts the pair through
             // the seam (which also drives the client's call) and the
@@ -226,86 +173,88 @@ pub(super) fn user_panel(
             let err_for_flags = voice_error.clone();
             let cam_for_mic = camera.clone();
             let share_for_mic = screen_share.clone();
-            let mic_btn = ui! {
-                view(style = icon_btn_style.clone(), test_id = "user-mic") {
-                    if muted_state.get() {
-                        icon(MIC_OFF).color(|| theme::live(theme::DANGER)).size(15.0)
-                    } else {
-                        icon(MIC).color(|| theme::live(TEXT_MUTED)).size(15.0)
+            let toggle_mic = move || {
+                let m2 = !muted_state.get();
+                match joined_for_flags.get() {
+                    Some((_, ch)) => {
+                        runtime_core::spawn_then_in(
+                            &crate::app::shell_alive(),
+                            crate::backend::set_voice_flags(
+                                ch as i64,
+                                m2,
+                                deafened.get(),
+                                cam_for_mic.get(),
+                                share_for_mic.get(),
+                            ),
+                            move |result| {
+                                match result {
+                                    Ok(_) => {
+                                        muted_state.set(m2);
+                                        err_for_flags.set(None);
+                                    }
+                                    Err(msg) => err_for_flags.set(Some((ch as i64, msg))),
+                                }
+                            },
+                        );
                     }
+                    None => muted_state.set(m2),
                 }
-                .on_touch(move |ev| {
-                    if ev.phase == TouchPhase::Ended {
-                        let m2 = !muted_state.get();
-                        match joined_for_flags.get() {
-                            Some((_, ch)) => {
-                                runtime_core::spawn_then_in(
-                                    &crate::app::shell_alive(),
-                                    crate::backend::set_voice_flags(
-                                        ch as i64,
-                                        m2,
-                                        deafened.get(),
-                                        cam_for_mic.get(),
-                                        share_for_mic.get(),
-                                    ),
-                                    move |result| {
-                                        match result {
-                                            Ok(_) => {
-                                                muted_state.set(m2);
-                                                err_for_flags.set(None);
-                                            }
-                                            Err(msg) => err_for_flags.set(Some((ch as i64, msg))),
-                                        }
-                                    },
-                                );
-                            }
-                            None => muted_state.set(m2),
-                        }
-                    }
-                    TouchResponse::CONSUMED
-                })
+            };
+            let mic_btn = ui! {
+                IconButton(
+                    test_id = "user-mic",
+                    label = "Mute",
+                    glyph = MIC,
+                    active = muted,
+                    active_label = Some("Unmute"),
+                    active_glyph = Some(MIC_OFF),
+                    active_tint = theme::DANGER,
+                    size = button_size,
+                    on_press = toggle_mic,
+                )
             };
             let deafened_state = deafened.clone();
             let cam_for_deafen = camera.clone();
             let share_for_deafen = screen_share.clone();
-            let deafen_btn = ui! {
-                view(style = icon_btn_style.clone(), test_id = "user-deafen") {
-                    if deafened_state.get() {
-                        icon(HEADPHONES).color(|| theme::live(theme::DANGER)).size(15.0)
-                    } else {
-                        icon(HEADPHONES).color(|| theme::live(TEXT_MUTED)).size(15.0)
+            let toggle_deafen = move || {
+                let d2 = !deafened_state.get();
+                match joined_for_flags.get() {
+                    Some((_, ch)) => {
+                        runtime_core::spawn_then_in(
+                            &crate::app::shell_alive(),
+                            crate::backend::set_voice_flags(
+                                ch as i64,
+                                muted.get(),
+                                d2,
+                                cam_for_deafen.get(),
+                                share_for_deafen.get(),
+                            ),
+                            move |result| {
+                                match result {
+                                    Ok(_) => {
+                                        deafened_state.set(d2);
+                                        err_for_flags.set(None);
+                                    }
+                                    Err(msg) => err_for_flags.set(Some((ch as i64, msg))),
+                                }
+                            },
+                        );
                     }
+                    None => deafened_state.set(d2),
                 }
-                .on_touch(move |ev| {
-                    if ev.phase == TouchPhase::Ended {
-                        let d2 = !deafened_state.get();
-                        match joined_for_flags.get() {
-                            Some((_, ch)) => {
-                                runtime_core::spawn_then_in(
-                                    &crate::app::shell_alive(),
-                                    crate::backend::set_voice_flags(
-                                        ch as i64,
-                                        muted.get(),
-                                        d2,
-                                        cam_for_deafen.get(),
-                                        share_for_deafen.get(),
-                                    ),
-                                    move |result| {
-                                        match result {
-                                            Ok(_) => {
-                                                deafened_state.set(d2);
-                                                err_for_flags.set(None);
-                                            }
-                                            Err(msg) => err_for_flags.set(Some((ch as i64, msg))),
-                                        }
-                                    },
-                                );
-                            }
-                            None => deafened_state.set(d2),
-                        }
-                    }
-                    TouchResponse::CONSUMED
-                })
+            };
+            // Lucide has no headphones-off, so deafened only colours the icon.
+            let deafen_btn = ui! {
+                IconButton(
+                    test_id = "user-deafen",
+                    label = "Deafen",
+                    glyph = HEADPHONES,
+                    active = deafened,
+                    active_label = Some("Undeafen"),
+                    active_tint = theme::DANGER,
+                    size = button_size,
+                    on_press = toggle_deafen,
+                )
             };
             // The Video and Share Screen buttons (Discord's camera and
             // screen-share toggles in the voice bar). Publishing video is
@@ -316,22 +265,12 @@ pub(super) fn user_panel(
             // Camera and screen share are one button (Discord's video button): it opens a small menu with both, so the bar
             // carries one icon less. Each row keeps the test id the separate button had.
             let video_menu: Signal<bool> = signal(false);
-            let video_ref: Ref<ViewHandle> = Ref::<ViewHandle>::new();
-            let menu_row_style = StyleRules {
-                flex_direction: Some(FlexDirection::Row),
-                align_items: Some(AlignItems::Center),
-                gap: Some(px(10.0)),
-                padding_top: Some(px(8.0)),
-                padding_bottom: Some(px(8.0)),
-                padding_left: Some(px(10.0)),
-                padding_right: Some(px(14.0)),
-                ..rounded(4.0)
-            };
+            let video_ref: Ref<ViewHandle> = Ref::new();
             let menu_text = StyleRules { font_size: Some(px(14.0)), color: Some(col(TEXT)), ..Default::default() };
             let cam_label = camera_state.clone();
-            let (row_for_cam, text_for_cam) = (menu_row_style.clone(), menu_text.clone());
+            let text_for_cam = menu_text.clone();
             let cam_btn = move || ui! {
-                view(style = row_for_cam.clone(), test_id = "user-camera") {
+                view(style = MenuRow(), test_id = "user-camera") {
                     if camera_state.get() {
                         icon(VIDEO).color(|| theme::live(theme::ACCENT)).size(18.0)
                     } else {
@@ -375,7 +314,7 @@ pub(super) fn user_panel(
             let cam_for_share = camera.clone();
             let share_label = share_state.clone();
             let share_btn = move || ui! {
-                view(style = menu_row_style.clone(), test_id = "user-share") {
+                view(style = MenuRow(), test_id = "user-share") {
                     icon(SCREEN_SHARE).color(move || theme::live(if share_label.get() { theme::ACCENT } else { TEXT_MUTED })).size(18.0)
                     text(style = menu_text.clone()) { move || if share_label.get() { "Stop Sharing".to_string() } else { "Share Screen".to_string() } }
                 }
@@ -423,124 +362,112 @@ pub(super) fn user_panel(
             // (the same build-once/toggle idiom as before). Log Out and the
             // Keybinds section live in that screen's sidebar, so the panel
             // itself carries only the three voice affordances.
-            let notif_open = notif_mode.clone();
             let settings_btn = ui! {
-                view(style = icon_btn_style.clone(), test_id = "user-settings") {
-                    icon(SETTINGS).color(|| theme::live(TEXT_MUTED)).size(15.0)
-                }
-                .on_touch(move |ev| {
-                    if ev.phase == TouchPhase::Ended {
+                IconButton(
+                    test_id = "user-settings",
+                    label = "User Settings",
+                    glyph = SETTINGS,
+                    size = button_size,
+                    on_press = move || {
                         // A phone shows one settings screen at a time: the
                         // gear re-opens it on its section list, so the Log
                         // Out row is reachable even after a test (or a user)
                         // left a section open.
                         crate::app::mobile::show_settings_nav(true);
-                        notif_open.set(true);
-                    }
-                    TouchResponse::CONSUMED
-                })
+                        notif_mode.set(true);
+                    },
+                )
             };
-            // One row (Discord's user panel): avatar + name/status pushed
-            // left by the growing text column, the three icon buttons at the
-            // right; the Leave button (voice only) sits just before them.
             let menu = status_menu_view(status_menu, user_status, profile_mode, gateway.clone());
             // The voice strip (Discord's "Voice Connected" panel): while in a call, a strip above the profile row with a green
             // "Voice Connected", the channel and server under it, and the disconnect button.
-            let voice_strip: Element = match (joined, leave_btn) {
-                (Some((server, channel)), Some(disconnect)) => {
-                    let channel_name = live_channels.get().into_iter().find(|c| c.id == *channel as i64).map(|c| c.name).unwrap_or_else(|| "Voice".to_string());
-                    let server_name = live_servers.get().into_iter().find(|s| s.id == *server as i64).map(|s| s.name).unwrap_or_default();
-                    let place = if server_name.is_empty() { channel_name } else { format!("{channel_name} / {server_name}") };
-                    ui! {
-                        view(style = StyleRules {
-                            flex_direction: Some(FlexDirection::Row),
-                            align_items: Some(AlignItems::Center),
-                            gap: Some(px(8.0)),
-                            padding_bottom: Some(px(8.0)),
-                            border_bottom_width: Some(border_width(1.0)),
-                            border_bottom_color: Some(col(BORDER)),
-                            ..Default::default()
-                        }, test_id = "voice-strip") {
-                            icon(icons_lucide::SIGNAL).color(|| theme::live(theme::SUCCESS)).size(18.0)
-                            view(style = StyleRules { flex_direction: Some(FlexDirection::Column), flex_grow: Some(grow(1.0)), min_width: Some(px(0.0)), overflow: Some(Overflow::Hidden), ..Default::default() }) {
-                                text(style = StyleRules { font_size: Some(px(13.0)), font_weight: Some(FontWeight::SemiBold), color: Some(col(theme::SUCCESS)), ..Default::default() }) {
-                                    "Voice Connected".to_string()
-                                }
-                                text(style = StyleRules { font_size: Some(px(12.0)), color: Some(col(TEXT_MUTED)), max_lines: Some(1u32), ..Default::default() }) { place }
+            let voice_strip = joined.map(|(server, channel)| {
+                let channel_name = live_channels.get().into_iter().find(|c| c.id == channel as i64).map(|c| c.name).unwrap_or_else(|| "Voice".to_string());
+                let server_name = live_servers.get().into_iter().find(|s| s.id == server as i64).map(|s| s.name).unwrap_or_default();
+                let place = if server_name.is_empty() { channel_name } else { format!("{channel_name} / {server_name}") };
+                ui! {
+                    view(style = StyleRules {
+                        flex_direction: Some(FlexDirection::Row),
+                        align_items: Some(AlignItems::Center),
+                        gap: Some(px(8.0)),
+                        padding_left: Some(px(PANEL_PAD)),
+                        padding_bottom: Some(px(PANEL_PAD)),
+                        border_bottom_width: Some(border_width(1.0)),
+                        border_bottom_color: Some(col(BORDER)),
+                        ..Default::default()
+                    }, test_id = "voice-strip") {
+                        icon(icons_lucide::SIGNAL).color(|| theme::live(theme::SUCCESS)).size(18.0)
+                        view(style = StyleRules { flex_direction: Some(FlexDirection::Column), flex_grow: Some(grow(1.0)), min_width: Some(px(0.0)), overflow: Some(Overflow::Hidden), ..Default::default() }) {
+                            text(style = StyleRules { font_size: Some(px(13.0)), font_weight: Some(FontWeight::SemiBold), color: Some(col(theme::SUCCESS)), ..Default::default() }) {
+                                "Voice Connected".to_string()
                             }
-                            { disconnect }
+                            text(style = StyleRules { font_size: Some(px(12.0)), color: Some(col(TEXT_MUTED)), max_lines: Some(1u32), ..Default::default() }) { place }
                         }
+                        IconButton(
+                            test_id = "voice-disconnect",
+                            label = "Disconnect",
+                            glyph = icons_lucide::PHONE_OFF,
+                            size = button_size,
+                            on_press = disconnect,
+                        )
                     }
                 }
-                _ => ui! { view(style = StyleRules { height: Some(px(0.0)), ..Default::default() }) {} },
-            };
+            });
             // The video button (camera and screen share) and its menu, which opens above it.
-            let video_lit = (camera.clone(), screen_share.clone());
             let video_btn = ui! {
-                view(style = icon_btn_style.clone(), test_id = "user-video") {
-                    icon(SCREEN_SHARE).color(move || theme::live(if video_lit.0.get() || video_lit.1.get() { theme::ACCENT } else { TEXT_MUTED })).size(15.0)
+                view() {
+                    IconButton(
+                        test_id = "user-video",
+                        label = "Video and Screen Share",
+                        glyph = SCREEN_SHARE,
+                        active = rx!(camera.get() || screen_share.get()),
+                        active_tint = theme::ACCENT,
+                        open = video_menu,
+                        size = button_size,
+                        on_press = move || video_menu.set(!video_menu.get()),
+                    )
                 }
-                .on_touch(move |ev| {
-                    if ev.phase == TouchPhase::Ended {
-                        video_menu.set(!video_menu.get());
-                    }
-                    TouchResponse::CONSUMED
-                })
                 .bind(video_ref)
             };
             let video_popover = ui! {
-                switch(
-                    move || video_menu.get(),
-                    move |open: &bool| {
-                        if !*open {
-                            return ui! { view(style = StyleRules { width: Some(px(0.0)), height: Some(px(0.0)), ..Default::default() }) {} };
+                if video_menu.get() {
+                    anchored_overlay(
+                        target = AnchorTarget::from(video_ref),
+                        side = ElementSide::Above,
+                        align = ElementAlign::Center,
+                        offset = 8.0,
+                        backdrop = BackdropMode::Dismiss,
+                        on_dismiss = move || video_menu.set(false),
+                    ) {
+                        view(style = StyleRules {
+                            flex_direction: Some(FlexDirection::Column),
+                            padding_top: Some(px(6.0)),
+                            padding_bottom: Some(px(6.0)),
+                            padding_left: Some(px(6.0)),
+                            padding_right: Some(px(6.0)),
+                            ..crate::style_helpers::popover_panel()
+                        }, test_id = "video-menu") {
+                            { share_btn() }
+                            { cam_btn() }
                         }
-                        ui! {
-                            anchored_overlay(
-                                target = AnchorTarget::from(video_ref),
-                                side = ElementSide::Above,
-                                align = ElementAlign::Center,
-                                offset = 8.0,
-                                backdrop = BackdropMode::None,
-                            ) {
-                                view(style = StyleRules {
-                                    flex_direction: Some(FlexDirection::Column),
-                                    padding_top: Some(px(6.0)),
-                                    padding_bottom: Some(px(6.0)),
-                                    padding_left: Some(px(6.0)),
-                                    padding_right: Some(px(6.0)),
-                                    ..crate::style_helpers::popover_panel()
-                                }, test_id = "video-menu") {
-                                    { share_btn() }
-                                    { cam_btn() }
-                                }
-                            }
-                        }
-                    },
-                )
+                    }
+                }
             };
             ui! {
                 view(style = panel_style) {
                     menu
-                    voice_strip
+                    if let Some(strip) = voice_strip {
+                        strip
+                    }
                     view(style = row_style) {
-                        avatar
-                        view(style = text_stack) {
-                            text(style = name_style) {
-                                move || {
-                                    crate::mentions::revision();
-                                    crate::auth::shown_name(&username)
-                                }
-                            }
-                            second_line
+                        view(style = UserTagSlot()) {
+                            Tooltip(label = full_name) { tag }
                         }
                         // The buttons stay together: they sit at the right of the row, or wrap as a group onto a second line.
                         view(style = StyleRules {
                             flex_direction: Some(FlexDirection::Row),
                             align_items: Some(AlignItems::Center),
                             justify_content: Some(JustifyContent::FlexEnd),
-                            gap: Some(px(8.0)),
-                            flex_grow: Some(grow(1.0)),
                             flex_shrink: Some(grow(0.0)),
                             ..Default::default()
                         }) {
@@ -573,18 +500,8 @@ fn status_menu_view(
     profile_mode: Signal<bool>,
     gateway: crate::backend::Gateway,
 ) -> Element {
-    switch(
-        move || open.get(),
-        move |shown: &bool| {
-            if !*shown {
-                return ui! {
-                    view(style = StyleRules {
-                        width: Some(px(0.0)),
-                        height: Some(px(0.0)),
-                        ..Default::default()
-                    }) {}
-                };
-            }
+    ui! {
+        if open.get() {{
             let current = user_status.peek();
             let row = |st: Status| {
                 let gateway = gateway.clone();
@@ -633,8 +550,8 @@ fn status_menu_view(
                     }
                 }
             }
-        },
-    )
+        }}
+    }
 }
 
 /// One row of the status menu: an optional status dot, the label, and an
@@ -669,17 +586,7 @@ fn status_menu_row(
         }
     });
     ui! {
-        view(style = StyleRules {
-            flex_direction: Some(FlexDirection::Row),
-            align_items: Some(AlignItems::Center),
-            gap: Some(px(10.0)),
-            padding_top: Some(px(6.0)),
-            padding_bottom: Some(px(6.0)),
-            padding_left: Some(px(8.0)),
-            padding_right: Some(px(8.0)),
-            background: selected.then(|| col(theme::BG_SELECTED)),
-            ..rounded(4.0)
-        }, test_id = test_id) {
+        view(style = MenuRow().selected(if selected { MenuRowSelected::On } else { MenuRowSelected::Off }), test_id = test_id) {
             if let Some(d) = dot_el {
                 d
             }

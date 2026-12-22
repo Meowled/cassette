@@ -5,7 +5,10 @@
 //! Colours are theme roles (`col(theme::ROLE)`), so theme swaps still apply.
 
 use runtime_core::stylesheet;
-use runtime_core::{AlignItems, Color, FlexDirection, FlexWrap, FontWeight, JustifyContent, Length, Position, Tokenized};
+use runtime_core::{
+    AlignItems, Color, Cursor, FlexDirection, FlexWrap, FontWeight, JustifyContent, Length, PointerEvents, Position,
+    Shadow, Tokenized, Transform, UserSelect,
+};
 
 use crate::style_helpers::col;
 use crate::theme;
@@ -248,6 +251,227 @@ stylesheet! {
         }
         state hovered(_t) {
             background: col(theme::BG_HOVER),
+        }
+    }
+}
+
+/// The space around a tooltip's text, and the text's size.
+const TOOLTIP_PAD_X: f32 = 10.0;
+const TOOLTIP_PAD_Y: f32 = 6.0;
+const TOOLTIP_TEXT_PX: f32 = 13.0;
+/// The side of the square a tooltip's arrow is drawn with.
+const TOOLTIP_ARROW_PX: f32 = 8.0;
+/// Moves the arrow by half of itself: onto the bubble's edge, and centred
+/// along it.
+const TOOLTIP_ARROW_SHIFT: f32 = -TOOLTIP_ARROW_PX / 2.0;
+
+stylesheet! {
+    /// The bubble a `Tooltip` shows beside its trigger. It never takes the
+    /// pointer from what it covers.
+    pub TooltipBubble<()> {
+        base(_t) {
+            max_width: 240.0,
+            padding_horizontal: TOOLTIP_PAD_X,
+            padding_vertical: TOOLTIP_PAD_Y,
+            border_radius: 6.0,
+            background: col(theme::BG_FLOATING),
+            shadow: Shadow { x: 0.0, y: 4.0, blur: 12.0, color: col(theme::SHADOW) },
+            pointer_events: PointerEvents::None,
+        }
+    }
+}
+
+stylesheet! {
+    pub TooltipLabel<()> {
+        base(_t) {
+            font_size: TOOLTIP_TEXT_PX,
+            font_weight: FontWeight::SemiBold,
+            color: col(theme::TEXT_STRONG),
+        }
+    }
+}
+
+stylesheet! {
+    /// The bubble's arrow: a square turned on its corner, half of it past the
+    /// `edge` that faces the trigger.
+    pub TooltipArrow<()> {
+        base(_t) {
+            position: Position::Absolute,
+            width: TOOLTIP_ARROW_PX,
+            height: TOOLTIP_ARROW_PX,
+            background: col(theme::BG_FLOATING),
+            transform: vec![Transform::Rotate(45.0)],
+        }
+        variant edge {
+            #[default]
+            bottom(_t) {
+                bottom: TOOLTIP_ARROW_SHIFT,
+                left: Length::pct(50.0),
+                margin_left: TOOLTIP_ARROW_SHIFT,
+            }
+            top(_t) {
+                top: TOOLTIP_ARROW_SHIFT,
+                left: Length::pct(50.0),
+                margin_left: TOOLTIP_ARROW_SHIFT,
+            }
+            left(_t) {
+                left: TOOLTIP_ARROW_SHIFT,
+                top: Length::pct(50.0),
+                margin_top: TOOLTIP_ARROW_SHIFT,
+            }
+            right(_t) {
+                right: TOOLTIP_ARROW_SHIFT,
+                top: Length::pct(50.0),
+                margin_top: TOOLTIP_ARROW_SHIFT,
+            }
+        }
+    }
+}
+
+/// The space beside a count badge's digits, and the digits' size.
+const COUNT_BADGE_PAD: f32 = 4.0;
+const COUNT_BADGE_TEXT_PX: f32 = 10.0;
+
+stylesheet! {
+    /// A small count over the lower right corner of an icon, cut out of the
+    /// bar behind it.
+    pub CountBadge<()> {
+        base(_t) {
+            position: Position::Absolute,
+            right: 0.0,
+            bottom: 0.0,
+            min_width: 18.0,
+            height: 18.0,
+            padding_horizontal: COUNT_BADGE_PAD,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            border_radius: 9.0,
+            border_width: 2.0,
+            border_color: col(theme::BG_PRIMARY),
+            background: col(theme::BUTTON_SECONDARY),
+        }
+    }
+}
+
+stylesheet! {
+    pub CountBadgeText<()> {
+        base(_t) {
+            font_size: COUNT_BADGE_TEXT_PX,
+            font_weight: FontWeight::Bold,
+            color: col(theme::TEXT_STRONG),
+        }
+    }
+}
+
+stylesheet! {
+    /// The square behind an `IconButton`'s icon. `touch` is the size for a
+    /// finger; `open` is on while the button's own menu is showing.
+    pub IconButtonBox<()> {
+        base(_t) {
+            position: Position::Relative,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            flex_shrink: 0.0,
+            border_radius: 6.0,
+            cursor: Cursor::Pointer,
+            background: col("transparent"),
+        }
+        variant size {
+            small(_t) { width: 24.0, height: 24.0 }
+            #[default]
+            medium(_t) { width: 28.0, height: 28.0 }
+            large(_t) { width: 32.0, height: 32.0 }
+            touch(_t) { width: 36.0, height: 36.0 }
+        }
+        variant open {
+            #[default]
+            off(_t) {}
+            on(_t) { background: col(theme::BG_SELECTED) }
+        }
+        state hovered(_t) {
+            background: col(theme::BG_SELECTED),
+        }
+        state pressed(_t) {
+            transform: vec![Transform::Scale(0.9)],
+        }
+        transitions {
+            background: 120ms EaseOut,
+            transform: 120ms EaseOut,
+        }
+    }
+}
+
+/// The space inside the user panel's avatar-and-name button.
+const USER_TAG_PAD: f32 = 4.0;
+const USER_TAG_GAP: f32 = 8.0;
+
+stylesheet! {
+    /// Where the avatar-and-name button sits in the user panel's row. It takes
+    /// the room the icon buttons leave, down to the avatar and a few letters.
+    pub UserTagSlot<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_basis: 0.0,
+            min_width: 88.0,
+        }
+    }
+}
+
+stylesheet! {
+    /// The avatar-and-name button; `open` is on while its menu is showing.
+    pub UserTag<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: USER_TAG_GAP,
+            padding: USER_TAG_PAD,
+            border_radius: 6.0,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+            background: col("transparent"),
+        }
+        variant open {
+            #[default]
+            off(_t) {}
+            on(_t) { background: col(theme::BG_SELECTED) }
+        }
+        state hovered(_t) {
+            background: col(theme::BG_SELECTED),
+        }
+        transitions {
+            background: 120ms EaseOut,
+        }
+    }
+}
+
+/// The space inside a menu row, and between its icon and its label.
+const MENU_ROW_PAD_X: f32 = 10.0;
+const MENU_ROW_PAD_Y: f32 = 7.0;
+const MENU_ROW_GAP: f32 = 10.0;
+
+stylesheet! {
+    /// One choice in a popup menu; `selected` marks the current one.
+    pub MenuRow<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: MENU_ROW_GAP,
+            padding_horizontal: MENU_ROW_PAD_X,
+            padding_vertical: MENU_ROW_PAD_Y,
+            border_radius: 4.0,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        variant selected {
+            #[default]
+            off(_t) {}
+            on(_t) { background: col(theme::BG_SELECTED) }
+        }
+        state hovered(_t) {
+            background: col(theme::BG_HOVER),
+        }
+        state pressed(_t) {
+            background: col(theme::BG_SELECTED),
         }
     }
 }

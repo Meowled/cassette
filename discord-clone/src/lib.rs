@@ -88,6 +88,10 @@ mod blocks;
 #[cfg(test)]
 mod password_resets;
 
+#[path = "components/tooltip.rs"]
+mod tooltip;
+#[path = "components/icon_button.rs"]
+mod icon_button;
 #[path = "components/message_timestamp_tooltip.rs"]
 mod message_timestamp_tooltip;
 #[path = "components/edited_label.rs"]
