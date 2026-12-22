@@ -1085,7 +1085,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // The "Friends" entry at the TOP of the live DM list column (see the
     // `friends_entry` splice in `live_dm_view::live_dm_list`) + the panel
     // itself (built once in app_shell scope; see `friends_panel` below its
-    // render site) + the `on_message` callback above. `friends_open` toggles
+    // render site) + the `on_message` callback above. `friends_open` says
     // which of the two the DM screen's main area shows. Both the entry and
     // the panel are `Rc<dyn Fn() -> Element>` factories (`Element` is not
     // `Clone`; the live DM list's rows rebuild on every `live_dms` change, so
@@ -1097,10 +1097,11 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let friends_add_username_entry = friends_add_username.clone();
     let friends_add_error_entry = friends_add_error.clone();
     let friends_snap_entry = friends_snap.clone();
-    let friends_entry = Rc::new(
-        move || ui! {
+    let friends_entry = Rc::new(move || {
+        let hovered = signal(false);
+        ui! {
             view(
-                style = StyleRules {
+                style = move || StyleRules {
                     height: Some(px(40.0)),
                     margin_left: Some(px(8.0)),
                     margin_right: Some(px(8.0)),
@@ -1110,7 +1111,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
                     align_items: Some(AlignItems::Center),
                     flex_direction: Some(FlexDirection::Row),
                     gap: Some(px(8.0)),
-                    background: Some(col(BG_SIDEBAR)),
+                    background: Some(crate::style_helpers::selected_fill(friends_open_entry.get(), hovered.get())),
                     ..rounded(8.0)
                 },
                 test_id = "friends-entry",
@@ -1125,42 +1126,40 @@ fn app_shell(authed: Signal<bool>) -> Element {
                     },
                 ) { "Friends".to_string() }
             }
+            .on_hover(move |on| hovered.set(on))
             .on_touch(move |ev| {
                 if ev.phase == TouchPhase::Ended {
-                    let now_open = !friends_open_entry.get();
-                    friends_open_entry.set(now_open);
-                    if now_open {
-                        mobile::show(mobile::Pane::Chat);
-                    }
-                    if now_open {
+                    if !friends_open_entry.get() {
                         // On open: reset the Add Friend draft + error (the same
                         // per-open reset the join/create modals apply to their
-                        // fields) and re-fetch the relationship list so the
-                        // panel reflects the backend's current state
-                        // immediately.
+                        // fields).
                         friends_add_username_entry.set(String::new());
                         friends_add_error_entry.set(String::new());
-                        let snap = friends_snap_entry.clone();
-                        runtime_core::spawn_then_in(
-                            // Anchored on the app shell: the friends snapshot
-                            // is shell-owned state and this handler rebuilds
-                            // the entry panel that owns it.
-                            &crate::app::shell_alive(),
-                            async move {
-                                Some(crate::backend::list_friends().await)
-                            },
-                            move |fetched| {
-                                if let Some(Ok(list)) = fetched {
-                                    snap.set(crate::friends_view::snapshot(list));
-                                }
-                            },
-                        );
                     }
+                    friends_open_entry.set(true);
+                    mobile::show(mobile::Pane::Chat);
+                    // Re-fetch the relationship list so the panel reflects the
+                    // backend's current state immediately.
+                    let snap = friends_snap_entry.clone();
+                    runtime_core::spawn_then_in(
+                        // Anchored on the app shell: the friends snapshot
+                        // is shell-owned state and this handler rebuilds
+                        // the entry panel that owns it.
+                        &crate::app::shell_alive(),
+                        async move {
+                            Some(crate::backend::list_friends().await)
+                        },
+                        move |fetched| {
+                            if let Some(Ok(list)) = fetched {
+                                snap.set(crate::friends_view::snapshot(list));
+                            }
+                        },
+                    );
                 }
                 TouchResponse::CONSUMED
             })
-        },
-    );
+        }
+    });
     let live_dm_new_id: Signal<String> = signal(String::new());
     // "Message" on the friends page and on a profile card: the conversation
     // with that person takes the main area.

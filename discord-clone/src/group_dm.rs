@@ -146,8 +146,15 @@ pub(crate) fn load_history(dm_id: i64, msgs: Rc<RefCell<Vec<LiveDmMsg>>>, rev: S
     });
 }
 
-/// Open `dm` (adding it to the list if it's new).
-fn open(dm: Dm, live_dms: Signal<Vec<Dm>>, active: Signal<Option<i64>>, msgs: Rc<RefCell<Vec<LiveDmMsg>>>, rev: Signal<u32>) {
+/// Open `dm` (adding it to the list if it's new) in place of the Friends panel.
+fn open(
+    dm: Dm,
+    live_dms: Signal<Vec<Dm>>,
+    active: Signal<Option<i64>>,
+    msgs: Rc<RefCell<Vec<LiveDmMsg>>>,
+    rev: Signal<u32>,
+    friends_open: Signal<bool>,
+) {
     let id = dm.channel_id;
     let mut list = live_dms.get();
     match list.iter_mut().find(|d| d.channel_id == id) {
@@ -155,6 +162,7 @@ fn open(dm: Dm, live_dms: Signal<Vec<Dm>>, active: Signal<Option<i64>>, msgs: Rc
         None => list.insert(0, dm),
     }
     live_dms.set(list);
+    friends_open.set(false);
     active.set(Some(id));
     crate::app::mobile::show(crate::app::mobile::Pane::Chat);
     crate::auth::save_last_view_dm(id);
@@ -186,6 +194,7 @@ pub(crate) fn picker_dialog(
     active: Signal<Option<i64>>,
     msgs: Rc<RefCell<Vec<LiveDmMsg>>>,
     rev: Signal<u32>,
+    friends_open: Signal<bool>,
 ) -> Element {
     // Replies land in this dialog's signals, so they are anchored to it.
     let alive = runtime_core::ScopeAlive::current();
@@ -269,7 +278,7 @@ pub(crate) fn picker_dialog(
                             picker.set(None);
                             selected.set(Vec::new());
                             name.set(String::new());
-                            open(dm, live_dms, active, msgs, rev);
+                            open(dm, live_dms, active, msgs, rev, friends_open);
                         }
                         Err(e) => error.set(e),
                     }

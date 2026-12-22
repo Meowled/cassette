@@ -379,13 +379,15 @@ mod tests {
 
 /// One row in the live DM list: an avatar chip (the other participant's
 /// initial), their username, and a "live" hint line. Tapping it selects the
-/// DM (fetches its history into `live_dm_messages` + bumps `live_dm_revision`).
+/// DM (fetches its history into `live_dm_messages` + bumps `live_dm_revision`)
+/// and puts it in place of the Friends panel.
 fn live_dm_row(
     dm: Dm,
     active: Signal<Option<i64>>,
     msgs: Rc<RefCell<Vec<LiveDmMsg>>>,
     rev: Signal<u32>,
     presence: Rc<RefCell<HashMap<i64, String>>>,
+    friends_open: Signal<bool>,
 ) -> Element {
     // The "other" participant: the one whose id isn't the signed-in user.
     // If the id isn't known yet (rare; the list is only fetched post-login),
@@ -418,7 +420,7 @@ fn live_dm_row(
 
     let hovered = signal(false);
     let row_style = move || {
-        let on = active.get() == Some(dm_id);
+        let on = active.get() == Some(dm_id) && !friends_open.get();
         StyleRules {
             height: Some(px(56.0)),
             margin_left: Some(px(8.0)),
@@ -506,6 +508,7 @@ fn live_dm_row(
                 return TouchResponse::CONSUMED;
             }
             if ev.phase == TouchPhase::Ended {
+                friends_open.set(false);
                 active.set(Some(dm_id));
                 crate::app::mobile::show(crate::app::mobile::Pane::Chat);
                 // Persist as this account's last open DM so a refresh re-opens
@@ -585,7 +588,7 @@ fn live_dm_list(
             let rows: Vec<Element> = dms
                 .iter()
                 .cloned()
-                .map(|dm| live_dm_row(dm, active.clone(), _msgs.clone(), rev.clone(), presence.clone()))
+                .map(|dm| live_dm_row(dm, active.clone(), _msgs.clone(), rev.clone(), presence.clone(), friends_open))
                 .collect();
             let entry = (friends_entry)();
             let no_dms = dms.is_empty();
@@ -1274,10 +1277,10 @@ pub fn live_dm_screen(
     let effect = dm_incoming_effect(gateway.incoming(), live_dms, active.clone(), msgs.clone(), rev.clone());
     let picker: Signal<Option<crate::group_dm::Picker>> = signal(None);
     let members_open = signal(true);
-    let picker_el = crate::group_dm::picker_dialog(picker, live_dms, active, msgs.clone(), rev);
+    let picker_el = crate::group_dm::picker_dialog(picker, live_dms, active, msgs.clone(), rev, friends_open);
     // Main area: the selected DM conversation, or — while the Friends panel
-    // is open (toggled by the "Friends" entry at the top of the list column)
-    // — the panel itself. `Element` is not `Clone`, so the panel and the
+    // is open (from the "Friends" entry at the top of the list column until a
+    // conversation is picked) — the panel itself. `Element` is not `Clone`, so the panel and the
     // entry both enter as factories; all their state is signals owned in
     // app_shell scope, so rebuilding per render is cheap and state-stable.
     let conv_msgs = msgs.clone();
