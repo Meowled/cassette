@@ -475,6 +475,9 @@ pub(super) fn build(s: &ShellState) -> Element {
                 presence_buf.borrow_mut().insert(user_id, status);
                 presence_rev.set(presence_rev.get() + 1);
             }
+            if let Some(discord_server::server_settings::WsServerMsg::NotificationSettingsChanged { .. }) = frame {
+                crate::notif_prefs::load();
+            }
             if let Some(discord_server::server_settings::WsServerMsg::Typing { channel_id, user_id, .. }) = frame {
                 typing::heard(*channel_id, *user_id);
             }

@@ -255,22 +255,17 @@ pub(crate) fn millis_at(at: Millis) -> i64 {
 
 // --- events → the UI's frame vocabulary ----------------------------------
 
-/// Translate one applied live event into the frames the UI listens to.
+/// Translate one applied live event into the frames the UI listens to. One
+/// frame at most: they are all handed over in the same instant, and the screens
+/// read only the last one of those (see [`deliver_spaced`]).
 pub(crate) fn frames_for(event: Event) -> Vec<WsServerMsg> {
     let mut out: Vec<WsServerMsg> = Vec::new();
     match event {
         Event::UserUpdated { user } => out.push(profile_frame(user.clone())),
         Event::MeUpdated { me } => out.push(status_choice(me.clone())),
         Event::PresenceChanged { user, status } => out.push(presence(user, status.presence)),
-        Event::SpaceUpserted { space, channels, users } => {
-            out.push(settings_changed(space.id));
-            for channel in channels.iter() {
-                out.push(channel_arrived(channel.clone()));
-            }
-            for user in users.iter() {
-                out.push(profile_frame(user.clone()));
-            }
-        },
+        // The space restated whole (a category was deleted): the screens read its channels again from the state.
+        Event::SpaceUpserted { space, .. } => out.push(settings_changed(space.id)),
         Event::SpaceRenamed { space, .. } => out.push(settings_changed(space)),
         Event::SpaceRemoved { space } => out.push(settings_changed(space)),
         Event::MemberJoined { space, user, .. } => out.push(member_changed(space, user.id, true)),
@@ -315,14 +310,8 @@ pub(crate) fn frames_for(event: Event) -> Vec<WsServerMsg> {
         Event::KeyRequested { .. } => {},
         Event::KeyDelivered { .. } => {},
         Event::MutedChanged { .. } => {},
-        // The person's whole notification setting set restated (one of their other sessions changed a row). The folded state
-        // already holds it; RWND re-reads its preferences when a `RolesChanged` frame reaches the server on screen, so each
-        // space the person is in gets that frame.
-        Event::NotificationSettingsChanged { .. } => {
-            for space in snapshot().spaces.keys() {
-                out.push(roles_changed(*space));
-            }
-        },
+        // The person's whole notification setting set restated (one of their other sessions changed a row).
+        Event::NotificationSettingsChanged { .. } => out.push(notification_settings_changed()),
         Event::DevicesChanged { .. } => {},
         Event::Resync => drop_state(),
         Event::ChannelRemoved { .. } => {},
@@ -435,6 +424,10 @@ pub(crate) fn channel_arrived(channel: Channel) -> WsServerMsg {
 
 pub(crate) fn member_changed(space: Id, user: Id, joined: bool) -> WsServerMsg {
     WsServerMsg::MemberChanged { server_id: see(space), user_id: see(user), joined, seq: next_frame_seq() }
+}
+
+pub(crate) fn notification_settings_changed() -> WsServerMsg {
+    WsServerMsg::NotificationSettingsChanged { seq: next_frame_seq() }
 }
 
 pub(crate) fn typing(channel: Id, user: Id) -> WsServerMsg {
@@ -1413,6 +1406,37 @@ mod tests {
         // `mark_read`'s fact lands in the reducer (unread counts read it)
         // without a frame: RWND's own unread badge comes from the state.
         assert_eq!(frames_for(Event::Read { channel: uid(10), last_read: uid(100) }).len(), 0);
+    }
+
+    #[test]
+    fn a_restated_space_answers_one_frame() {
+        let space = Space {
+            id: uid(20),
+            name: "space".to_string(),
+            icon: None,
+            owner: uid(1),
+            members: std::collections::BTreeMap::new(),
+            roles: std::collections::BTreeMap::new(),
+            everyone: 0,
+            categories: Vec::new(),
+            created_at: 0,
+            emoji: std::collections::BTreeMap::new(),
+            stickers: std::collections::BTreeMap::new(),
+        };
+        let users = vec![person(1, "nova"), person(2, "pixel")];
+        let frames = frames_for(Event::SpaceUpserted { space, channels: Vec::new(), users });
+        assert_eq!(frames.len(), 1);
+        match &frames[0] {
+            WsServerMsg::ServerSettingsChanged { server_id, .. } => assert_eq!(*server_id, see(uid(20))),
+            other => panic!("wrong frame from a restated space: {:?}", other),
+        }
+    }
+
+    #[test]
+    fn changed_notification_settings_answer_one_frame() {
+        let frames = frames_for(Event::NotificationSettingsChanged { settings: Vec::new() });
+        assert_eq!(frames.len(), 1);
+        assert!(matches!(frames[0], WsServerMsg::NotificationSettingsChanged { .. }), "{:?}", frames[0]);
     }
 
     /// Someone the way the server describes them: a picture, a display name and a decoration.

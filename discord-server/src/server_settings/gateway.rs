@@ -291,6 +291,12 @@ pub enum WsServerMsg {
         #[serde(default)]
         seq: u64,
     },
+    /// The user changed their notification settings on another of their
+    /// devices: read them again.
+    NotificationSettingsChanged {
+        #[serde(default)]
+        seq: u64,
+    },
     /// A channel member started typing. The client shows this transiently
     /// (a few seconds) and does not need an explicit stop event.
     Typing {
