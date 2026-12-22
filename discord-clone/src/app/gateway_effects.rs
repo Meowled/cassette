@@ -4,13 +4,8 @@
 use super::shell_state::{open_channel, open_direct};
 use super::*;
 
-pub(super) struct GatewayEffectsParts {
-    pub(super) gateway_incoming_effect: Element,
-    pub(super) mention_reset_effect: Element,
-}
-
-pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
-    let ShellState { active_live_channel, active_live_server, friends_open, friends_snap, gateway, joined_voice, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_dm_active, live_dm_messages, live_dm_mode, live_dm_revision, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_servers, live_unread, live_unread_rev, unread_channel_server, live_voice_roster, live_voice_rev, load_busy, notif_level, reaction_rev, reactions, user_status, authed, user_popup, user_profile, blocked_users, .. } = s.clone();
+pub(super) fn build(s: &ShellState) -> Element {
+    let ShellState { active_live_channel, active_live_server, friends_snap, gateway, joined_voice, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_dm_active, live_dm_messages, live_dm_revision, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_servers, live_unread, live_unread_rev, unread_channel_server, live_voice_roster, live_voice_rev, load_busy, notif_level, on_screen, reaction_rev, reactions, user_status, authed, user_popup, user_profile, blocked_users, .. } = s.clone();
     let popup_ctx = user_popups::UserPopupCtx {
         popup: user_popup,
         profile: user_profile,
@@ -94,7 +89,7 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
     let member_roster = live_members.clone();
     let notif_level_sig = notif_level.clone();
     let shell = s.clone();
-    let gateway_incoming_effect = switch(
+    switch(
         move || gateway.incoming().get(),
         move |frame: &Option<discord_server::server_settings::WsServerMsg>| {
             // A page of history is one frame that holds its rows; a live message
@@ -188,28 +183,34 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                 if !attachments.is_empty() {
                     attach_buf.borrow_mut().insert(*message_id, attachments.clone());
                 }
-                // Live @mention indicator: a freshly posted (`new: true`) message
-                // that names the signed-in user, on a channel that is NOT the one
-                // currently open, bumps that channel's unread-mention count.
-                // History frames (`new: false`) never count as unread.
-                if *new
-                    && my_id != 0
-                    && mentioned_user_ids.contains(&my_id)
-                    && open_chan.get() != Some(*channel_id)
-                {
+                // News is what somebody else posts while the channel is not in
+                // front of you. Your own message, sent from another device, says
+                // that you have read the channel. History frames (`new: false`)
+                // are never news.
+                let mine = *author_id == me;
+                let in_front = on_screen.get() == Some(*channel_id);
+                let news = *new && !mine && !in_front;
+                if *new && mine {
+                    unread::mark_channel_read(&unread_live, unread_live_rev, &mentioned_buf, mention_rev, *channel_id);
+                } else if *new && in_front {
+                    unread::seen(*channel_id, *message_id);
+                }
+                // Live @mention indicator: news that names the signed-in user
+                // bumps that channel's unread-mention count.
+                let is_mention = me != 0 && mentioned_user_ids.contains(&me);
+                if news && is_mention {
                     *mentioned_buf.borrow_mut().entry(*channel_id).or_insert(0) += 1;
                     mention_rev.set(mention_rev.get() + 1);
                 }
-                // Real unread counts: a freshly posted (`new: true`) message on a
-                // channel that is NOT currently open adds one unread there (and
+                // Real unread counts: news adds one unread to its channel (and
                 // one unread mention when it names the signed-in user — the
                 // `unread_mentions` invariant is `0..=count`, so both counters
-                // move together). History frames (`new: false`) are the
-                // initial-load backlog, already reflected by the `unread_counts`
-                // fetch — never double-counted here. Opening the channel resets
-                // the entry to `(0, 0)` (the effect below), so a frame landing
+                // move together). History frames are the initial-load backlog,
+                // already reflected by the `unread_counts` fetch — never
+                // double-counted here. Showing the channel resets the entry to
+                // `(0, 0)` (see `unread::follow_screen`), so a frame landing
                 // after the reset just re-adds it.
-                if *new && open_chan.get() != Some(*channel_id) {
+                if news {
                     // The frame names the server its channel lives on, so a
                     // channel that was never in the entered server's list
                     // (another server's channel, delivering to this viewer)
@@ -220,23 +221,19 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                     let mut map = unread_live.borrow_mut();
                     let entry = map.entry(*channel_id).or_insert((0, 0));
                     entry.0 += 1;
-                    if my_id != 0 && mentioned_user_ids.contains(&my_id) {
+                    if is_mention {
                         entry.1 += 1;
                     }
                     drop(map);
                     unread_live_rev.set(unread_live_rev.get() + 1);
                 }
-                // [Feature 10] Notification: a freshly posted (`new: true`)
-                // message that (a) matches the notification level (always for
-                // `ALL_MESSAGES`, only when it names me for `MENTIONS_ONLY`,
-                // never for `NOTHING`) and (b) lands on a channel that is NOT
-                // currently open fires an in-app toast (always, so the user
-                // sees it in the app) plus a browser `Notification` when the
-                // Notification API is granted. History frames (`new: false`)
-                // are the initial-load backlog and never notify. The toast
+                // [Feature 10] Notification: news that matches the notification
+                // level (always for `ALL_MESSAGES`, only when it names me for
+                // `MENTIONS_ONLY`, never for `NOTHING`) fires an in-app toast
+                // (always, so the user sees it in the app) plus a browser
+                // `Notification` when the Notification API is granted. The toast
                 // names the author and the channel, shows the start of the
                 // message, and opens the channel when it is pressed.
-                let is_mention = my_id != 0 && mentioned_user_ids.contains(&my_id);
                 // The User Settings default, overridden by the server's and
                 // channel's own settings and mutes.
                 let level = crate::notif_prefs::mode_for(*server_id, *channel_id, notif_level_sig.get());
@@ -245,7 +242,7 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                     crate::notify::MENTIONS_ONLY => is_mention,
                     _ => true, // ALL_MESSAGES (0) or any future value
                 };
-                if *new && matches && open_chan.get() != Some(*channel_id) {
+                if news && matches {
                     let (shell, sid, cid) = (shell.clone(), *server_id, *channel_id);
                     crate::notify::notify_message(
                         author_username,
@@ -298,11 +295,9 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                         at: crate::data::now_secs(),
                     });
                 }
-                let reading = live_dm_mode.get()
-                    && !friends_open.get()
-                    && !mobile::hidden(mobile::Pane::Chat)
-                    && live_dm_active.get() == Some(*dm_id);
-                if *author_id != my_id && !reading {
+                if *author_id != my_id && on_screen.get() == Some(*dm_id) {
+                    unread::seen(*dm_id, *message_id);
+                } else if *author_id != my_id {
                     let level = match crate::notif_prefs::mode_for(0, *dm_id, notif_level_sig.get()) {
                         crate::notify::NOTHING => crate::notify::NOTHING,
                         _ => crate::notify::ALL_MESSAGES,
@@ -701,53 +696,5 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                 }) {}
             }
         },
-    );
-
-    // The open channel counts as read: opening it clears its unread state, so
-    // the badge drops at once, and leaving it tells the server how far it was
-    // read, for whatever arrived in between. This lives here as a side-effect
-    // `switch` keyed on the active live channel (rather than in the per-row
-    // click handler) because that handler can't mutate the shared `Rc` buffers
-    // out of the sidebar's `FnMut` builder.
-    let mention_reset_buf = live_mentioned.clone();
-    let mention_reset_rev = live_mention_rev.clone();
-    let unread_reset_buf = live_unread.clone();
-    let unread_reset_rev = live_unread_rev.clone();
-    let msgs_for_mark_read = live_messages.clone();
-    let open_before: Cell<Option<i64>> = Cell::new(None);
-    let mention_reset_effect = switch(
-        move || active_live_channel.get(),
-        move |chan: &Option<i64>| {
-            if let Some(left) = open_before.replace(*chan) {
-                let newest = msgs_for_mark_read.borrow().get(&left).and_then(|msgs| msgs.last()).map(|m| m.0);
-                if let Some(last_id) = newest {
-                    // Detached: the mark-read's result isn't read by the screen, so
-                    // the RPC must finish even after the row rebuilds.
-                    runtime_core::driver::spawn_detached(async move {
-                        let _ = crate::backend::mark_read(left, last_id).await;
-                    });
-                }
-            }
-            if let Some(cid) = *chan {
-                // Many unread messages: offer the jump-to-first-unread bar.
-                let unread = unread_reset_buf.borrow().get(&cid).map_or(0, |u| u.0);
-                super::messages::note_unread_on_open(cid, unread);
-                super::unread::mark_channel_read(
-                    &unread_reset_buf,
-                    unread_reset_rev,
-                    &mention_reset_buf,
-                    mention_reset_rev,
-                    cid,
-                );
-            }
-            ui! {
-                view(style = StyleRules {
-                    height: Some(px(0.0)),
-                    ..Default::default()
-                }) {}
-            }
-        },
-    );
-
-    GatewayEffectsParts { gateway_incoming_effect, mention_reset_effect }
+    )
 }

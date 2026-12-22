@@ -1474,7 +1474,8 @@ fn app_shell(authed: Signal<bool>) -> Element {
     typing::install(gateway);
     let popups::PopupsParts { catcher_el: popup_catcher_el, exclusive_el: popup_exclusive_el } = popups::build(&s);
 
-    let gateway_effects::GatewayEffectsParts { gateway_incoming_effect, mention_reset_effect } = gateway_effects::build(&s);
+    let gateway_incoming_effect = gateway_effects::build(&s);
+    unread::follow_screen(&s);
     let rail::RailParts { rail_style, rail_top, rail_list } = rail::build(&s);
     // Android's Back button and gesture go back inside the app instead of closing it.
     // The popups and dialogs it closes first are the ONE list Escape closes
@@ -1564,7 +1565,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
                 overflow: Some(Overflow::Hidden),
                 ..Default::default()
             }) {
-                view(style = rail_style) { rail_top rail_list gateway_incoming_effect mention_reset_effect }
+                view(style = rail_style) { rail_top rail_list gateway_incoming_effect }
                 sidebar
                 // Drag handle on the channel sidebar's right edge: dragging it
                 // left/right resizes `sidebar_width` (right = grow, so sign `+1`).

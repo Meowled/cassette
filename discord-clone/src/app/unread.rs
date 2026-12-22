@@ -1,5 +1,7 @@
 //! The unread state the sidebar and its menus share: which channels still
 //! carry unread messages or mentions, and the one place that clears them.
+//! Read is what has been on the screen (`ShellState::on_screen`): a channel
+//! that is open behind another page goes on collecting.
 //!
 //! The counts live in `ShellState` (`live_unread`: channel id to
 //! `(unread count, mention count)` — the sidebar's red pill reads its mention
@@ -11,11 +13,61 @@
 //! channel's newest message", which the seam resolves server-side, so it
 //! also works for a channel whose messages were never loaded).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use runtime_core::Signal;
+
+use super::ShellState;
+
+/// How long to wait for more messages before telling the server what was read.
+const TELL_AFTER_MS: i32 = 1_000;
+
+thread_local! {
+    /// The conversation in front of you and its newest message, until the
+    /// server hears that you saw it.
+    static SEEN: Cell<Option<(i64, i64)>> = const { Cell::new(None) };
+}
+
+/// Somebody's message arrived in the conversation on the screen, so you saw it.
+pub(super) fn seen(conversation: i64, message: i64) {
+    let on_its_way = SEEN.with(|s| s.replace(Some((conversation, message)))).is_some();
+    if !on_its_way {
+        runtime_core::after_ms_detached(TELL_AFTER_MS, tell);
+    }
+}
+
+/// Tell the server what you saw. Detached: nothing on the screen waits for it.
+fn tell() {
+    if let Some((conversation, message)) = SEEN.with(|s| s.take()) {
+        runtime_core::driver::spawn_detached(async move {
+            let _ = crate::backend::mark_read(conversation, message).await;
+        });
+    }
+}
+
+/// Keep the read state in step with the screen (once, from `app_shell`): what
+/// comes up is read, and what goes away is told to the server at once.
+pub(super) fn follow_screen(s: &ShellState) {
+    let ShellState { active_live_channel, live_mention_rev, live_mentioned, live_unread, live_unread_rev, on_screen, .. } = s.clone();
+    let last_channel: Cell<Option<i64>> = Cell::new(None);
+    runtime_core::effect!({
+        let shown = on_screen.get();
+        runtime_core::untrack(|| {
+            tell();
+            if let Some(channel) = shown.filter(|shown| active_live_channel.get() == Some(*shown)) {
+                // Many unread messages: offer the jump-to-first-unread bar. It
+                // stays while the channel is only covered for a moment.
+                let unread = live_unread.borrow().get(&channel).map_or(0, |u| u.0);
+                if last_channel.replace(Some(channel)) != Some(channel) || unread > 0 {
+                    super::messages::note_unread_on_open(channel, unread);
+                }
+                mark_channel_read(&live_unread, live_unread_rev, &live_mentioned, live_mention_rev, channel);
+            }
+        });
+    });
+}
 
 /// The ids among `channel_ids` that still have unread messages or mentions
 /// (a nonzero entry in the unread map). An id missing from the map counts
