@@ -57,7 +57,7 @@ on this server" sentence · **missing** = idea-chat has no route/frame for it
 | delete | `delete` | |
 | add_reaction / remove_reaction | `react` (add= bool) | the fresh total rides `ReactionChanged` |
 | unread_counts | — **state** (client-side because E2EE) | the reducer's `reads` map vs each channel's `last_message`; no unread RPC in chat-api — **wire-doc fix**: the study called this RWND-only; the state supports it faithfully (0/1 + mention tally, not an exact row count) |
-| mark_read | `mark_read` | `Read` event folds with no frame |
+| mark_read | `mark_read` | `Read` event lands as the `ChannelRead` frame, on every device of the reader |
 | pin_message / unpin_message / list_pinned / pinned_count | — **missing** | no pinned flag on a message (Q6) |
 
 ## DMs — DmsApi

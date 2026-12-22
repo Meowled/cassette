@@ -196,11 +196,7 @@ pub(super) fn enter_live_server(
             // this buffer to offer the "N new messages" bar, so the buffer
             // must already hold the counts at that point.
             if let Some(counts) = counts {
-                buf.borrow_mut()
-                    .extend(counts.into_iter().map(|c| {
-                        (c.channel_id, (c.count, c.unread_mentions))
-                    }));
-                rev.set(rev.get() + 1);
+                super::unread::told(&buf, rev, None, counts);
             }
             if let Some(channels) = channels {
                 // Record which server these channels belong to, so the rail

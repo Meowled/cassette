@@ -475,6 +475,10 @@ pub(super) fn build(s: &ShellState) -> Element {
                 presence_buf.borrow_mut().insert(user_id, status);
                 presence_rev.set(presence_rev.get() + 1);
             }
+            // Read here, or on another of your devices.
+            if let Some(discord_server::server_settings::WsServerMsg::ChannelRead { channel_id, .. }) = frame {
+                unread::told(&unread_live, unread_live_rev, on_screen.get(), vec![crate::backend::unread_in(*channel_id)]);
+            }
             if let Some(discord_server::server_settings::WsServerMsg::NotificationSettingsChanged { .. }) = frame {
                 crate::notif_prefs::load();
             }
@@ -564,6 +568,16 @@ pub(super) fn build(s: &ShellState) -> Element {
                         }
                     },
                 );
+                // Every server gets this frame when the connection opens, so
+                // the rail knows at once where something waits, also what came
+                // while the connection was down.
+                let (sid, map, owners) = (*server_id, unread_live.clone(), unread_owner.clone());
+                runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::unread_counts(sid), move |counts| {
+                    if let Ok(counts) = counts {
+                        owners.borrow_mut().extend(counts.iter().map(|c| (c.channel_id, sid)));
+                        unread::told(&map, unread_live_rev, on_screen.get(), counts);
+                    }
+                });
                 // Another member made or removed a channel: the open server re-reads its channel list. An empty answer
                 // is a snapshot that has not arrived yet, not "no channels", so it changes nothing; if the channel on
                 // screen is gone from a real list, move to the first text channel.

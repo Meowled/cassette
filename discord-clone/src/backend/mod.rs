@@ -448,6 +448,13 @@ pub fn channel_name(channel_id: i64) -> Option<String> {
     idea_chat::live::channel_name(channel_id)
 }
 
+/// What the server knows to be unread in a channel or a direct conversation.
+/// The count only says whether there is anything (0 or 1).
+pub fn unread_in(channel_id: i64) -> UnreadCount {
+    let (count, unread_mentions) = idea_chat::live::unread_in(channel_id);
+    UnreadCount { channel_id, count, unread_mentions }
+}
+
 /// Seed the idea-chat client's schema config (the open question in wire doc
 /// §7: the `x-srv-schema` header is sent only when a value has been
 /// configured).

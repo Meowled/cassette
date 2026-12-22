@@ -256,14 +256,15 @@ fn rail_server_tile(
     let active = memo(move || active_live.get() == Some(sid) && !dm_open.get());
     // (unread messages, unread mentions): `live_unread` summed over this
     // server's channels (via the channel->server owner map) — the same
-    // per-channel data the sidebar badges read. Nothing while this server is
-    // the open one, whose channels are being read. `unread_rev` is the change
-    // counter every bump writes, so the tile follows live frames and clears
-    // when a channel is opened.
+    // per-channel data the sidebar badges read, under the same mutes and
+    // notification levels. Nothing while this server is the open one, whose
+    // channels are being read. `unread_rev` is the change counter every bump
+    // writes, so the tile follows live frames and clears when a channel is
+    // opened.
     let counts = {
         let unread_buf = unread_buf.clone();
         let owner_map = shell.unread_channel_server.clone();
-        let unread_rev = shell.live_unread_rev;
+        let (unread_rev, level) = (shell.live_unread_rev, shell.notif_level);
         memo(move || {
             unread_rev.get();
             if active.get() {
@@ -272,7 +273,10 @@ fn rail_server_tile(
             let owners = owner_map.borrow();
             unread_buf.borrow().iter().filter(|(cid, _)| owners.get(cid) == Some(&sid)).fold(
                 (0i64, 0i64),
-                |(unread, mentions), (_, (u, m))| (unread + u, mentions + m),
+                |(unread, mentions), (cid, (u, m))| {
+                    let (dot, badge) = crate::notif_prefs::shows(sid, *cid, level.get());
+                    (unread + if dot { *u } else { 0 }, mentions + if badge { *m } else { 0 })
+                },
             )
         })
     };

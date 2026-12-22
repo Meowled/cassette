@@ -291,6 +291,13 @@ pub enum WsServerMsg {
         #[serde(default)]
         seq: u64,
     },
+    /// The user read some or all of a channel or a DM, here or on another of
+    /// their devices. Each of their sockets hears it.
+    ChannelRead {
+        channel_id: i64,
+        #[serde(default)]
+        seq: u64,
+    },
     /// The user changed their notification settings on another of their
     /// devices: read them again.
     NotificationSettingsChanged {

@@ -153,12 +153,7 @@ pub(super) fn build(s: &ShellState) -> ModalsParts {
                                 live_members.set(members);
                             }
                             if let Some(Ok(counts)) = count_list {
-                                let rev = live_unread_rev;
-                                buf.borrow_mut()
-                                    .extend(counts.into_iter().map(|c| {
-                                        (c.channel_id, (c.count, c.unread_mentions))
-                                    }));
-                                rev.set(rev.get() + 1);
+                                unread::told(&buf, live_unread_rev, None, counts);
                             }
                             // Success: the server exists and we're auto-entering
                             // it, so close the modal. (On the error path below

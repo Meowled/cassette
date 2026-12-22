@@ -712,15 +712,17 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // exactly the `live_revision` idiom used for the message buffer.
     let live_mentioned: Rc<RefCell<HashMap<i64, i64>>> = Rc::new(RefCell::new(HashMap::new()));
     let live_mention_rev: Signal<u32> = signal(0);
-    // Live per-channel UNREAD COUNTS from the backend, fetched alongside the
-    // channel list whenever a live server is selected (`unread_counts` RPC).
-    // `count` = messages not yet read; `unread_mentions` = the subset that
-    // @mention the signed-in user (0..=count). This is the REAL data source
-    // for the live sidebar's badges — independent of `live_mentioned` above,
-    // which stays the gateway-incrementing local indicator for the currently
-    // open session. Mutating the HashMap does not trigger reactivity, so
-    // `live_unread_rev` is bumped on every change and folded into the
-    // sidebar `switch` key — exactly the `live_mention_rev` idiom.
+    // Live per-channel UNREAD COUNTS: `count` = messages not yet read;
+    // `unread_mentions` = the subset that @mention the signed-in user
+    // (0..=count). Every server's are read when the connection opens and
+    // again when a server is entered (`unread_counts`), each `Message` frame
+    // counts on from there, and a `ChannelRead` frame takes in what another
+    // device read; `unread` has the rules. This is the REAL data source for
+    // the marks in the rail and the sidebar — independent of `live_mentioned`
+    // above, which stays the gateway-incrementing local indicator for the
+    // currently open session. Mutating the HashMap does not trigger
+    // reactivity, so `live_unread_rev` is bumped on every change and folded
+    // into the sidebar `switch` key — exactly the `live_mention_rev` idiom.
     let live_unread: Rc<RefCell<HashMap<i64, (i64, i64)>>> = Rc::new(RefCell::new(HashMap::new()));
     let live_unread_rev: Signal<u32> = signal(0);
     // Which live server a channel row belongs to (channel_id -> server_id),
@@ -928,12 +930,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
                     ls.set(servers);
                 }
                 let Some((sid, counts, channels, members, saved, voice_restored)) = payload else { return; };
-                {
-                    let buf = lunread.clone();
-                    buf.borrow_mut()
-                        .extend(counts.into_iter().map(|c| (c.channel_id, (c.count, c.unread_mentions))));
-                    lunread_rev.set(lunread_rev.get() + 1);
-                }
+                unread::told(&lunread, lunread_rev, None, counts);
                 if let Ok(chs) = &channels {
                     // Record which server these channels belong to, so the rail
                     // can sum the per-channel unread map into per-server tallies

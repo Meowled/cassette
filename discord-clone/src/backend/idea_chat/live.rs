@@ -178,6 +178,13 @@ pub(crate) fn channel_name(channel_id: i64) -> Option<String> {
     snapshot().channels.get(&wire_of(channel_id)).map(|c| c.name.clone()).filter(|n| !n.is_empty())
 }
 
+/// What is unread in a channel or a direct conversation, from the live snapshot (see `impl_messages::unread_in`).
+pub(crate) fn unread_in(channel_id: i64) -> (i64, i64) {
+    let wire = wire_of(channel_id);
+    let world = state().lock().unwrap_or_else(move |p| p.into_inner());
+    world.channels.get(&wire).map_or((0, 0), |channel| crate::backend::idea_chat::impl_messages::unread_in(&world, channel))
+}
+
 /// The wire UUID behind an i64 the UI holds.
 pub(crate) fn wire_of(id: i64) -> Id {
     let raw = idmap::uuid_of(account(), id).unwrap_or_default();
@@ -294,11 +301,10 @@ pub(crate) fn frames_for(event: Event) -> Vec<WsServerMsg> {
         // (state.apply already folded them into the snapshot).
         Event::EmojiChanged { space, emoji: _ } => out.push(emoji_changed(space)),
         Event::StickersChanged { space, stickers: _ } => out.push(stickers_changed(space)),
-        // Read, rings, call keys, mutes and devices have no RWND screen
-        // behind this backend yet; the state still folds them, the frames stay
-        // out. A server-internal restate: this client waits for a fresh
-        // snapshot.
-        Event::Read { .. } => {},
+        Event::Read { channel, last_read: _ } => out.push(channel_read(channel)),
+        // Rings, call keys, mutes and devices have no RWND screen behind this
+        // backend yet; the state still folds them, the frames stay out. A
+        // server-internal restate: this client waits for a fresh snapshot.
         // Voice: the sidebar draws each channel's connected names from the
         // whole-list roster frame, so each voice event answers with one
         // roster for its channel, built from the folded snapshot.
@@ -424,6 +430,10 @@ pub(crate) fn channel_arrived(channel: Channel) -> WsServerMsg {
 
 pub(crate) fn member_changed(space: Id, user: Id, joined: bool) -> WsServerMsg {
     WsServerMsg::MemberChanged { server_id: see(space), user_id: see(user), joined, seq: next_frame_seq() }
+}
+
+pub(crate) fn channel_read(channel: Id) -> WsServerMsg {
+    WsServerMsg::ChannelRead { channel_id: see(channel), seq: next_frame_seq() }
 }
 
 pub(crate) fn notification_settings_changed() -> WsServerMsg {
@@ -1402,10 +1412,15 @@ mod tests {
     }
 
     #[test]
-    fn read_events_fold_but_answer_no_frame() {
-        // `mark_read`'s fact lands in the reducer (unread counts read it)
-        // without a frame: RWND's own unread badge comes from the state.
-        assert_eq!(frames_for(Event::Read { channel: uid(10), last_read: uid(100) }).len(), 0);
+    fn a_read_event_names_its_channel() {
+        // `mark_read`'s fact lands in the reducer (unread counts read it); the
+        // frame tells the marks to look again.
+        let frames = frames_for(Event::Read { channel: uid(10), last_read: uid(100) });
+        assert_eq!(frames.len(), 1);
+        match &frames[0] {
+            WsServerMsg::ChannelRead { channel_id, .. } => assert_eq!(*channel_id, see(uid(10))),
+            other => panic!("wrong frame from a read event: {:?}", other),
+        }
     }
 
     #[test]
@@ -1812,7 +1827,7 @@ mod tests {
     fn a_read_frame_folds_to_an_unread_count_of_zero() {
         // `mark_read`'s fact on the wire, folded into a small world that has
         // one channel sitting on one unread message: after the fold the badge
-        // is zero and the frame stays out (the state, not a frame, answers it).
+        // is zero, and one frame says where to look (the state holds the count).
         let mut world = State::default();
         world.channels.insert(uid(10), Channel {
             id: uid(10),
@@ -1842,7 +1857,7 @@ mod tests {
                 match frame {
                     Down::Event { seq, event } => {
                         assert_eq!(seq, 6);
-                        assert_eq!(frames_for(event.clone()).len(), 0);
+                        assert_eq!(frames_for(event.clone()).len(), 1);
                         world.apply(&event);
                         let counts = crate::backend::idea_chat::impl_messages::unread_of(world.clone(), uid(1));
                         assert_eq!(counts.len(), 1);

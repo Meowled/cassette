@@ -123,10 +123,18 @@ pub(crate) fn last_read_of(world: chat_model::live::State, channel: chat_model::
 
 // --- the state view unread counts read ------------------------------------
 
-/// Unread per channel of one space: the reducer tracks how far the viewer
-/// read (`ReadState.last_read`) against each channel's newest id, so a
-/// difference is one unread row. The count is 0 or 1 — the state keeps
+/// What is unread in one channel, as `(count, mentions)`: the reducer tracks
+/// how far the viewer read (`ReadState.last_read`) against the channel's newest
+/// id, so a difference is one unread row. The count is 0 or 1 — the state keeps
 /// unread-ness plus a mention tally, not a row count.
+pub(crate) fn unread_in(world: &chat_model::live::State, channel: &chat_model::Channel) -> (i64, i64) {
+    let reads = world.reads.get(&channel.id);
+    let read = reads.and_then(|r| r.last_read);
+    let unread = channel.last_message.is_some_and(|last| read.is_none_or(|read| last > read));
+    (i64::from(unread), reads.map_or(0, |r| i64::from(r.mentions)))
+}
+
+/// Unread per channel of one space (see [`unread_in`]).
 pub(crate) fn unread_of(world: chat_model::live::State, space_id: chat_model::Id) -> Vec<UnreadCount> {
     let mut out: Vec<UnreadCount> = Vec::new();
     for (id, channel) in world.channels.iter() {
@@ -138,26 +146,8 @@ pub(crate) fn unread_of(world: chat_model::live::State, space_id: chat_model::Id
             },
             None => continue,
         }
-        let last_read = match world.reads.get(&id) {
-            Some(reads) => reads.last_read,
-            None => None,
-        };
-        let unread = match channel.last_message {
-            Some(last) => match last_read {
-                Some(read) => last != read,
-                None => true,
-            },
-            None => false,
-        };
-        let mentions = match world.reads.get(&id) {
-            Some(reads) => reads.mentions,
-            None => 0,
-        };
-        out.push(UnreadCount {
-            channel_id: live::see(*id),
-            count: if unread { 1 } else { 0 },
-            unread_mentions: mentions as i64,
-        });
+        let (count, unread_mentions) = unread_in(&world, channel);
+        out.push(UnreadCount { channel_id: live::see(*id), count, unread_mentions });
     }
     out
 }

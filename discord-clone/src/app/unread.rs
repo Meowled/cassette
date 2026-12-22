@@ -20,6 +20,7 @@ use std::rc::Rc;
 use runtime_core::Signal;
 
 use super::ShellState;
+use crate::servers::UnreadCount;
 
 /// How long to wait for more messages before telling the server what was read.
 const TELL_AFTER_MS: i32 = 1_000;
@@ -30,7 +31,8 @@ thread_local! {
     static SEEN: Cell<Option<(i64, i64)>> = const { Cell::new(None) };
 }
 
-/// Somebody's message arrived in the conversation on the screen, so you saw it.
+/// Somebody's message arrived in the conversation on the screen, so you saw it
+/// (id 0: whatever is the newest there).
 pub(super) fn seen(conversation: i64, message: i64) {
     let on_its_way = SEEN.with(|s| s.replace(Some((conversation, message)))).is_some();
     if !on_its_way {
@@ -67,6 +69,45 @@ pub(super) fn follow_screen(s: &ShellState) {
             }
         });
     });
+}
+
+/// What stands for a channel after the server told how much is unread there, over
+/// what was counted here. The server knows whether there is anything; how many
+/// messages it is, only this side counts.
+fn over_counted(here: (i64, i64), told: (i64, i64)) -> (i64, i64) {
+    match told {
+        (0, 0) => (0, 0),
+        (count, mentions) => (here.0.max(count), mentions),
+    }
+}
+
+/// Take in what the server says is unread in some channels. The one that is
+/// `shown` is being read, so there it is the server that has to learn.
+pub(super) fn told(
+    unread: &Rc<RefCell<HashMap<i64, (i64, i64)>>>,
+    unread_rev: Signal<u32>,
+    shown: Option<i64>,
+    counts: Vec<UnreadCount>,
+) {
+    let mut changed = false;
+    {
+        let mut map = unread.borrow_mut();
+        for c in counts {
+            if shown == Some(c.channel_id) {
+                if c.count > 0 {
+                    seen(c.channel_id, 0);
+                }
+                continue;
+            }
+            let entry = map.entry(c.channel_id).or_insert((0, 0));
+            let now = over_counted(*entry, (c.count, c.unread_mentions));
+            changed |= *entry != now;
+            *entry = now;
+        }
+    }
+    if changed {
+        unread_rev.set(unread_rev.get() + 1);
+    }
 }
 
 /// The ids among `channel_ids` that still have unread messages or mentions
@@ -180,11 +221,18 @@ pub(super) fn mark_channels_read(
 
 #[cfg(test)]
 mod tests {
-    use super::{channels_to_mark, has_unread_state};
+    use super::{channels_to_mark, has_unread_state, over_counted};
     use std::collections::HashMap;
 
     fn map(entries: &[(i64, (i64, i64))]) -> HashMap<i64, (i64, i64)> {
         entries.iter().copied().collect()
+    }
+
+    #[test]
+    fn the_server_says_whether_and_this_side_how_many() {
+        assert_eq!(over_counted((0, 0), (1, 0)), (1, 0));
+        assert_eq!(over_counted((12, 1), (1, 2)), (12, 2));
+        assert_eq!(over_counted((12, 1), (0, 0)), (0, 0), "read on another device");
     }
 
     #[test]
