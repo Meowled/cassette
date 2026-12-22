@@ -80,13 +80,18 @@ pub use discord_server::custom_themes::CustomTheme;
 /// history pages and the typing indicator are realtime, and ride the
 /// [`Gateway`] handle instead.
 pub trait MessagesApi {
-    /// Post to a channel or a direct conversation. Answers the message's id;
-    /// the message itself arrives through [`Gateway::incoming`].
+    /// Put a file on the server for a message to attach. Answers the id the
+    /// attachment will have.
+    async fn upload_file(file: AttachmentInput) -> Result<i64, ServerError>;
+
+    /// Post to a channel or a direct conversation, with the files uploaded for
+    /// it. Answers the message's id; the message itself arrives through
+    /// [`Gateway::incoming`].
     async fn send_message(
         channel_id: i64,
         content: String,
         reply_to_message_id: Option<i64>,
-        attachments: Vec<AttachmentInput>,
+        attachments: Vec<i64>,
         sticker_id: Option<i64>,
     ) -> Result<i64, ServerError>;
 
@@ -595,9 +600,16 @@ pub(crate) const SIGNED_OUT: &str = idea_chat::live::SIGNED_OUT;
 #[derive(Clone, Debug, PartialEq)]
 pub struct NotSent {
     pub reason: String,
-    /// The server turned it down. When no answer came instead, the server may
-    /// have taken the message all the same.
-    pub refused: bool,
+    /// Whether that is certain. When no answer came, the server may have taken
+    /// the message all the same.
+    pub certain: bool,
+}
+
+/// Put a file on the server for a message to attach, and answer the id the
+/// attachment will have.
+pub async fn upload_file(file: AttachmentInput) -> Result<i64, NotSent> {
+    IdeaChatBackend::upload_file(file).await
+        .map_err(|e| NotSent { reason: crate::errors::friendly(&e), certain: true })
 }
 
 /// Post to a channel or a direct conversation, and answer the message's id. The
@@ -606,14 +618,14 @@ pub async fn send_message(
     channel_id: i64,
     content: String,
     reply_to_message_id: Option<i64>,
-    attachments: Vec<AttachmentInput>,
+    attachments: Vec<i64>,
     sticker_id: Option<i64>,
 ) -> Result<i64, NotSent> {
     IdeaChatBackend::send_message(channel_id, content, reply_to_message_id, attachments, sticker_id).await
         .map_err(|e| NotSent {
             reason: crate::errors::friendly(&e),
             // Anything in the 500s can come from a proxy that lost the server's answer.
-            refused: matches!(e, ServerError::Failed(_) | ServerError::Server { status: 400..=499, .. }),
+            certain: matches!(e, ServerError::Failed(_) | ServerError::Server { status: 400..=499, .. }),
         })
 }
 

@@ -59,7 +59,6 @@ pub(super) fn attachment_box(size: Option<(u32, u32)>, max_w: f32, max_h: f32) -
 /// browser, and the whole box on the other platforms, which lay an image out
 /// only by the size they are given.
 pub(super) fn attachment_cell(a: &discord_server::server_settings::MessageAttachment, max_w: f32, max_h: f32) -> Element {
-    let data = crate::auth::media_url(a.url.clone());
     let name = a.filename.clone();
     if !a.mime.starts_with("image/") {
         // Any other file: a card with its name and type; a tap opens (downloads) it.
@@ -68,7 +67,7 @@ pub(super) fn attachment_cell(a: &discord_server::server_settings::MessageAttach
             Some(ext) => format!("{} file", ext.to_ascii_uppercase()),
             None => "File".to_string(),
         };
-        let href = data.clone();
+        let href = crate::auth::media_url(a.url.clone());
         return ui! {
             view(style = StyleRules { flex_shrink: Some(grow(0.0)), ..Default::default() })
                 { { crate::profile_settings::file_chip(&name, &kind, 260.0, 52.0) } }
@@ -85,7 +84,7 @@ pub(super) fn attachment_cell(a: &discord_server::server_settings::MessageAttach
     let fixed = size.is_some() || cfg!(not(target_arch = "wasm32"));
     ui! {
         image(
-            src = data,
+            src = super::outbox::picture_address(a),
             alt = name,
             style = StyleRules {
                 width: fixed.then(|| px(w)),

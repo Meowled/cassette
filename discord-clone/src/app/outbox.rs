@@ -8,6 +8,8 @@
 //! before it counts as not sent.
 
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::rc::Rc;
 
 use discord_server::server_settings::{MessageAttachment, StickerCopy};
 use runtime_core::{signal, Memo, Signal};
@@ -15,10 +17,14 @@ use runtime_core::{signal, Memo, Signal};
 use super::drafts::{self, Draft};
 use super::{format_full_when, format_when, same_group};
 use crate::backend::{AttachmentInput, NotSent, Sticker};
+use crate::staged_files::StagedFile;
 
 /// How far the server's clock may be behind this one before the copy of a
 /// message counts as an older message that says the same.
 const CLOCK_SLACK_SECS: i64 = 5;
+
+/// How much of the pictures you sent is kept, in bytes. The last one always is.
+const OWN_PICTURES_BYTES: usize = 16 << 20;
 
 /// How far a message has got.
 #[derive(Clone, Debug, PartialEq)]
@@ -98,7 +104,7 @@ impl Waiting {
         match &self.stage {
             Stage::Sending => true,
             Stage::Taken(_) => false,
-            Stage::Failed(why) => !why.refused,
+            Stage::Failed(why) => !why.certain,
         }
     }
 
@@ -219,8 +225,26 @@ impl Outbox {
     }
 }
 
+/// The pictures you sent lately, by the id of the attachment, oldest first.
+#[derive(Default)]
+struct OwnPictures(VecDeque<(i64, Rc<str>)>);
+
+impl OwnPictures {
+    fn keep(&mut self, attachment: i64, data: Rc<str>) {
+        self.0.push_back((attachment, data));
+        while self.0.len() > 1 && self.0.iter().map(|(_, data)| data.len()).sum::<usize>() > OWN_PICTURES_BYTES {
+            self.0.pop_front();
+        }
+    }
+
+    fn get(&self, attachment: i64) -> Option<String> {
+        self.0.iter().find(|(id, _)| *id == attachment).map(|(_, data)| data.to_string())
+    }
+}
+
 thread_local! {
     static OUTBOX: RefCell<Outbox> = RefCell::default();
+    static OWN_PICTURES: RefCell<OwnPictures> = RefCell::default();
     /// Moves with every change of the outbox.
     static REVISION: Cell<Option<Signal<u32>>> = const { Cell::new(None) };
     /// The conversation in front of the user.
@@ -231,6 +255,7 @@ thread_local! {
 /// signed in). `on_screen` is the conversation in front of the user.
 pub(super) fn install(on_screen: Memo<Option<i64>>) {
     OUTBOX.with(|o| *o.borrow_mut() = Outbox::default());
+    OWN_PICTURES.with(|p| *p.borrow_mut() = OwnPictures::default());
     REVISION.with(|r| r.set(Some(signal(0))));
     ON_SCREEN.with(|c| c.set(Some(on_screen)));
 }
@@ -285,16 +310,23 @@ pub(crate) fn edit(id: i64) {
 fn post(id: i64) {
     let Some(message) = OUTBOX.with(|o| o.borrow().find(id).cloned()) else { return };
     let Waiting { conversation, draft, sticker, .. } = message;
-    let files = draft
-        .files
-        .iter()
-        .map(|f| AttachmentInput { filename: f.name.clone(), mime: f.mime.clone(), data: f.data.to_string() })
-        .collect();
     let reply = draft.reply.map(|(message, _)| message);
+    let delivery = async move {
+        let mut attachments = Vec::new();
+        for StagedFile { name, mime, data, .. } in draft.files {
+            let picture = mime.starts_with("image/").then(|| data.clone());
+            let id = crate::backend::upload_file(AttachmentInput { filename: name, mime, data: data.to_string() }).await?;
+            if let Some(picture) = picture {
+                OWN_PICTURES.with(|p| p.borrow_mut().keep(id, picture));
+            }
+            attachments.push(id);
+        }
+        crate::backend::send_message(conversation, draft.text, reply, attachments, sticker.map(|s| s.id)).await
+    };
     runtime_core::spawn_then_in(
         // The message box and the row this can start from come and go.
         &super::shell_alive(),
-        crate::backend::send_message(conversation, draft.text, reply, files, sticker.map(|s| s.id)),
+        delivery,
         move |outcome| {
             let Some(why) = change(|outbox| outbox.answered(id, outcome)) else { return };
             if ON_SCREEN.with(|c| c.get()).and_then(|c| c.get()) != Some(conversation) {
@@ -327,8 +359,9 @@ pub(crate) fn stage(id: i64) -> Option<Stage> {
 
 /// The files of message `id`, the way a message holds them.
 pub(crate) fn files(id: i64) -> Vec<MessageAttachment> {
-    let shown = |f: &crate::staged_files::StagedFile| MessageAttachment {
-        id: f.key,
+    let shown = |f: &StagedFile| MessageAttachment {
+        // Below zero, so never the id of an attachment the server knows.
+        id: -f.key,
         filename: f.name.clone(),
         mime: f.mime.clone(),
         url: f.data.to_string(),
@@ -336,6 +369,14 @@ pub(crate) fn files(id: i64) -> Vec<MessageAttachment> {
         height: f.size.map(|(_, height)| height),
     };
     OUTBOX.with(|o| o.borrow().find(id).map(|w| w.draft.files.iter().map(shown).collect()).unwrap_or_default())
+}
+
+/// Where the picture `attachment` is. One you sent a moment ago is still here,
+/// so it does not load again when the server's copy of its message arrives.
+pub(crate) fn picture_address(attachment: &MessageAttachment) -> String {
+    OWN_PICTURES
+        .with(|p| p.borrow().get(attachment.id))
+        .unwrap_or_else(|| crate::auth::media_url(attachment.url.clone()))
 }
 
 #[cfg(test)]
@@ -359,11 +400,11 @@ mod tests {
     }
 
     fn refused() -> Result<i64, NotSent> {
-        Err(NotSent { reason: "You can't post here.".to_string(), refused: true })
+        Err(NotSent { reason: "You can't post here.".to_string(), certain: true })
     }
 
     fn no_answer() -> Result<i64, NotSent> {
-        Err(NotSent { reason: "Can't reach the server.".to_string(), refused: false })
+        Err(NotSent { reason: "Can't reach the server.".to_string(), certain: false })
     }
 
     fn shown(outbox: &Outbox) -> Vec<i64> {
@@ -450,7 +491,7 @@ mod tests {
 
     #[test]
     fn only_the_same_message_counts_as_a_copy() {
-        let file = crate::staged_files::StagedFile {
+        let file = StagedFile {
             key: 1,
             name: "a.txt".to_string(),
             mime: "text/plain".to_string(),
@@ -480,6 +521,20 @@ mod tests {
         assert!(outbox.answered(id, refused()).is_some());
         assert!(outbox.echoes.is_empty());
         assert_eq!(shown(&outbox), [id]);
+    }
+
+    #[test]
+    fn own_pictures_are_kept_up_to_a_size() {
+        let mut pictures = OwnPictures::default();
+        let half: Rc<str> = "x".repeat(OWN_PICTURES_BYTES / 2).into();
+        pictures.keep(1, half.clone());
+        pictures.keep(2, half);
+        assert!(pictures.get(1).is_some());
+        pictures.keep(3, "small".into());
+        assert_eq!((pictures.get(1), pictures.get(3)), (None, Some("small".to_string())));
+        pictures.keep(4, "x".repeat(OWN_PICTURES_BYTES + 1).into());
+        assert_eq!(pictures.0.len(), 1);
+        assert!(pictures.get(4).is_some());
     }
 
     #[test]

@@ -9,20 +9,21 @@ use chat_model::live::State;
 use serde_json::Value;
 
 impl MessagesApi for IdeaChatBackend {
-    // `send(channel, body, reply?, uploads, sticker?)`: the files go up first,
-    // and the message names them by their upload ids. A direct conversation is a
+    // An upload keeps its id when a message takes it as an attachment.
+    async fn upload_file(file: AttachmentInput) -> Result<i64, ServerError> {
+        live::upload_data_url(file.filename, file.data, model::Purpose::Message).await.map(live::see)
+    }
+
+    // `send(channel, body, reply?, uploads, sticker?)`. A direct conversation is a
     // channel like any other, but has no stickers: the server refuses one there.
     async fn send_message(
         channel_id: i64,
         content: String,
         reply_to_message_id: Option<i64>,
-        attachments: Vec<AttachmentInput>,
+        attachments: Vec<i64>,
         sticker_id: Option<i64>,
     ) -> Result<i64, ServerError> {
-        let mut uploads: Vec<Id> = Vec::new();
-        for file in attachments {
-            uploads.push(live::upload_data_url(file.filename, file.data, model::Purpose::Message).await?);
-        }
+        let uploads: Vec<Id> = attachments.into_iter().map(live::wire_of).collect();
         let known = |id: Option<i64>| id.map_or(Value::Null, |id| client::arg(live::wire_of(id)));
         let args = vec![
             client::arg(live::wire_of(channel_id)),
