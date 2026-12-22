@@ -48,7 +48,7 @@ use runtime_core::{
 use runtime_core::icon;
 use icons_lucide::{PLUS, USERS};
 
-use crate::avatar_chip::{avatar_chip, avatar_chip_url, registered_avatar, mountable_avatar_url};
+use crate::avatar_chip::avatar_chip;
 use crate::backend::{FriendList};
 use crate::style_helpers::{col, px, rounded};
 
@@ -58,9 +58,9 @@ fn grow(v: f32) -> Tokenized<f32> {
     Tokenized::Literal(v)
 }
 
-/// One row of the panel snapshot: `(tag, user_id, username, avatar_url)` with
-/// tag 0 = incoming, 1 = outgoing, 2 = accepted.
-pub type FriendRow = (u8, i64, String, Option<String>);
+/// One row of the panel snapshot: `(tag, user_id, username)` with tag
+/// 0 = incoming, 1 = outgoing, 2 = accepted.
+pub type FriendRow = (u8, i64, String);
 
 /// Flatten a wire [`FriendList`] into the panel snapshot.
 pub fn snapshot(list: FriendList) -> Vec<FriendRow> {
@@ -71,7 +71,7 @@ pub fn snapshot(list: FriendList) -> Vec<FriendRow> {
         (2u8, list.accepted.into_iter()),
     ] {
         for u in group.1 {
-            out.push((group.0, u.user_id, u.username, u.avatar_url));
+            out.push((group.0, u.user_id, u.username));
         }
     }
     out
@@ -134,29 +134,6 @@ fn name_style() -> StyleRules {
     }
 }
 
-/// The avatar chip: the uploaded image (round-cropped) when the shared client
-/// avatar registry (`crate::auth::avatar_for`, fed by `crate::backend` on
-/// every list landing) carries a RESOLVABLE URL, else the initial-letter
-/// circle. The snapshot's own `avatar_url` is consulted only as a fallback —
-/// the web backend refuses to mount an unresolvable src (broken-image
-/// placeholder + leaking alt text), so the shared helper's registry gate is
-/// what prevents that class of bug.
-fn friend_avatar_chip(name: &str, avatar: Option<String>) -> Element {
-    if let Some(url) = registered_avatar(name) {
-        avatar_chip_url(name, url.as_str(), 34.0)
-    } else if let Some(url) = avatar {
-        // The row's own snapshot URL, gated the same way: only data:/http(s):
-        // with a non-empty base64 body may mount.
-        if mountable_avatar_url(url.as_str()) {
-            avatar_chip_url(name, url.as_str(), 34.0)
-        } else {
-            avatar_chip(name, theme::ACCENT, 34.0)
-        }
-    } else {
-        avatar_chip(name, theme::ACCENT, 34.0)
-    }
-}
-
 /// One tab pill (Online / All / Pending / Add Friend) in the friends
 /// header row: a tap sets `active_tab` to this pill's tab. Keyed by the tab
 /// value in the caller's loop so a tap's state stays on the right pill.
@@ -201,11 +178,10 @@ fn friend_action(label: &str, id: i64, click: Rc<dyn Fn()>) -> Element {
 
 /// One friend row: avatar chip, username, then the caller-supplied actions —
 /// all inline (the row's `flex_direction: Row`, set in `row_style`).
-fn friend_row(name: String, avatar: Option<String>, actions: Vec<Element>) -> Element {
-    let chip = friend_avatar_chip(name.as_str(), avatar.clone());
+fn friend_row(name: String, actions: Vec<Element>) -> Element {
     ui! {
         view(style = row_style()) {
-            { chip }
+            { avatar_chip(&name, theme::ACCENT, 34.0) }
             text(style = name_style()) { crate::auth::shown_name(&name) }
             { actions }
         }
@@ -334,7 +310,7 @@ pub fn friends_screen(
             // scope drops the writes instead of touching freed slots.
             let row_el =
                 move |row: &FriendRow| -> Element {
-                    let (tag, id, name, avatar) = row.clone();
+                    let (tag, id, name) = row.clone();
                     let actions: Vec<Element> =
                         match tag {
                             // incoming: Accept + Decline
@@ -423,7 +399,7 @@ pub fn friends_screen(
                                 ]
                             }
                         };
-                    friend_row(name, avatar, actions)
+                    friend_row(name, actions)
                 };
 
             if *tab == 3u8 {

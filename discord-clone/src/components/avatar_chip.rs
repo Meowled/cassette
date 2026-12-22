@@ -1,21 +1,25 @@
-//! `avatar_chip` — the shared avatar chip every row surface draws: the user's
-//! uploaded image (round-cropped) when the shared client avatar registry
+//! `avatar_chip` — the shared avatar chip every surface draws: the user's
+//! uploaded image (round-cropped) when the people registry
 //! (`crate::auth::avatar_for`) carries a mountable URL, else the colored
 //! initial-letter circle.
 //!
-//! Why one shared helper instead of per-site `image(...)` literals: the web
-//! backend refuses to mount an `image()` src it cannot resolve — anything that
-//! is not `data:`/`http(s):` — and removes the `src` attribute, so the browser
-//! paints a broken-image placeholder whose `alt` text leaks onto the row. The
-//! gate here (plus the non-empty base64 body check) keeps such users on the
-//! initial chip instead. A URL that passes this gate but fails to paint at
-//! runtime (a 404 http image) is the only residual gap — the seeded data
-//! paths carry valid data URLs, which paint or never mount.
+//! Why one shared helper instead of per-site `image(...)` literals: a surface
+//! is often drawn before the client has heard what a person looks like, and
+//! people change their picture while they are on screen. The chip and the
+//! decoration over it read the registry reactively, so both follow it wherever
+//! they show.
+//!
+//! The web backend refuses to mount an `image()` src it cannot resolve and
+//! removes the `src` attribute, so the browser paints a broken-image
+//! placeholder whose `alt` text leaks onto the row. The gate here (plus the
+//! non-empty base64 body check) keeps such users on the initial chip instead.
+//! A URL that passes this gate but fails to paint at runtime (a 404 image) is
+//! the only residual gap.
 
 use crate::theme;
 use crate::style_helpers::{col, px, rounded};
 use runtime_core::{
-    component, signal, ui, AlignItems, Element, FontWeight, JustifyContent, ObjectFit,
+    component, signal, switch, ui, AlignItems, Element, FontWeight, JustifyContent, ObjectFit,
     PointerEvents, Position, StyleRules, Tokenized, TouchPhase, TouchResponse,
 };
 
@@ -26,9 +30,9 @@ use runtime_core::{
 /// a corrupt-stream body decodes fine but paints as a broken image, which is
 /// what leaked alt text onto friend/DM rows).
 pub fn mountable_avatar_url(url: &str) -> bool {
-    // A backend media path (post-migration posture) mounts once absolutized
-    // by crate::auth::media_url at the render site.
-    if url.starts_with("/media/") {
+    // An upload is stored as a path on the backend; the image base turns it
+    // into a full URL.
+    if url.starts_with("/f/") || url.starts_with("/media/") {
         return true
     }
     let scheme_ok = url.starts_with("data:")
@@ -91,21 +95,9 @@ fn signature_ok(bytes: &[u8]) -> bool {
         && bytes[1] == b'I'
         && bytes[2] == b'F'
         && bytes[3] == b'8'
-        && (bytes[4] == b'9' || bytes[4] == b'4')
+        && (bytes[4] == b'9' || bytes[4] == b'7')
         && bytes[5] == b'a';
     png || jpeg || webp || gif
-}
-
-/// The shared client registry's URL for `name` when mountable, else `None` =
-/// draw the initial circle.
-pub fn registered_avatar(name: &str) -> Option<String> {
-    let url = crate::auth::avatar_for(name);
-    if let Some(u) = url {
-        if mountable_avatar_url(u.as_str()) {
-            return Some(u)
-        }
-    }
-    None
 }
 
 pub fn grow(v: f32) -> Tokenized<f32> {
@@ -157,23 +149,22 @@ fn decoration_url(svg: &str, hovered: bool, presses: u32) -> String {
 
 /// The box every avatar on every surface sits in: `size` square and
 /// `Position::Relative`, with the chip as its child and `name`'s decoration
-/// over it. Surfaces that draw their own chip wrap it in this; [`avatar_chip`]
-/// and [`avatar_chip_url`] do it for everyone else.
+/// over it.
 ///
-/// The art reads the mentions revision, so it follows the decoration registry
-/// on any surface without the surface rebuilding. It takes no pointer events,
-/// so a press on it lands on the avatar, and the frame only watches that press
-/// on its way to the surface's own handler. A presence dot goes after this
-/// frame in its parent, which keeps the dot on top.
+/// The art follows the people registry, so it appears and changes without the
+/// surface rebuilding. It takes no pointer events, so a press on it lands on
+/// the avatar, and the frame only watches that press on its way to the
+/// surface's own handler. A presence dot goes after this frame in its parent,
+/// which keeps the dot on top.
 #[component]
-pub fn AvatarFrame(#[prop(static)] name: String, #[prop(static)] size: f32, children: Vec<Element>) -> Element {
+fn AvatarFrame(#[prop(static)] name: String, #[prop(static)] size: f32, children: Vec<Element>) -> Element {
     // A signal, not the String, so the closures below stay `Copy`.
     let name = signal(name);
     let hovered = signal(false);
     let presses = signal(u32::from(size >= DECORATION_GREET_PX));
     let overhang = size * (DECORATION_SCALE - 1.0) / 2.0;
     let art = move || {
-        crate::mentions::revision();
+        crate::mentions::people_revision();
         if size < DECORATION_MIN_PX {
             return None;
         }
@@ -226,46 +217,45 @@ pub fn AvatarFrame(#[prop(static)] name: String, #[prop(static)] size: f32, chil
     }
 }
 
-/// A circle chip from an explicit avatar URL (already gated mountable by the
-/// caller): cover-cropped at `size`, radius always size/2.
-pub fn avatar_chip_url(name: &str, url: &str, size: f32) -> Element {
-    let radius = size / 2.0;
-    ui! {
-        AvatarFrame(name = name, size = size) {
-            image(
-                src = crate::auth::media_url(url.to_string()),
-                alt = format!("{} avatar", name),
-                style = StyleRules {
-                    width: Some(px(size)),
-                    height: Some(px(size)),
-                    flex_shrink: Some(grow(0.0)),
-                    object_fit: Some(ObjectFit::Cover),
-                    ..rounded(radius)
-                },
-            )
-        }
-    }
-}
-
-/// The chip at a given box size (px). Every avatar is a CIRCLE — the radius
+/// The chip at a given box size (px): `name`'s picture, or their initial on
+/// `tint` while there is none to mount. Every avatar is a CIRCLE — the radius
 /// is always size/2 and decided here, so a call site cannot reintroduce a
 /// rounded square; a surface that wants the chip bigger just passes a bigger
-/// size. `tint` is the initial-circle background.
+/// size.
 pub fn avatar_chip(name: &str, tint: &str, size: f32) -> Element {
     let radius = size / 2.0;
     let initial = name.chars().next().unwrap_or('?').to_uppercase().to_string();
-    if let Some(url) = registered_avatar(name) {
-        avatar_chip_url(name, url.as_str(), size)
-    } else {
-        ui! {
-            AvatarFrame(name = name, size = size) {
+    let alt = format!("{name} avatar");
+    let tint = tint.to_string();
+    let username = name.to_string();
+    // Keyed on the URL alone, so news about anyone else leaves the picture be.
+    let face = switch(
+        move || {
+            crate::mentions::people_revision();
+            crate::auth::avatar_for(&username)
+        },
+        move |url: &Option<String>| match url.as_deref().filter(|url| mountable_avatar_url(url)) {
+            Some(url) => ui! {
+                image(
+                    src = crate::auth::media_url(url.to_string()),
+                    alt = alt.clone(),
+                    style = StyleRules {
+                        width: Some(px(size)),
+                        height: Some(px(size)),
+                        flex_shrink: Some(grow(0.0)),
+                        object_fit: Some(ObjectFit::Cover),
+                        ..rounded(radius)
+                    },
+                )
+            },
+            None => ui! {
                 view(style = StyleRules {
                     width: Some(px(size)),
                     height: Some(px(size)),
                     flex_shrink: Some(grow(0.0)),
                     align_items: Some(AlignItems::Center),
                     justify_content: Some(JustifyContent::Center),
-                    background: Some(col(tint)),
+                    background: Some(col(&tint)),
                     ..rounded(radius)
                 }) {
                     text(style = StyleRules {
@@ -273,11 +263,12 @@ pub fn avatar_chip(name: &str, tint: &str, size: f32) -> Element {
                         font_weight: Some(FontWeight::Bold),
                         color: Some(col(theme::TEXT_STRONG)),
                         ..Default::default()
-                    }) { initial }
+                    }) { initial.clone() }
                 }
-            }
-        }
-    }
+            },
+        },
+    );
+    ui! { AvatarFrame(name = name, size = size) { face } }
 }
 
 /// One presence dot convention, everywhere the app shows one: a
@@ -372,5 +363,18 @@ mod avatar_gate_tests {
         // Scheme gate still holds, and an empty body never mounts.
         assert!(!mountable_avatar_url("not a url"), "no scheme = no mount");
         assert!(!mountable_avatar_url("data:image/png;base64,"), "empty body = no mount");
+    }
+
+    #[test]
+    fn an_uploaded_picture_mounts_by_its_server_path() {
+        // What idea-chat stores for an upload: a path on the server the page came from.
+        assert!(mountable_avatar_url("/f/01a29ea793b27182a38d824183b258fc/0ef625f43a004d95a6270ac6"));
+        // Both versions of the GIF header are pictures.
+        for gif in ["data:image/gif;base64,R0lGODlhAQAB", "data:image/gif;base64,R0lGODdhAQAB"] {
+            assert!(mountable_avatar_url(gif), "{gif}");
+        }
+        // Any other path is not an upload.
+        assert!(!mountable_avatar_url("/login"));
+        assert!(!mountable_avatar_url("f/no-leading-slash"));
     }
 }

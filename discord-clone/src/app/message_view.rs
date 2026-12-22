@@ -2,7 +2,6 @@
 //! Split out of `app.rs`; `use super::*` keeps app.rs's imports and shared
 //! colors/helpers in scope.
 
-use crate::avatar_chip::AvatarFrame;
 use crate::theme;
 use super::*;
 
@@ -1167,29 +1166,7 @@ pub(crate) fn message_row(
         Some(c) => theme::fixed(&c),
         None => col(TEXT),
     };
-    let initial = author.chars().next().unwrap_or(' ').to_string();
-    // The author's avatar chip: the uploaded image (round-cropped, cover-fit)
-    // when the shared client avatar registry (`crate::auth::avatar_for`, fed
-    // by login / `list_members` / gateway frames) knows a URL for this author,
-    // else the pre-existing colored initial circle. Mock identities are never
-    // registered, so guest/demo rows render exactly as before.
-    let chip = if let Some(url) = crate::auth::avatar_for(author) {
-        let url = crate::auth::media_url(url.clone());
-        ui! {
-            image(
-                src = url,
-                alt = format!("{} avatar", author),
-                style = crate::styles::Avatar40(),
-            )
-        }
-    } else {
-        ui! {
-            view(style = crate::styles::Avatar40().background(col(color))) {
-                text(style = crate::styles::AvatarInitial()) { initial }
-            }
-        }
-    };
-    let avatar_chip = ui! { AvatarFrame(name = author, size = 40.0_f32) { chip } };
+    let avatar_chip = crate::avatar_chip::avatar_chip(author, color, 40.0);
     if grouped {
         // Grouped form (Discord convention): no avatar, no author/time
         // header. Just the body, tightly spaced above the row it follows

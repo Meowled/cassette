@@ -6,21 +6,14 @@
 //! against the backend's cap, base64-encodes it into a `data:image/…;base64,`
 //! URL and fires the `set_avatar` server fn) and "Remove".
 //!
-//! The avatar URL rides the shared client avatar registry
-//! (`crate::auth::remember_avatar` / `crate::auth::avatar_for`) so every
-//! other surface (message rows, member lists, DMs) shows the uploaded image
-//! without re-fetching.
+//! The avatar on this page is the shared chip (`crate::avatar_chip`), drawn
+//! from the people registry like everywhere else, so what it shows is what
+//! others see. A finished upload or removal writes the registry
+//! (`crate::auth::remember_avatar`) and every surface follows.
 //!
 //! Idioms, each verified against this crate:
 //! - styles are plain `StyleRules` via the `style_helpers` `px` / `col`
 //!   constructors (one static pass, no live style engine);
-//! - the placeholder-vs-image swap is a node-level reactive
-//!   `if !avatar_url.get().is_empty() { … } else { … }` inside `ui!` — the
-//!   `if` condition reads a signal (`.get()`), so it lowers to the `when`
-//!   primitive (mounts the chosen branch, unmounts the other on toggle).
-//!   `StyleRules` is not `Copy`, so EVERY style used inside the branch is
-//!   written INLINE in `style = …` (created fresh per evaluation, never
-//!   captured across the `when` boundary);
 //! - the Change-avatar / Remove pills are `view {…}.on_touch(|ev| …)` chains
 //!   with the `TouchPhase::Ended` guard — the app's standard click pattern;
 //! - the picker → RPC round trip runs in `runtime_core::spawn_then_in`,
@@ -28,7 +21,6 @@
 //!   the labels reactively (the
 //!   `ServerSettingsPanel` triple, minus the paste input).
 
-use crate::avatar_chip::AvatarFrame;
 use icons_lucide::FILE;
 use runtime_core::icon;
 use crate::theme;
@@ -40,7 +32,6 @@ use runtime_core::{
     AlignItems,
     Element,
     FlexDirection,
-    FontWeight,
     JustifyContent,
     ObjectFit,
     Overflow,
@@ -66,17 +57,11 @@ fn grow(v: f32) -> Tokenized<f32> {
     Tokenized::Literal(v)
 }
 
-/// The signed-in account's current avatar URL, read straight off the shared
-/// registry (`""` = none). ProfileSettings is rebuilt inside the `authed`
-/// switch, so a plain read at build time captures the post-login value; the
-/// "Change avatar" flow below writes the local `avatar_url` signal the chip
-/// binds reactively, so within the open screen an upload re-renders.
-fn seeded_avatar() -> String {
-    let name = crate::auth::current_username();
-    if name.is_empty() {
-        return String::new();
-    }
-    crate::auth::avatar_for(name.as_str()).unwrap_or_default()
+/// Show the picture the backend now keeps for the signed-in user (`None` once
+/// it is removed), here and after a page refresh.
+fn avatar_saved(stored: Option<String>) {
+    crate::auth::remember_avatar(&crate::auth::current_username(), stored.clone());
+    crate::auth::refresh_saved_avatar(stored);
 }
 
 // --- avatar upload plumbing (picker callback + robot hook share these) -----
@@ -390,7 +375,6 @@ pub fn ProfileSettings() -> Element {
             match result {
                 Ok(saved) => {
                     crate::auth::remember_display_name(&crate::auth::current_username(), saved.display_name);
-                    crate::mentions::names_changed();
                     profile_note.set("Saved.".to_string());
                 }
                 Err(e) => profile_note.set(e),
@@ -398,27 +382,6 @@ pub fn ProfileSettings() -> Element {
             profile_busy.set(false);
         });
     };
-    // The signed-in user's avatar URL (a `data:image/…;base64,` string,
-    // seeded from the shared registry) — written by the "Change avatar"
-    // picker flow below and read reactively by the avatar chip.
-    let avatar_url = signal(seeded_avatar());
-
-    // The avatar's first letter, recomputed whenever the name changes.
-    let avatar_letter = {
-        let name = display_name.clone();
-        // A signal, not the String, so this closure stays `Copy`.
-        let username = signal(username.clone());
-        move || {
-            let shown = name.get();
-            if shown.is_empty() { username.get() } else { shown }
-                .chars()
-                .next()
-                .map(|c| c.to_ascii_uppercase())
-                .unwrap_or('?')
-                .to_string()
-        }
-    };
-
     let input_style = StyleRules {
         // Full width, like the labels above the fields.
         align_self: Some(runtime_core::AlignSelf::Stretch),
@@ -440,7 +403,7 @@ pub fn ProfileSettings() -> Element {
     // Rebuilt per screen open: `robot_fn::register` replaces by name, and the
     // hook is a no-op outside robot builds.
     runtime_vocabulary::robot_only! {
-        register_avatar_upload_hook(avatar_url.clone(), av_busy.clone(), av_error.clone());
+        register_avatar_upload_hook(av_busy.clone(), av_error.clone());
     };
 
     // Upload a finished `data:` URL and show it everywhere: the shared
@@ -454,17 +417,10 @@ pub fn ProfileSettings() -> Element {
         av_error.set(String::new());
         runtime_core::spawn_then_in(
             &crate::app::shell_alive(),
-            crate::auth::update_avatar(Some(url.clone())),
+            crate::auth::update_avatar(Some(url)),
             move |result| {
                 match result {
-                    Ok(_) => {
-                        let name = crate::auth::current_username();
-                        crate::auth::remember_avatar(name.as_str(), Some(url.clone()));
-                        // The persisted session's avatar segment must follow the
-                        // upload so a page refresh restores the new image.
-                        crate::auth::refresh_saved_avatar(Some(url.clone()));
-                        avatar_url.set(url);
-                    }
+                    Ok(stored) => avatar_saved(stored),
                     Err(msg) => av_error.set(msg),
                 }
                 av_busy.set(false);
@@ -544,15 +500,14 @@ pub fn ProfileSettings() -> Element {
             },
         );
     };
-    // Remove handler: clear the stored avatar server-side and wipe the
-    // registry entry + local signal so the initial circle comes back.
+    // Remove handler: clear the stored avatar server-side, so the initial
+    // circle comes back.
     let do_remove = move || {
         if av_busy.get() {
             return;
         }
         let busy = av_busy;
         let err = av_error;
-        let av = avatar_url;
         busy.set(true);
         err.set(String::new());
         // The RPC goes in the future and every signal write in the callback,
@@ -563,12 +518,7 @@ pub fn ProfileSettings() -> Element {
             crate::auth::update_avatar(None),
             move |result| {
                 match result {
-                    Ok(_) => {
-                        let name = crate::auth::current_username();
-                        crate::auth::remember_avatar(name.as_str(), None);
-                        crate::auth::refresh_saved_avatar(None);
-                        av.set(String::new());
-                    }
+                    Ok(stored) => avatar_saved(stored),
                     Err(msg) => err.set(msg),
                 }
                 busy.set(false);
@@ -586,40 +536,9 @@ pub fn ProfileSettings() -> Element {
             padding_right: Some(px(20.0)),
             ..Default::default()
         }) {
-            // The avatar chip: the uploaded image when set, else the colored
-            // initial circle (the pre-existing look). `avatar_url.get()` is
-            // read inside the `if`, so it lowers to the `when` primitive and
-            // flips on Change-avatar/Remove. Styles are inline: nothing
-            // non-Copy is captured across the `when` boundary.
             view(style = StyleRules { justify_content: Some(JustifyContent::Center), ..Default::default() }) {
             view(style = StyleRules { cursor: Some(runtime_core::Cursor::Pointer), ..Default::default() }) {
-            AvatarFrame(name = username.clone(), size = AVATAR_PREVIEW) {
-            if !avatar_url.get().is_empty() {
-                image(
-                    src = move || crate::auth::media_url(avatar_url.get().clone()),
-                    alt = "Your avatar",
-                    style = StyleRules {
-                        width: Some(px(AVATAR_PREVIEW)),
-                        height: Some(px(AVATAR_PREVIEW)),
-                        flex_shrink: Some(grow(0.0)),
-                        object_fit: Some(ObjectFit::Cover),
-                        ..rounded(AVATAR_PREVIEW / 2.0)
-                    },
-                )
-            } else {
-                text(style = StyleRules {
-                    width: Some(px(AVATAR_PREVIEW)),
-                    height: Some(px(AVATAR_PREVIEW)),
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::Center),
-                    background: Some(col(theme::ACCENT)),
-                    color: Some(col(theme::TEXT_STRONG)),
-                    font_size: Some(px(44.0)),
-                    font_weight: Some(FontWeight::Bold),
-                    ..rounded(AVATAR_PREVIEW / 2.0)
-                }) { avatar_letter }
-            }
-            }
+                { crate::avatar_chip::avatar_chip(&username, theme::ACCENT, AVATAR_PREVIEW) }
             }
             .on_touch(move |ev| {
                 if ev.phase == TouchPhase::Ended {
@@ -708,7 +627,6 @@ runtime_vocabulary::robot_only! {
 /// file-open dialog (which an in-page test cannot tap). `data_b64` is the
 /// raw image bytes base64-encoded.
 pub(crate) fn register_avatar_upload_hook(
-    avatar_url: runtime_core::Signal<String>,
     busy: runtime_core::Signal<bool>,
     err: runtime_core::Signal<String>,
 ) {
@@ -728,15 +646,10 @@ pub(crate) fn register_avatar_upload_hook(
             // spawn_then_in callback, anchored on the app shell.
             runtime_core::spawn_then_in(
                 &crate::app::shell_alive(),
-                crate::auth::update_avatar(Some(url.clone())),
+                crate::auth::update_avatar(Some(url)),
                 move |result| {
                     match result {
-                        Ok(_) => {
-                            let name = crate::auth::current_username();
-                            crate::auth::remember_avatar(name.as_str(), Some(url.clone()));
-                            crate::auth::refresh_saved_avatar(Some(url.clone()));
-                            avatar_url.set(url);
-                        }
+                        Ok(stored) => avatar_saved(stored),
                         Err(msg) => err.set(msg),
                     }
                     busy.set(false);

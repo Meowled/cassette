@@ -5,7 +5,7 @@
 //! Colours are theme roles (`col(theme::ROLE)`), so theme swaps still apply.
 
 use runtime_core::stylesheet;
-use runtime_core::{AlignItems, Color, FlexDirection, FlexWrap, FontWeight, JustifyContent, Length, ObjectFit, Position, Tokenized};
+use runtime_core::{AlignItems, Color, FlexDirection, FlexWrap, FontWeight, JustifyContent, Length, Position, Tokenized};
 
 use crate::style_helpers::col;
 use crate::theme;
@@ -37,32 +37,6 @@ stylesheet! {
         }
         state hovered(_t) {
             background: col(theme::BG_HOVER),
-        }
-    }
-}
-
-stylesheet! {
-    /// A 40px round avatar (image or initial); the caller sets the fill.
-    pub Avatar40<()> {
-        base(_t) {
-            width: 40.0,
-            height: 40.0,
-            flex_shrink: 0.0,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            border_radius: 20.0,
-            object_fit: ObjectFit::Cover,
-        }
-        override background: Tokenized<Color>
-    }
-}
-
-stylesheet! {
-    pub AvatarInitial<()> {
-        base(_t) {
-            font_size: 15.0,
-            font_weight: FontWeight::Bold,
-            color: col(theme::TEXT_STRONG),
         }
     }
 }

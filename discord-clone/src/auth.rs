@@ -105,93 +105,103 @@ pub(crate) fn current_username() -> String {
     CURRENT_USERNAME.lock().map(|u| u.clone()).unwrap_or_default()
 }
 
-// --- avatar registry (client-side, keyed by username) ----------------------
+// --- the people registry (client-side, keyed by username) -------------------
 //
-// Every live payload the client reads (member roster, DM participants,
-// message-author frames, login) carries the author's avatar URL; we stash the
-// username -> avatar mapping in one process-wide map so every initial-circle
-// render site (`message_row`, `member_row`, `user_panel`, the live member
-// panel, the DM rail) resolves an author by the name it already draws.
-// Usernames are globally unique (the `users.username` UNIQUE constraint), so
-// the name is a sound key. Mock identities are never in the map, so they
-// keep rendering their initial circles.
+// How everyone the client has heard of looks: their picture, their display name
+// and the avatar decoration they wear. Every avatar and name on screen is drawn
+// from here, by the username the surface already has (usernames are unique).
+//
+// The live connection is what fills it: each snapshot, and each event that
+// describes a person, is recorded as it lands (`backend::idea_chat::live`). The
+// sign-in answer, the saved session and your own settings write your own entry,
+// which has to show before the next event comes back.
+//
+// A write that changes something says so (`mentions::people_changed`), and what
+// is on screen follows, whether the row or the person arrived first.
 
-pub(crate) static AVATAR_MAP: std::sync::Mutex<Vec<(String, String)>> =
-    std::sync::Mutex::new(Vec::new());
+/// How one person looks.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Person {
+    /// Their picture's URL; without one, surfaces draw their initial.
+    pub(crate) avatar: Option<String>,
+    /// Their display name, when it isn't just their username.
+    pub(crate) display_name: Option<String>,
+    /// The catalog id of the avatar decoration they wear.
+    pub(crate) decoration: Option<String>,
+}
 
-/// Record a user's avatar (or erase it with `None` — the roster is
-/// authoritative, so a `None` member row wipes a stale entry).
-pub(crate) fn remember_avatar(username: &str, avatar_url: Option<String>) {
-    if username.is_empty() {
-        return;
+static PEOPLE: std::sync::Mutex<std::collections::BTreeMap<String, Person>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+fn people() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<String, Person>> {
+    PEOPLE.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Record everyone in `described` (username, looks), then redraw once if any of
+/// it was news.
+pub(crate) fn remember_people(described: impl IntoIterator<Item = (String, Person)>) {
+    let (mut changed, mut renamed) = (false, false);
+    {
+        let mut known = people();
+        for (username, person) in described {
+            if username.is_empty() {
+                continue;
+            }
+            let entry = known.entry(username).or_default();
+            if *entry != person {
+                changed = true;
+                renamed |= entry.display_name != person.display_name;
+                *entry = person;
+            }
+        }
     }
-    let mut map = AVATAR_MAP.lock().unwrap_or_else(|p| p.into_inner());
-    map.retain(|(u, _)| *u != username);
-    if let Some(url) = avatar_url {
-        map.push((username.to_string(), url.clone()));
+    // The registry is unlocked by now: a redraw reads it.
+    if changed {
+        crate::mentions::people_changed();
+    }
+    if renamed {
+        crate::mentions::names_changed();
     }
 }
 
-/// Display names by username, for every user the client has heard about
-/// (members, friends, DM partners, profile cards). See [`shown_name`].
-pub(crate) static NAME_MAP: std::sync::Mutex<Vec<(String, String)>> =
-    std::sync::Mutex::new(Vec::new());
+/// Change one thing about `username`, leaving the rest as it was.
+fn update_person(username: &str, change: impl FnOnce(&mut Person)) {
+    let mut person = people().get(username).cloned().unwrap_or_default();
+    change(&mut person);
+    remember_people([(username.to_string(), person)]);
+}
+
+/// Record a user's avatar, or erase it with `None`.
+pub(crate) fn remember_avatar(username: &str, avatar_url: Option<String>) {
+    update_person(username, |p| p.avatar = avatar_url);
+}
 
 /// Record `username`'s display name, or forget it with `None`.
 pub(crate) fn remember_display_name(username: &str, display_name: Option<String>) {
-    if username.is_empty() {
-        return;
-    }
-    let mut map = NAME_MAP.lock().unwrap_or_else(|p| p.into_inner());
-    map.retain(|(u, _)| *u != username);
-    if let Some(name) = display_name {
-        map.push((username.to_string(), name));
-    }
+    update_person(username, |p| p.display_name = display_name);
+}
+
+/// Record the decoration `username` wears, or forget it with `None`.
+pub(crate) fn remember_avatar_decoration(username: &str, decoration: Option<String>) {
+    update_person(username, |p| p.decoration = decoration);
 }
 
 /// The name to show for `username`: their display name when they have one.
 pub(crate) fn shown_name(username: &str) -> String {
-    let map = NAME_MAP.lock().unwrap_or_else(|p| p.into_inner());
-    map.iter()
-        .find(|(u, _)| *u == username)
-        .map(|(_, n)| n.clone())
+    people()
+        .get(username)
+        .and_then(|p| p.display_name.clone())
         .unwrap_or_else(|| username.to_string())
 }
 
 /// The stored avatar for `username`, or `None` = draw the initial circle.
 pub(crate) fn avatar_for(username: &str) -> Option<String> {
-    if username.is_empty() {
-        return None;
-    }
-    let map = AVATAR_MAP.lock().unwrap_or_else(|p| p.into_inner());
-    map.iter()
-        .find(|(u, _)| *u == username)
-        .map(|(_, url)| url.clone())
-}
-
-/// Avatar decorations by username, for every user the client has heard about
-/// (members, friends, DM partners, message authors).
-pub(crate) static DECORATION_MAP: std::sync::Mutex<Vec<(String, String)>> =
-    std::sync::Mutex::new(Vec::new());
-
-/// Record the decoration `username` wears, or forget it with `None`.
-pub(crate) fn remember_avatar_decoration(username: &str, decoration: Option<String>) {
-    if username.is_empty() {
-        return;
-    }
-    let mut map = DECORATION_MAP.lock().unwrap_or_else(|p| p.into_inner());
-    map.retain(|(u, _)| *u != username);
-    if let Some(id) = decoration {
-        map.push((username.to_string(), id));
-    }
+    people().get(username).and_then(|p| p.avatar.clone())
 }
 
 /// The catalog id of the decoration `username` wears.
 pub(crate) fn avatar_decoration_for(username: &str) -> Option<String> {
-    let map = DECORATION_MAP.lock().unwrap_or_else(|p| p.into_inner());
-    map.iter()
-        .find(|(u, _)| *u == username)
-        .map(|(_, id)| id.clone())
+    people().get(username).and_then(|p| p.decoration.clone())
 }
 
 /// The page's own origin on the web target (the bundle is served same-origin

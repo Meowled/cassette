@@ -639,37 +639,16 @@ pub async fn remove_reaction(message_id: i64, emoji: String) -> Result<ReactionR
 // --- the direct-message accessors -------------------------------------------
 
 /// The DM accessors keep the client glue the per-area wrappers used to hold:
-/// a rejection becomes friendly text (`Result<_, String>`), and every
-/// returned participant lands in the shared avatar / display-name registries
-/// so the DM rows draw the real image on a cold load.
-
-/// Pull every participant of a DM list into the shared registries.
-fn remember_dm_avatars(dms: Vec<Dm>) {
-    for dm in dms.iter() {
-        for p in dm.participants.iter() {
-            crate::auth::remember_avatar(p.username.as_str(), p.avatar_url.clone());
-            crate::auth::remember_avatar_decoration(p.username.as_str(), p.avatar_decoration.clone());
-            crate::auth::remember_display_name(p.username.as_str(), p.display_name.clone());
-        }
-    }
-}
+/// a rejection becomes friendly text (`Result<_, String>`).
 
 pub async fn list_dms() -> Result<Vec<Dm>, String> {
-    let list = IdeaChatBackend::list_dms().await
-        .map_err(|e| crate::errors::friendly(&e))?;
-    remember_dm_avatars(list.clone());
-    Ok(list)
+    IdeaChatBackend::list_dms().await
+        .map_err(|e| crate::errors::friendly(&e))
 }
 
 pub async fn start_dm(user_id: i64) -> Result<Dm, String> {
-    let dm = IdeaChatBackend::start_dm(user_id).await
-        .map_err(|e| crate::errors::friendly(&e))?;
-    for p in dm.participants.iter() {
-        crate::auth::remember_avatar(p.username.as_str(), p.avatar_url.clone());
-        crate::auth::remember_avatar_decoration(p.username.as_str(), p.avatar_decoration.clone());
-        crate::auth::remember_display_name(p.username.as_str(), p.display_name.clone());
-    }
-    Ok(dm)
+    IdeaChatBackend::start_dm(user_id).await
+        .map_err(|e| crate::errors::friendly(&e))
 }
 
 /// Send into a DM and return the posted message. The backend pushes the
@@ -683,13 +662,8 @@ pub async fn send_dm_message(channel_id: i64, content: String, sticker_id: Optio
 }
 
 pub async fn list_dm_messages(channel_id: i64, limit: Option<i64>) -> Result<Vec<DmMessage>, String> {
-    let history = IdeaChatBackend::list_dm_messages(channel_id, limit).await
-        .map_err(|e| crate::errors::friendly(&e))?;
-    for m in history.iter() {
-        crate::auth::remember_avatar(m.author_username.as_str(), m.author_avatar.clone());
-        crate::auth::remember_avatar_decoration(m.author_username.as_str(), m.author_decoration.clone());
-    }
-    Ok(history)
+    IdeaChatBackend::list_dm_messages(channel_id, limit).await
+        .map_err(|e| crate::errors::friendly(&e))
 }
 
 pub async fn create_group_dm(user_ids: Vec<i64>, name: String) -> Result<Dm, String> {
@@ -715,27 +689,8 @@ pub async fn rename_group_dm(dm_id: i64, name: String) -> Result<Dm, String> {
 // --- the friends and blocks accessors ---------------------------------------
 
 pub async fn list_friends() -> Result<FriendList, String> {
-    let list = IdeaChatBackend::list_friends().await
-        .map_err(|e| crate::errors::friendly(&e))?;
-    remember_friend_avatars(list.clone());
-    Ok(list)
-}
-
-/// Pull every participant of a friends list into the shared avatar and
-/// display-name registries so the friends rows draw uploaded images on a cold
-/// load.
-fn remember_friend_avatars(list: FriendList) {
-    for group in
-        list
-            .incoming
-            .iter()
-            .chain(list.outgoing.iter())
-            .chain(list.accepted.iter())
-    {
-        crate::auth::remember_avatar(group.username.as_str(), group.avatar_url.clone());
-        crate::auth::remember_avatar_decoration(group.username.as_str(), group.avatar_decoration.clone());
-        crate::auth::remember_display_name(group.username.as_str(), group.display_name.clone());
-    }
+    IdeaChatBackend::list_friends().await
+        .map_err(|e| crate::errors::friendly(&e))
 }
 
 /// Send a friend request, then answer with the actor's refreshed list — the
@@ -985,15 +940,8 @@ pub async fn search_messages(server_id: i64, query: String, tz_offset_minutes: i
 // --- members, roles and permissions -----------------------------------------
 
 pub async fn list_members(server_id: i64) -> Result<Vec<MemberInfo>, String> {
-    let members = IdeaChatBackend::list_members(server_id).await
-        .map_err(|e| crate::errors::friendly(&e))?;
-    // The roster is authoritative for avatars: register (or wipe) every row
-    // so the member panels, message rows and DMs draw the real image.
-    for m in members.iter() {
-        crate::auth::remember_avatar(m.username.as_str(), m.avatar_url.clone());
-        crate::auth::remember_avatar_decoration(m.username.as_str(), m.avatar_decoration.clone());
-    }
-    Ok(members)
+    IdeaChatBackend::list_members(server_id).await
+        .map_err(|e| crate::errors::friendly(&e))
 }
 
 pub async fn add_member(server_id: i64, user_id: i64) -> Result<MemberResult, String> {

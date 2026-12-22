@@ -26,7 +26,6 @@
 //! frame, the effect buffers and bumps the revision" path as the live
 //! channel composer in `app.rs`.
 
-use crate::avatar_chip::AvatarFrame;
 use crate::theme;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -297,9 +296,9 @@ mod dm_find_tests {
     #[test]
     fn friends_come_first_and_pending_requests_are_left_out() {
         let friends = vec![
-            (2u8, 7, "zed".to_string(), None),
-            (0u8, 8, "incoming".to_string(), None),
-            (1u8, 9, "outgoing".to_string(), None),
+            (2u8, 7, "zed".to_string()),
+            (0u8, 8, "incoming".to_string()),
+            (1u8, 9, "outgoing".to_string()),
         ];
         let members = vec![member(3, "amy"), member(7, "zed")];
         assert_eq!(dm_candidates(&friends, &members), vec![(7, "zed".to_string()), (3, "amy".to_string())]);
@@ -376,12 +375,6 @@ fn live_dm_row(
     } else {
         other.as_ref().map(|p| p.username.clone()).unwrap_or_else(|| format!("user #{}", dm_id))
     };
-    let initial = title.chars().next().unwrap_or('?').to_string();
-    // The other participant's uploaded avatar (from the shared client
-    // registry, fed by `list_dms`), gated: only a resolvable URL (data:/http(s):)
-    // may mount — an unresolvable src is what rendered a broken-image
-    // placeholder whose alt text leaked onto the row.
-    let avatar_img = crate::avatar_chip::registered_avatar(name.as_str());
     // The participant's presence status drives the row's dot. A 1:1 row's
     // other participant falls back: the signed-in user (their own presence
     // is in the map once the socket is up) reads online before any frame.
@@ -406,21 +399,6 @@ fn live_dm_row(
             ..rounded(8.0)
         }
     };
-    let avatar_style = StyleRules {
-        width: Some(px(34.0)),
-        height: Some(px(34.0)),
-        flex_shrink: Some(grow(0.0)),
-        align_items: Some(AlignItems::Center),
-        justify_content: Some(JustifyContent::Center),
-        background: Some(col(theme::ACCENT)),
-        ..rounded(17.0)
-    };
-    let initial_style = StyleRules {
-        font_size: Some(px(15.0)),
-        font_weight: Some(FontWeight::SemiBold),
-        color: Some(col(theme::TEXT_STRONG)),
-        ..Default::default()
-    };
     let name_style = StyleRules {
         font_size: Some(px(15.0)),
         font_weight: Some(FontWeight::SemiBold),
@@ -433,26 +411,23 @@ fn live_dm_row(
         ..Default::default()
     };
 
-    // The chip: uploaded image (round-cropped) when the shared client
-    // registry knows the participant, else the pre-existing initial chip —
-    // always a circle (the shared helper decides the shape), with the
-    // participant's presence dot at its bottom-right.
-    let inner_chip: Element = if let Some(url) = &avatar_img {
-        crate::avatar_chip::avatar_chip_url(name.as_str(), url.as_str(), 34.0)
-    } else if is_group {
+    // The other person's avatar, or the group icon in the same circle.
+    let inner_chip: Element = if is_group {
         ui! {
-            view(style = avatar_style) {
+            view(style = StyleRules {
+                width: Some(px(34.0)),
+                height: Some(px(34.0)),
+                flex_shrink: Some(grow(0.0)),
+                align_items: Some(AlignItems::Center),
+                justify_content: Some(JustifyContent::Center),
+                background: Some(col(theme::ACCENT)),
+                ..rounded(17.0)
+            }) {
                 runtime_core::icon(icons_lucide::USERS).color(|| theme::live(theme::TEXT_STRONG)).size(18.0)
             }
         }
     } else {
-        ui! {
-            AvatarFrame(name = name.clone(), size = 34.0_f32) {
-                view(style = avatar_style) {
-                    text(style = initial_style) { initial }
-                }
-            }
-        }
+        crate::avatar_chip::avatar_chip(name.as_str(), theme::ACCENT, 34.0)
     };
     let avatar_chip = ui! {
         view(style = StyleRules {
@@ -1227,8 +1202,6 @@ pub fn dm_incoming_effect(
                 message_id,
                 dm_id,
                 author_username,
-                author_avatar,
-                author_decoration,
                 content,
                 created_at,
                 sticker,
@@ -1238,10 +1211,6 @@ pub fn dm_incoming_effect(
                 let dm_id = *dm_id;
                 // A sticker message has no text: its row shows the sticker.
                 let content = &crate::sticker_msgs::dm_body(*message_id, sticker.as_ref(), content);
-                // The author's avatar rides the frame: register it so the DM
-                // pane's rows (and the rail) draw it instead of the initial.
-                crate::auth::remember_avatar(author_username.as_str(), author_avatar.clone());
-                crate::auth::remember_avatar_decoration(author_username.as_str(), author_decoration.clone());
                 // A message in a DM this client has never seen (the other
                 // person just started it) means the list is stale: refetch it
                 // so the new row shows up live.

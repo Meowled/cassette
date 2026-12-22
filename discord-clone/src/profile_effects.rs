@@ -180,7 +180,6 @@ pub fn ProfileEffects() -> Element {
             match result {
                 Ok(saved) => {
                     crate::auth::remember_avatar_decoration(&crate::auth::current_username(), saved.clone());
-                    crate::mentions::names_changed();
                     decoration.set(saved);
                 }
                 Err(e) => error.set(e),

@@ -134,8 +134,6 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                 server_id,
                 author_id,
                 author_username,
-                author_avatar,
-                author_decoration,
                 content,
                 created_at,
                 edited_at,
@@ -146,7 +144,7 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                 attachments,
                 embeds,
                 sticker,
-                seq: _,
+                ..
             }) = frame
             {
                 // A sticker message has no text: its row shows the sticker.
@@ -157,12 +155,8 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                 // The server resolved the author's username for the frame
                 // (`WsServerMsg::Message.author_username`), so the row shows a
                 // real name instead of an id. `author_id` still rides along for
-                // the "@me / self" checks below. The author's avatar rides the
-                // same frame and lands in the shared registry, so the row's
-                // avatar chip and the member list can draw it.
+                // the "@me / self" checks below.
                 let label = author_username.clone();
-                crate::auth::remember_avatar(label.as_str(), author_avatar.clone());
-                crate::auth::remember_avatar_decoration(label.as_str(), author_decoration.clone());
                 // Push the full 6-tuple: the wire `message_id` + the optional
                 // `edited_at` (epoch millis -> secs, like `created_at`) ride
                 // along so the row's edit affordance and "(edited)" marker can
@@ -610,17 +604,7 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                     );
                 }
             }
-            if let Some(discord_server::server_settings::WsServerMsg::ProfileChanged {
-                username,
-                display_name,
-                avatar_decoration,
-                ..
-            }) = frame
-            {
-                crate::auth::remember_display_name(username, display_name.clone());
-                crate::auth::remember_avatar_decoration(username, avatar_decoration.clone());
-                crate::mentions::names_changed();
-                live_revision.set(live_revision.get() + 1);
+            if let Some(discord_server::server_settings::WsServerMsg::ProfileChanged { .. }) = frame {
                 if let Some(sid) = member_server.get() {
                     runtime_core::spawn_then_in(
                         &crate::app::shell_alive(),

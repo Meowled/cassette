@@ -2,7 +2,6 @@
 //! Split out of `app.rs`; `use super::*` keeps app.rs's imports and shared
 //! colors/helpers in scope.
 
-use crate::avatar_chip::AvatarFrame;
 use crate::theme;
 use super::*;
 
@@ -45,22 +44,9 @@ pub(super) fn user_panel(
     switch(
         move || (user_status.get(), joined_voice.get()),
         move |(status, joined): &(Status, Option<(u32, u32)>)| {
-            // Real signed-in identity: when genuinely logged in (not guest), the
-            // backend's username was stored in `CURRENT_USERNAME` at login and
-            // outlives this screen. Guest mode leaves it empty, so the strip
-            // shows no name and a theme-tinted avatar chip.
-            let real_name = crate::auth::current_username();
-            let username = signal(real_name.clone());
-            // When the signed-in account has an uploaded avatar (shared
-            // client registry, fed by login / `list_members`), the profile
-            // strip's chip draws the image instead of the initial. Read
-            // before `real_name` moves into the display-name branch below.
-            let avatar_img = crate::auth::avatar_for(real_name.as_str());
-            let display_name = if !real_name.is_empty() {
-                crate::auth::shown_name(&real_name)
-            } else {
-                String::new()
-            };
+            // The signed-in account: sign-in stores its username, which
+            // outlives this screen.
+            let username = crate::auth::current_username();
             let voice_connected = joined.is_some();
             let panel_style = StyleRules {
                 // The status menu floats above the panel.
@@ -82,23 +68,6 @@ pub(super) fn user_panel(
                 flex_direction: Some(FlexDirection::Row),
                 flex_wrap: Some(FlexWrap::Wrap),
                 align_items: Some(AlignItems::Center),
-                ..Default::default()
-            };
-            let avatar_style = StyleRules {
-                width: Some(px(32.0)),
-                height: Some(px(32.0)),
-                position: Some(Position::Relative),
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
-                background: Some(col(theme::ACCENT)),
-                // Fixed 32px circle: never squeeze it when the row is tight.
-                flex_shrink: Some(grow(0.0)),
-                ..rounded(16.0)
-            };
-            let initial_style = StyleRules {
-                font_size: Some(px(14.0)),
-                font_weight: Some(FontWeight::Bold),
-                color: Some(col(TEXT)),
                 ..Default::default()
             };
             // The shared 10px presence dot, ring cut out in the panel's own
@@ -125,9 +94,6 @@ pub(super) fn user_panel(
                 max_lines: Some(1u32),
                 ..Default::default()
             };
-            let initial = display_name.chars().next().unwrap_or(' ').to_string();
-            let name = display_name;
-
             // The name/status pair always shows the presence status; a call gets its own strip above this row.
             let second_line = {
                     let status_style = StyleRules {
@@ -211,30 +177,6 @@ pub(super) fn user_panel(
             // the avatar only (not the whole row) so the Leave button keeps
             // its own region while connected.
             let menu_toggle = status_menu;
-            // When the signed-in account has an uploaded avatar, the image
-            // takes the place of the initial circle (same 32px circle,
-            // cover-cropped). Either one sits under the status dot.
-            let chip = if let Some(url) = avatar_img {
-                ui! {
-                    image(
-                        src = crate::auth::media_url(url.clone()),
-                        alt = "Your avatar",
-                        style = StyleRules {
-                            width: Some(px(32.0)),
-                            height: Some(px(32.0)),
-                            flex_shrink: Some(grow(0.0)),
-                            object_fit: Some(ObjectFit::Cover),
-                            ..rounded(16.0)
-                        },
-                    )
-                }
-            } else {
-                ui! {
-                    view(style = avatar_style) {
-                        text(style = initial_style) { initial }
-                    }
-                }
-            };
             let avatar = ui! {
                 view(style = StyleRules {
                     width: Some(px(32.0)),
@@ -243,7 +185,7 @@ pub(super) fn user_panel(
                     flex_shrink: Some(grow(0.0)),
                     ..rounded(16.0)
                 }, test_id = "user-panel-avatar") {
-                    AvatarFrame(name = username.get(), size = 32.0_f32) { chip }
+                    { crate::avatar_chip::avatar_chip(&username, theme::ACCENT, 32.0) }
                     { dot }
                 }
                 .on_touch(move |ev| {
@@ -587,8 +529,7 @@ pub(super) fn user_panel(
                             text(style = name_style) {
                                 move || {
                                     crate::mentions::revision();
-                                    let u = username.get();
-                                    if u.is_empty() { name.clone() } else { crate::auth::shown_name(&u) }
+                                    crate::auth::shown_name(&username)
                                 }
                             }
                             second_line

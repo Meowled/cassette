@@ -92,8 +92,8 @@ pub(crate) fn fold(event: Event, seq: u64) -> bool {
     };
     match step {
         Step::Apply => {
-            let mut world = state().lock().unwrap_or_else(move |p| p.into_inner());
-            world.apply(&event);
+            state().lock().unwrap_or_else(move |p| p.into_inner()).apply(&event);
+            remember(people_in(&event));
             true
         },
         Step::Duplicate => false,
@@ -117,8 +117,31 @@ pub(crate) fn take_gap() -> bool {
 
 /// Replace the state wholesale and set the cursor to the snapshot's sequence.
 pub(crate) fn take_snapshot(world: State, seq: u64) {
+    remember(world.users.values());
     *state().lock().unwrap_or_else(move |p| p.into_inner()) = world;
     *cursor().lock().unwrap_or_else(move |p| p.into_inner()) = Cursor::at(seq);
+}
+
+/// Everyone `event` describes. The ones it only names by id are in the state already.
+fn people_in(event: &Event) -> &[User] {
+    match event {
+        Event::UserUpdated { user } | Event::MemberJoined { user, .. } | Event::RelationChanged { user, .. } => std::slice::from_ref(user),
+        Event::MeUpdated { me } => std::slice::from_ref(&me.user),
+        Event::SpaceUpserted { users, .. } => users,
+        _ => &[],
+    }
+}
+
+/// Put `users` in the client's people registry, which every avatar and name on screen is drawn from. Done here, as the state
+/// takes them in, so a person looks right wherever they show and whichever screen asked first.
+fn remember<'a>(users: impl IntoIterator<Item = &'a User>) {
+    crate::auth::remember_people(users.into_iter().map(|user| {
+        (user.handle.clone(), crate::auth::Person {
+            avatar: user.avatar.clone(),
+            display_name: display_of(user.clone()),
+            decoration: user.avatar_decoration.clone(),
+        })
+    }));
 }
 
 pub(crate) fn drop_state() {
@@ -571,10 +594,8 @@ pub(crate) fn reaction(added: bool, channel: Id, message: Id, user: Id, emoji: S
 /// (`new: false` for history). Author name and reactions cross through the
 /// reducer state and the id table.
 ///
-/// Who wrote a message, as the client's registries want to hear it: the handle, the avatar and the decoration, read from
-/// the reducer's users. An author the state does not know yet is named by id and has neither. The avatar and the
-/// decoration must ride the frame: the client registers whatever a message frame says about its author, and a frame that
-/// says "none" erases the picture the roster had already given (the chat rows then fall back to the initial circle).
+/// Who wrote a message, as its frame names them: the handle, the avatar and the decoration, read from the reducer's
+/// users. An author the state does not know yet is named by id and has neither.
 pub(crate) fn author_of(world: &State, author: Id) -> (String, Option<String>, Option<String>) {
     match world.users.get(&author) {
         Some(user) => (user.handle.clone(), user.avatar.clone(), user.avatar_decoration.clone()),
@@ -1398,10 +1419,60 @@ mod tests {
         assert_eq!(frames_for(Event::Read { channel: uid(10), last_read: uid(100) }).len(), 0);
     }
 
+    /// Someone the way the server describes them: a picture, a display name and a decoration.
+    fn person(n: u128, handle: &str) -> User {
+        User {
+            id: uid(n),
+            handle: handle.to_string(),
+            display_name: format!("The {handle}"),
+            avatar: Some(format!("/f/{handle}/one")),
+            bio: String::new(),
+            avatar_decoration: Some("halo".to_string()),
+            profile_effect: None,
+        }
+    }
+
+    #[test]
+    fn everyone_in_a_snapshot_is_known_by_picture_name_and_decoration() {
+        let _one_at_a_time = fold_tests();
+        let mut world = State::default();
+        for (n, handle) in [(71, "snap_ann"), (72, "snap_ben")] {
+            world.users.insert(uid(n), person(n, handle));
+        }
+        take_snapshot(world, 0);
+        for handle in ["snap_ann", "snap_ben"] {
+            assert_eq!(crate::auth::avatar_for(handle), Some(format!("/f/{handle}/one")));
+            assert_eq!(crate::auth::avatar_decoration_for(handle), Some("halo".to_string()));
+            assert_eq!(crate::auth::shown_name(handle), format!("The {handle}"));
+        }
+        drop_state();
+    }
+
+    #[test]
+    fn a_profile_change_is_known_as_soon_as_it_folds() {
+        let _one_at_a_time = fold_tests();
+        take_snapshot(State::default(), 0);
+        let mut changed = person(73, "fold_cat");
+        assert!(fold(Event::UserUpdated { user: changed.clone() }, 1));
+        assert_eq!(crate::auth::avatar_for("fold_cat"), Some("/f/fold_cat/one".to_string()));
+        // A new picture replaces the old one; taking the decoration off and going by the handle again clear theirs.
+        changed.avatar = Some("/f/fold_cat/two".to_string());
+        changed.avatar_decoration = None;
+        changed.display_name = "fold_cat".to_string();
+        assert!(fold(Event::UserUpdated { user: changed }, 2));
+        assert_eq!(crate::auth::avatar_for("fold_cat"), Some("/f/fold_cat/two".to_string()));
+        assert_eq!(crate::auth::avatar_decoration_for("fold_cat"), None);
+        assert_eq!(crate::auth::shown_name("fold_cat"), "fold_cat");
+        // Someone who arrives with a friend request, or by joining, is known too.
+        assert!(fold(Event::RelationChanged { user: person(74, "fold_dee"), relation: Some(Relation::Incoming) }, 3));
+        assert_eq!(crate::auth::avatar_for("fold_dee"), Some("/f/fold_dee/one".to_string()));
+        assert!(fold(Event::MemberJoined { space: uid(3), user: person(75, "fold_eli"), member: Member { roles: Vec::new(), joined_at: 0 } }, 4));
+        assert_eq!(crate::auth::avatar_for("fold_eli"), Some("/f/fold_eli/one".to_string()));
+        drop_state();
+    }
+
     #[test]
     fn a_message_author_carries_their_avatar_and_decoration() {
-        // A message frame is registered by the client as the truth about its author: with no avatar on it the picture the
-        // roster gave would be erased and the chat rows would draw the initial circle.
         let mut world = State::default();
         world.users.insert(uid(7), User { id: uid(7), handle: "al".to_string(), display_name: "Al".to_string(), avatar: Some("/media/al.png".to_string()), bio: "".to_string(), avatar_decoration: Some("halo".to_string()), profile_effect: None });
         world.users.insert(uid(8), User { id: uid(8), handle: "bo".to_string(), display_name: "Bo".to_string(), avatar: None, bio: "".to_string(), avatar_decoration: None, profile_effect: None });

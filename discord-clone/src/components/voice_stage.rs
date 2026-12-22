@@ -143,10 +143,7 @@ pub fn VoiceStage(
                         })
                         .with_style(StyleRules { width: Some(pct(100.0)), height: Some(pct(100.0)), ..Default::default() })
                         .into(),
-                        None => match u.avatar_url.as_deref() {
-                            Some(url) if !url.is_empty() => crate::avatar_chip::avatar_chip_url(&u.username, url, 84.0),
-                            _ => crate::avatar_chip::avatar_chip(&u.username, theme::ACCENT, 84.0),
-                        },
+                        None => crate::avatar_chip::avatar_chip(&u.username, theme::ACCENT, 84.0),
                     };
                     let name = u.username.clone();
                     let label = ui! {

@@ -28,6 +28,8 @@ struct Ctx {
     perms: Option<MyPermissions>,
     /// Bumped when `perms` changes, so reactive reads of [`can`] redraw.
     perms_rev: Option<Signal<u32>>,
+    /// Bumped when how someone looks changes (see [`people_revision`]).
+    people_rev: Option<Signal<u32>>,
     /// The open channel, for [`can_here`].
     channel: Option<Signal<Option<i64>>>,
     roles: RolesSnapshot,
@@ -48,10 +50,13 @@ fn with<R>(f: impl FnOnce(&mut Ctx) -> R) -> R {
 }
 
 fn bump() {
-    if let Some(rev) = with(|c| {
+    let rev = with(|c| {
         c.names_version += 1;
         c.rev
-    }) {
+    });
+    // A name can be recorded on the login screen, where the last shell's
+    // signals are gone.
+    if let Some(rev) = rev.filter(|rev| rev.is_alive()) {
         rev.set(rev.get() + 1);
     }
 }
@@ -69,12 +74,29 @@ pub fn revision() -> u32 {
     with(|c| c.rev).map(|rev| rev.get()).unwrap_or(0)
 }
 
+/// Read the people revision, so a reactive closure that calls this redraws
+/// when anyone's picture, display name or decoration changes. Unlike
+/// [`revision`], a new message does not move it.
+pub fn people_revision() -> u32 {
+    with(|c| c.people_rev).filter(|rev| rev.is_alive()).map(|rev| rev.get()).unwrap_or(0)
+}
+
+/// Redraw everything that shows how a person looks (the people registry in
+/// `crate::auth` calls this when an entry changes).
+pub fn people_changed() {
+    if let Some(rev) = with(|c| c.people_rev).filter(|rev| rev.is_alive()) {
+        rev.update(|n| n + 1);
+    }
+}
+
 /// The message list's revision signal, bumped whenever roles change.
 pub fn install(rev: Signal<u32>) {
     let perms_rev = runtime_core::signal(0u32);
+    let people_rev = runtime_core::signal(0u32);
     with(|c| {
         c.rev = Some(rev);
         c.perms_rev = Some(perms_rev);
+        c.people_rev = Some(people_rev);
     });
 }
 
@@ -148,9 +170,6 @@ fn set_members(server_id: Option<i64>, members: &[discord_server::server_setting
 /// first roster for a server (entering it from the rail, creating it, a
 /// refresh) also fetches its roles and the signed-in user's permissions.
 pub fn members_loaded(server_id: i64, members: &[discord_server::server_settings::MemberInfo]) {
-    for m in members {
-        crate::auth::remember_display_name(&m.username, m.display_name.clone());
-    }
     let switched = set_members(Some(server_id), members);
     bump();
     if switched {
