@@ -91,6 +91,9 @@ pub(super) struct ShellState {
     pub(super) notif_level: Signal<u32>,
     pub(super) notif_mode: Signal<bool>,
     pub(super) on_dm_message: Rc<dyn Fn(i64)>,
+    /// The conversation in front of the user: the open channel or the open
+    /// direct conversation, `None` while another screen covers it.
+    pub(super) on_screen: Memo<Option<i64>>,
     pub(super) pending_attachment: Signal<Vec<StagedFile>>,
     pub(super) picker: Signal<Option<MessageKey>>,
     pub(super) pinned_count: Signal<i64>,
@@ -117,7 +120,6 @@ pub(super) struct ShellState {
     pub(super) reactions: Rc<RefCell<ReactionMap>>,
     pub(super) reply_ctx: Signal<Option<(String, String)>>,
     pub(super) reply_target: Signal<Option<i64>>,
-    pub(super) send_failed: Signal<bool>,
     pub(super) shortcuts_mode: Signal<bool>,
     pub(super) sidebar_width: Signal<f32>,
     pub(super) ss_add_user_id: Signal<String>,

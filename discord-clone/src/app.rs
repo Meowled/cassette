@@ -35,8 +35,8 @@ use std::rc::Rc;
 use runtime_core::{
     after_ms_detached, AlignItems, AlignSelf, Cursor, Element,
     FlexDirection, FlexWrap, FontFamily, FontWeight, JustifyContent, KeyEvent, KeyOutcome, Overflow,
-    PanEvent, PanRecognizer, Position, Ref, Signal, StyleRules,
-    TextAlign, TextTransform, Tokenized, TouchEvent, TouchPhase, TouchResponse, ViewHandle, memo,
+    Memo, PanEvent, PanRecognizer, Position, Ref, Signal, StyleRules,
+    TextAlign, TextAreaHandle, TextTransform, Tokenized, TouchEvent, TouchPhase, TouchResponse, ViewHandle, memo,
     pan, signal, switch, ui, viewport_size, ObjectFit,
 };
 use runtime_core::icon;
@@ -60,7 +60,6 @@ use crate::data::Status;
 
 use crate::timeout_duration_picker::TimeoutDurationPicker;
 use crate::verified_badge::VerifiedBadge;
-use crate::send_failed_indicator::SendFailedIndicator;
 use crate::message_scroller::{Follow, MessageScroller};
 use crate::staged_files::StagedFile;
 use crate::toast::Toasts;
@@ -110,6 +109,7 @@ mod popups;
 mod sidebar;
 mod messages;
 pub(crate) mod drafts;
+pub(crate) mod outbox;
 mod jump;
 mod unread;
 
@@ -549,13 +549,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let user_status: Signal<Status> = signal(Status::Online);
     // The status menu the user panel's avatar opens.
     let status_menu: Signal<bool> = signal(false);
-    // A send failed: `true` = the most recent live send was rejected by the
-    // backend (the gateway replies with an `Error` frame, handled below in
-    // `gateway_incoming_effect`). The "Failed to send - Retry" banner above the
-    // composer reads this; clicking it clears the signal to dismiss the banner
-    // (the user resends to retry). Pure UI state — the gateway `send` itself is
-    // fire-and-forget, so this is the app's signal for a failed send.
-    let send_failed: Signal<bool> = signal(false);
     // Mic-mute / deafen / camera / screen-share toggles for the user panel's
     // voice-action icon row. Pure local UI state, owned here and passed into
     // `user_panel`; the mic swaps to a slashed glyph when muted, deafen
@@ -1340,6 +1333,21 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let join_busy: Signal<bool> = signal(false);
 
     // Everything the section builders below read, gathered once.
+    let on_screen = memo(move || {
+        let covered = notif_mode.get()
+            || profile_mode.get()
+            || shortcuts_mode.get()
+            || live_invite_mode.get()
+            || pinned_panel_open.get()
+            || mobile::hidden(mobile::Pane::Chat);
+        if covered {
+            None
+        } else if live_dm_mode.get() {
+            live_dm_active.get().filter(|_| !friends_open.get())
+        } else {
+            active_live_channel.get().filter(|_| voice_stage.get().is_none())
+        }
+    });
     let s = ShellState {
         user_popup: user_popup.clone(),
         blocked_users: blocked_users.clone(),
@@ -1444,6 +1452,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
         notif_level: notif_level.clone(),
         notif_mode: notif_mode.clone(),
         on_dm_message: on_dm_message.clone(),
+        on_screen,
         pending_attachment: pending_attachment.clone(),
         picker: picker.clone(),
         pinned_count: pinned_count.clone(),
@@ -1464,7 +1473,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         reactions: reactions.clone(),
         reply_ctx: reply_ctx.clone(),
         reply_target: reply_target.clone(),
-        send_failed: send_failed.clone(),
         shortcuts_mode: shortcuts_mode.clone(),
         sidebar_width: sidebar_width.clone(),
         ss_add_user_id: ss_add_user_id.clone(),
@@ -1477,7 +1485,9 @@ fn app_shell(authed: Signal<bool>) -> Element {
         user_status: user_status.clone(),
         status_menu,
     };
-    // Before any section builds its rows: they read `popups::msg_menu`.
+    // Before any section builds its rows: they read the outbox, and
+    // `popups::msg_menu`.
+    outbox::install(on_screen);
     let popups::PopupsParts { catcher_el: popup_catcher_el, exclusive_el: popup_exclusive_el } = popups::build(&s);
 
     let gateway_effects::GatewayEffectsParts { gateway_incoming_effect, mention_reset_effect } = gateway_effects::build(&s);

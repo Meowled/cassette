@@ -349,14 +349,17 @@ pub fn join_by_code(app: &mut App, code: &str) {
     app.set_timeout(WAIT);
 }
 
-/// Send one message through the composer and wait for its row, retrying
-/// while the chat's send route throttles (messages.rs's filler loop does
-/// the same against RWND's limits).
+/// Send one message through the composer and wait for the server's copy of
+/// it: before that, the message shows in a row of its own (`msg-unsent`).
+/// Presses "Try again" while the chat's send route throttles.
 pub fn send(app: &mut App, body: &str) {
+    app.test_id("composer").fill(&body);
+    app.test_id("composer").press_key("Enter");
     let landed = eventually(60, move || {
-        app.test_id("composer").fill(&body);
-        app.test_id("composer").press_key("Enter");
-        eventually(8, || app.text(&body).count() > 0)
+        if app.test_id("unsent-retry").count() > 0 {
+            app.test_id("unsent-retry").click();
+        }
+        app.text(&body).within(Selector::test_id("msg-row")).count() > 0
     });
     assert!(landed, "the message never landed: {body}");
 }
@@ -621,9 +624,10 @@ fn a_opens_a_dm_with_b_that_delivers_to_both(_app: &mut App) {
     shot(&mut browser_a.app, "chat-dm-a");
 
     // The script's (i2): the DM message is stored (DM channels sit outside
-    // any space on this backend, so the body match names the DM row).
-    assert_eq!(db_row(&format!("select count(m.id) from messages m where m.body = {}",
-        q(dm))), "1", "the DM message is stored on the chat database");
+    // any space on this backend, so the body match names the DM row). It shows
+    // from the moment it is sent, so the row can come a little later.
+    let stored = || db_row(&format!("select count(m.id) from messages m where m.body = {}", q(dm)));
+    assert!(eventually(10, || stored() == "1"), "the DM message is not stored on the chat database");
 
     // (i3)/(i4): B's browser sees the conversation in their DM list with
     // A's message in it, live.
@@ -2049,7 +2053,8 @@ fn a_nothing_level_hides_both_the_dot_and_the_mention_count(_app: &mut App) {
     browser_a.app.test_id("composer").fill(&quiet);
     browser_a.app.test_id("composer").press_key("Enter");
     browser_a.app.text("shows no mark").assert_visible();
-    assert_eq!(db_row(&format!("select count(m.id) from messages m where m.channel_id = {} and cardinality(m.mentions) > 0", q(&general))), "2", "both mentions are stored on the chat database");
+    let mentions = || db_row(&format!("select count(m.id) from messages m where m.channel_id = {} and cardinality(m.mentions) > 0", q(&general)));
+    assert!(eventually(10, || mentions() == "2"), "both mentions are not stored on the chat database");
     assert!(eventually(30, || browser_b.app.test_id("unread-side-pill").count() == 0
         && browser_b.app.test_id("unread-count-badge").count() == 0),
         "the nothing level painted a mark for the new mention");

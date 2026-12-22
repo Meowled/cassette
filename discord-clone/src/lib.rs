@@ -119,8 +119,8 @@ mod avatar_chip;
 mod link_embed_preview;
 #[path = "components/timeout_duration_picker.rs"]
 mod timeout_duration_picker;
-#[path = "components/send_failed_indicator.rs"]
-mod send_failed_indicator;
+#[path = "components/unsent_message.rs"]
+mod unsent_message;
 #[path = "components/pinned_messages_panel.rs"]
 mod pinned_messages_panel;
 #[path = "components/toast.rs"]

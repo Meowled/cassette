@@ -11,6 +11,7 @@ use runtime_core::{
     Signal, StyleRules, TouchPhase, TouchResponse,
 };
 
+use crate::app::outbox;
 use crate::controls::{button_view, ButtonKind};
 use crate::dms::Dm;
 use crate::live_dm_view::LiveDmMsg;
@@ -123,6 +124,16 @@ pub(crate) fn dm_title(dm: &Dm) -> String {
 pub(crate) fn load_history(dm_id: i64, msgs: Rc<RefCell<Vec<LiveDmMsg>>>, rev: Signal<u32>) {
     runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::list_dm_messages(dm_id, None), move |result| {
         if let Ok(history) = result {
+            for m in history.iter().filter(|m| m.author_id == me()) {
+                outbox::came_back(outbox::Echo {
+                    conversation: dm_id,
+                    id: m.message_id,
+                    text: m.content.clone(),
+                    sticker: m.sticker.as_ref().map(|s| s.id),
+                    files: 0,
+                    at: m.created_at / 1000,
+                });
+            }
             let mut buf = msgs.borrow_mut();
             buf.clear();
             buf.extend(history.into_iter().map(|m| {

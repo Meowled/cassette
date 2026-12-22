@@ -11,7 +11,7 @@ pub(super) struct GatewayEffectsParts {
 }
 
 pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
-    let ShellState { active_live_channel, active_live_server, friends_open, friends_snap, gateway, joined_voice, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_dm_active, live_dm_mode, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_servers, live_typing, live_typing_rev, live_unread, live_unread_rev, unread_channel_server, live_voice_roster, live_voice_rev, load_busy, notif_level, reaction_rev, reactions, send_failed, user_status, authed, user_popup, user_profile, blocked_users, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, friends_open, friends_snap, gateway, joined_voice, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_dm_active, live_dm_mode, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_servers, live_typing, live_typing_rev, live_unread, live_unread_rev, unread_channel_server, live_voice_roster, live_voice_rev, load_busy, notif_level, reaction_rev, reactions, user_status, authed, user_popup, user_profile, blocked_users, .. } = s.clone();
     let popup_ctx = user_popups::UserPopupCtx {
         popup: user_popup,
         profile: user_profile,
@@ -91,15 +91,9 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
     let my_id = crate::auth::CURRENT_USER_ID.load(std::sync::atomic::Ordering::SeqCst);
     let typing_buf = live_typing.clone();
     let typing_rev = live_typing_rev.clone();
-    // A send failure: an `Error` frame from the backend (the server answers a
-    // failed `Send` / `EditMessage` / `DeleteMessage` on this socket) sets
-    // `send_failed` so the "Failed to send - Retry" banner above the composer
-    // appears. A successful send is echoed as a `Message` frame instead, which
-    // is handled above — so only a genuine failure flips this.
-    let send_failed_sig = send_failed.clone();
     // Scrollback markers: cleared/set by the page's `WsServerMsg::History`
     // frame (see the `History` arm below). Cloned so the `move` closure owns
-    // them (same idiom as `send_failed_sig`).
+    // them.
     let load_busy_sig = load_busy.clone();
     let has_more_sig = has_more_earlier.clone();
     let presence_buf = live_presence.clone();
@@ -163,6 +157,7 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                 else {
                     continue;
                 };
+                let text = content;
                 // A sticker message has no text: its row shows the sticker.
                 let content = &crate::sticker_msgs::channel_body(*message_id, sticker.as_ref(), content);
                 crate::embeds::set(*message_id, embeds.clone());
@@ -205,6 +200,16 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                 // Bump the revision only when a message actually landed — a pure
                 // dedup (re-delivery) is a no-op that must not force a rebuild.
                 landed |= changed;
+                if changed && *author_id == me {
+                    outbox::came_back(outbox::Echo {
+                        conversation: *channel_id,
+                        id: *message_id,
+                        text: text.clone(),
+                        sticker: sticker.as_ref().map(|s| s.id),
+                        files: attachments.len(),
+                        at: if *new { crate::data::now_secs() } else { *created_at / 1000 },
+                    });
+                }
                 // Persist the frame's attachments for the row renderer (the
                 // same frames — history pages AND live fan-out — carry the
                 // persisted `MessageAttachment` lists from the server).
@@ -310,6 +315,16 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                 dm_id, author_id, author_username, content, sticker, message_id, ..
             }) = frame
             {
+                if *author_id == crate::auth::CURRENT_USER_ID.load(std::sync::atomic::Ordering::SeqCst) {
+                    outbox::came_back(outbox::Echo {
+                        conversation: *dm_id,
+                        id: *message_id,
+                        text: content.clone(),
+                        sticker: sticker.as_ref().map(|s| s.id),
+                        files: 0,
+                        at: crate::data::now_secs(),
+                    });
+                }
                 let reading = live_dm_mode.get()
                     && !friends_open.get()
                     && !mobile::hidden(mobile::Pane::Chat)
@@ -721,11 +736,6 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                     has_more_sig.set(*has_more);
                 }
             }
-            // A backend error (a rejected `Send` / `EditMessage` / `DeleteMessage`
-            // — see `message_gateway`, which answers failures on this socket):
-            // set `send_failed` so the "Failed to send - Retry" banner above the
-            // composer shows. A successful send is echoed as a `Message` frame
-            // (handled above), so only a real failure flips this.
             // The channel's whole voice roster just changed: record it so the
             // sidebar draws the connected names under the row, and if the acting
             // user dropped from the roster of the voice channel they are shown
@@ -744,11 +754,13 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                     _ => {},
                 }
             }
+            // Something asked of the backend failed: an edit, a delete, a page
+            // of history, a status. Or the session is over.
             if let Some(discord_server::server_settings::WsServerMsg::Error { reason, .. }) = frame {
                 if reason == crate::backend::SIGNED_OUT {
                     crate::app::session_expired(authed);
                 } else {
-                    send_failed_sig.set(true);
+                    crate::toast::failed(reason);
                 }
             }
             ui! {

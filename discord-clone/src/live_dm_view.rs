@@ -1,8 +1,8 @@
 //! `live_dm_view` — the LIVE direct-messages surface: a list of the
 //! signed-in user's real DM conversations (fetched from the backend's
-//! `list_dms`) plus a conversation view with a working composer (sends via
-//! `send_dm_message`) and a "Find or start a conversation" search that
-//! starts a DM with a friend or a member of the open server (`start_dm`).
+//! `list_dms`) plus a conversation view with a working composer and a "Find
+//! or start a conversation" search that starts a DM with a friend or a member
+//! of the open server (`start_dm`).
 //!
 //! This is separate from the mock `dm_view` module (which renders the
 //! `&'static` data in `crate::data`) and is a *new, independent* entry
@@ -20,11 +20,9 @@
 //! - Rows reuse `crate::app::message_row` for visual consistency with the
 //!   live channel message list.
 //!
-//! Sending: the composer calls `send_dm_message`, and the message appears
-//! through the realtime gateway's inbound `WsServerMsg::DmMessage` handling
-//! (see `dm_incoming_effect` below) — the same "server echoes it back as a
-//! frame, the effect buffers and bumps the revision" path as the live
-//! channel composer in `app.rs`.
+//! Sending: the composer hands the message to `crate::app::outbox`, which
+//! shows it until the server's copy arrives as a `WsServerMsg::DmMessage`
+//! frame (see `dm_incoming_effect` below), as in a channel.
 
 use crate::theme;
 use std::cell::RefCell;
@@ -34,18 +32,18 @@ use std::rc::Rc;
 use runtime_core::primitives::portal::ElementSide;
 use runtime_core::{
     AlignItems, Element, FlexDirection, FontWeight, JustifyContent, KeyEvent,
-    KeyOutcome, Memo, Overflow, Position, Signal, StyleRules, Tokenized,
+    KeyOutcome, Memo, Overflow, Position, Ref, Signal, StyleRules, TextInputHandle, Tokenized,
     TouchEvent, TouchPhase, TouchResponse, component, fragment, icon, memo,
     signal, switch, ui,
 };
 
-use crate::app::{drafts, format_full_when, format_when, message_row, row_key, same_group};
+use crate::app::{drafts, format_full_when, format_when, message_row, outbox, row_key, same_group};
 use crate::dms::Dm;
 use crate::gif_picker::{GifPicker, gif_button};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::message_scroller::{Follow, MessageScroller};
 use crate::sticker_picker::{StickerPicker, StickerButton};
-use crate::send_failed_indicator::SendFailedIndicator;
+use crate::unsent_message::UnsentMessage;
 use crate::style_helpers::{col, pct, px, section_label, rounded};
 
 // --- palette -----------------------------------------------------------------
@@ -151,15 +149,6 @@ fn dm_matches(candidates: &[(i64, String)], query: &str, limit: usize) -> Vec<(i
         .take(limit)
         .cloned()
         .collect()
-}
-
-/// The restore decision for a failed DM send: the draft goes back into the
-/// composer only when the send failed, the composer is still empty (the user
-/// has not retyped in the meantime), and the same conversation is still open
-/// — so a late error never overwrites a new draft or another conversation's
-/// box.
-fn restores_failed_draft(failed: bool, composer_empty: bool, same_open: bool) -> bool {
-    failed && composer_empty && same_open
 }
 
 /// "Find or start a conversation" at the top of the DM list: typing filters
@@ -285,7 +274,7 @@ fn live_dm_find_row(
 
 #[cfg(test)]
 mod dm_find_tests {
-    use super::{dm_candidates, dm_matches, restores_failed_draft};
+    use super::{dm_candidates, dm_matches};
 
     fn member(user_id: i64, username: &str) -> crate::moderation::MemberInfo {
         crate::moderation::MemberInfo {
@@ -318,14 +307,6 @@ mod dm_find_tests {
         assert_eq!(dm_matches(&all, "a", 2).len(), 2);
         assert!(dm_matches(&all, "zz", 8).is_empty());
     }
-
-    #[test]
-    fn a_failed_send_restores_only_an_empty_box_of_the_open_conversation() {
-        assert!(restores_failed_draft(true, true, true));
-        assert!(!restores_failed_draft(false, true, true));
-        assert!(!restores_failed_draft(true, false, true));
-        assert!(!restores_failed_draft(true, true, false));
-    }
 }
 
 #[cfg(test)]
@@ -342,7 +323,7 @@ mod tests {
 
     fn rows(buf: &[LiveDmMsg], blocked: &[&str], shown: &[i64]) -> Vec<DmRow> {
         let blocked: Vec<String> = blocked.iter().map(|b| b.to_string()).collect();
-        dm_rows(buf, &blocked, shown, None, 0, 0)
+        dm_rows(buf, &[], "amy", &blocked, shown, None, 0, 0)
     }
 
     /// Each row as its message ids, with a `+` where it joins the row above.
@@ -351,6 +332,7 @@ mod tests {
             .map(|row| match row {
                 DmRow::Hidden(ids) => format!("hidden {ids:?}"),
                 DmRow::Message { id, grouped, .. } => format!("{}{id}", if *grouped { "+" } else { "" }),
+                DmRow::Unsent(row) => format!("unsent {}", row.body),
             })
             .collect()
     }
@@ -693,6 +675,8 @@ enum DmRow {
         /// Moves when names change, so that rows draw the new ones.
         names_rev: u64,
     },
+    /// A message of yours that the server does not have yet.
+    Unsent(outbox::UnsentRow),
 }
 
 impl DmRow {
@@ -709,16 +693,23 @@ impl DmRow {
                 *grouped,
                 card.map(crate::mentions::author_press),
             ),
+            DmRow::Unsent(row) => {
+                let row = row.clone();
+                ui! { UnsentMessage(row = row) }
+            }
         }
     }
 }
 
-/// The rows for the messages in `buf` (oldest first). Consecutive messages by
-/// one author share a header, and a run of messages from `blocked` people folds
-/// into one row until its ids are among `shown`. `card` is the person (user id,
-/// username) whose name opens their card.
+/// The rows for the messages in `buf` (oldest first), and after them those of
+/// `me` that are `unsent`. Consecutive messages by one author share a header,
+/// and a run of messages from `blocked` people folds into one row until its ids
+/// are among `shown`. `card` is the person (user id, username) whose name opens
+/// their card.
 fn dm_rows(
     buf: &[LiveDmMsg],
+    unsent: &[outbox::Waiting],
+    me: &str,
     blocked: &[String],
     shown: &[i64],
     card: Option<&(i64, String)>,
@@ -756,6 +747,11 @@ fn dm_rows(
     }
     if !hidden.is_empty() {
         rows.push(DmRow::Hidden(hidden));
+        above = None;
+    }
+    for message in unsent {
+        rows.push(DmRow::Unsent(message.row(me, above, now, names_rev)));
+        above = Some((me, message.sent()));
     }
     rows
 }
@@ -763,9 +759,6 @@ fn dm_rows(
 /// The open conversation: its title, its messages and the message box, with a
 /// group's member list beside them. Each part redraws by itself, so a message
 /// that arrives adds one row and leaves the others and the message box alone.
-///
-/// Sending calls `send_dm_message`; the message arrives back through the
-/// gateway's `DmMessage` frame, which `dm_incoming_effect` appends to `msgs`.
 fn live_dm_conversation(
     live_dms: Signal<Vec<Dm>>,
     active: Signal<Option<i64>>,
@@ -774,7 +767,6 @@ fn live_dm_conversation(
     picker: Signal<Option<crate::group_dm::Picker>>,
     members_open: Signal<bool>,
     blocked: Signal<Vec<crate::blocks::BlockedUser>>,
-    send_failed: Signal<bool>,
 ) -> Element {
     let open_dm = memo(move || {
         let open = active.get()?;
@@ -791,10 +783,12 @@ fn live_dm_conversation(
     // Blocked messages the reader chose to show, by id.
     let revealed: Signal<Vec<i64>> = signal(Vec::new());
     let rows = memo(move || {
-        let _ = (rev.get(), active.get(), crate::mentions::revision());
+        let _ = (rev.get(), crate::mentions::revision());
         let blocked: Vec<String> = blocked.get().into_iter().map(|b| b.username).collect();
         dm_rows(
             &msgs.borrow(),
+            &active.get().map(outbox::waiting_in).unwrap_or_default(),
+            &crate::auth::current_username(),
             &blocked,
             &revealed.get(),
             open_dm.get().as_ref().and_then(other_person).as_ref(),
@@ -824,7 +818,7 @@ fn live_dm_conversation(
                 if active.get().is_some() {
                     DmHeader(dm = open_dm, picker = picker, members_open = members_open)
                     DmMessages(rows = rows, follow = follow.clone(), revealed = revealed, rev = rev)
-                    DmComposer(active = active, follow = follow.clone(), send_failed = send_failed)
+                    DmComposer(active = active, follow = follow.clone())
                 } else {
                     DmHint(text = "Select a conversation", glyph = Some(icons_lucide::MESSAGE_CIRCLE))
                 }
@@ -1050,15 +1044,18 @@ fn DmTitle(#[prop(required)] dm: Dm) -> Element {
 fn DmComposer(
     #[prop(required)] active: Signal<Option<i64>>,
     #[prop(required)] follow: Follow,
-    #[prop(required)] send_failed: Signal<bool>,
 ) -> Element {
     let text: Signal<String> = signal(String::new());
     let gif_open: Signal<bool> = signal(false);
     let sticker_open: Signal<bool> = signal(false);
+    let field: Ref<TextInputHandle> = Ref::new();
     drafts::keep(
         active,
         move || drafts::Draft { text: text.get(), ..Default::default() },
         move |draft| text.set(draft.text),
+        move || {
+            field.with(|field| field.focus());
+        },
     );
     // Another conversation closes the pickers.
     runtime_core::effect!({
@@ -1066,10 +1063,9 @@ fn DmComposer(
         gif_open.set(false);
         sticker_open.set(false);
     });
-    let alive = runtime_core::ScopeAlive::current();
 
     let on_enter = {
-        let alive = alive.clone();
+        let follow = follow.clone();
         move |ev: &KeyEvent| {
             if ev.key != "Enter" || ev.shift || ev.ctrl || ev.alt || ev.meta {
                 return KeyOutcome::Default;
@@ -1081,38 +1077,25 @@ fn DmComposer(
             }
             text.set(String::new());
             follow.to_newest();
-            // A failed send shows the "Failed to send - Retry" banner, and puts
-            // the draft back while the box is still empty and the same
-            // conversation is still open, so a refusal never loses the message.
-            runtime_core::spawn_then_in(&alive, crate::backend::send_dm_message(cid, body.clone(), None), move |result| {
-                if result.is_err() {
-                    send_failed.set(true);
-                    if restores_failed_draft(true, text.get().is_empty(), active.get() == Some(cid)) {
-                        text.set(body);
-                    }
-                }
-            });
+            outbox::send(cid, drafts::Draft { text: body, ..Default::default() }, None);
             KeyOutcome::PreventDefault
         }
     };
 
     // A picked GIF or sticker is a message of its own; the typed draft stays.
-    let send_picked = move |body: String, sticker_id: Option<i64>| {
+    let send_picked = move |body: String, sticker: Option<&crate::backend::Sticker>| {
         gif_open.set(false);
         sticker_open.set(false);
         let Some(cid) = active.get() else { return };
-        runtime_core::spawn_then_in(&alive, crate::backend::send_dm_message(cid, body, sticker_id), move |result| {
-            if result.is_err() {
-                send_failed.set(true);
-            }
-        });
+        follow.to_newest();
+        outbox::send(cid, drafts::Draft { text: body, ..Default::default() }, sticker);
     };
     let on_gif: Rc<dyn Fn(discord_server::gifs::Gif)> = {
         let send = send_picked.clone();
         Rc::new(move |gif| send(discord_server::gifs::gif_message(&gif), None))
     };
     let on_sticker: Rc<dyn Fn(crate::backend::Sticker)> =
-        Rc::new(move |sticker| send_picked(String::new(), Some(sticker.id)));
+        Rc::new(move |sticker| send_picked(String::new(), Some(&sticker)));
 
     // The pickers float over the box's right end, as in a channel.
     let picker_style = StyleRules {
@@ -1137,11 +1120,12 @@ fn DmComposer(
             flex_shrink: Some(grow(0.0)),
             ..rounded(8.0)
         }) {
-            SendFailedIndicator(failed = send_failed)
             text_input(value = text, on_change = move |typed: String| text.set(typed), placeholder = "Message", style = StyleRules {
                 flex_grow: Some(grow(1.0)),
                 ..crate::style_helpers::text_field_style()
-            }, test_id = "live-dm-composer").on_key_down(on_enter)
+            }, test_id = "live-dm-composer")
+                .on_key_down(on_enter)
+                .bind(field)
             gif_button(gif_open, vec![sticker_open])
             if gif_open.get() {
                 view(style = picker_style.clone()) {
@@ -1161,11 +1145,10 @@ fn DmComposer(
 // --- gateway inbound ---------------------------------------------------------
 
 /// Watch the realtime gateway for inbound `WsServerMsg::DmMessage` frames and
-/// append them to the live DM message buffer. This is the client half of the
-/// send path: the composer calls `send_dm_message` and the server pushes the
-/// frame back to every participant (the sender included), so a freshly sent
-/// message — and any message the other participant sends — lands here,
-/// deduped on `message_id`, and the list rebuilds via `rev`.
+/// append them to the live DM message buffer. The server pushes each message to
+/// every participant (the sender included), so a freshly sent message — and any
+/// message the other participant sends — lands here, deduped on `message_id`,
+/// and the list rebuilds via `rev`.
 ///
 /// `frame_seq` must be `gateway.incoming()` (the per-frame value signal); this
 /// is the same "watch every frame" side-effect idiom as `app.rs`'s
@@ -1286,7 +1269,6 @@ pub fn live_dm_screen(
     presence: Rc<RefCell<HashMap<i64, String>>>,
     presence_rev: Signal<u32>,
     blocked: Signal<Vec<crate::blocks::BlockedUser>>,
-    send_failed: Signal<bool>,
     profile_entry: Rc<dyn Fn() -> Element>,
 ) -> Element {
     let effect = dm_incoming_effect(frame_seq, live_dms, active.clone(), msgs.clone(), rev.clone());
@@ -1315,7 +1297,6 @@ pub fn live_dm_screen(
                     picker,
                     members_open,
                     blocked,
-                    send_failed,
                 )
             }
         }

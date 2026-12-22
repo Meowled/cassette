@@ -102,7 +102,7 @@ pub(super) fn attachment_cell(a: &discord_server::server_settings::MessageAttach
 
 /// The files attached to one live message, in a row under its text and lined up
 /// with it (the same 66px inset as the reaction strip).
-pub(super) fn attachment_row(atts: &[discord_server::server_settings::MessageAttachment], col_w: f32) -> Element {
+pub(crate) fn attachment_row(atts: &[discord_server::server_settings::MessageAttachment], col_w: f32) -> Element {
     // `col_w` (the live chat column) replaces the fixed 520px single-image cap
     // so a lone image ends on the text column's right edge instead of leaving
     // a dead strip beside it; a pair keeps the smaller grid square so two can
@@ -1406,18 +1406,7 @@ pub(super) fn message_row_with_actions(
     // `Copy`, so each `move` handler captures its own copy; the `String`s are
     // cloned per press so the handlers stay `Fn`.
     let author_owned = author.to_string();
-    let snippet: String = if discord_server::gifs::gif_body(body).is_some() {
-        "GIF".to_string()
-    } else if let Some(s) = crate::sticker_msgs::snippet(body) {
-        s
-    } else {
-        let s: String = body.chars().take(48).collect();
-        if body.chars().count() > 48 {
-            format!("{s}…")
-        } else {
-            s
-        }
-    };
+    let snippet = crate::reply_reference_strip::reply_snippet(body);
     let reply_c = reply_ctx;
     let author_r = author_owned.clone();
     let snippet_r = snippet.clone();

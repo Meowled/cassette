@@ -1,13 +1,39 @@
-//! Channel-message operations over the idea-chat RPCs. Pins are the four
+//! Message operations over the idea-chat RPCs. Pins are the four
 //! `pin` / `unpin` / `pins` / `pin_count` verbs; unread counts come from the
 //! reducer state (`ReadState`), since idea-chat has no unread RPC.
 
 use crate::backend::*;
-use crate::backend::idea_chat::{client, live};
-use chat_model::Message;
+use crate::backend::idea_chat::{client, emoji, live, model};
+use chat_model::{Id, Message};
 use chat_model::live::State;
+use serde_json::Value;
 
 impl MessagesApi for IdeaChatBackend {
+    // `send(channel, body, reply?, uploads, sticker?)`: the files go up first,
+    // and the message names them by their upload ids. A direct conversation is a
+    // channel like any other, but has no stickers: the server refuses one there.
+    async fn send_message(
+        channel_id: i64,
+        content: String,
+        reply_to_message_id: Option<i64>,
+        attachments: Vec<AttachmentInput>,
+        sticker_id: Option<i64>,
+    ) -> Result<i64, ServerError> {
+        let mut uploads: Vec<Id> = Vec::new();
+        for file in attachments {
+            uploads.push(live::upload_data_url(file.filename, file.data, model::Purpose::Message).await?);
+        }
+        let known = |id: Option<i64>| id.map_or(Value::Null, |id| client::arg(live::wire_of(id)));
+        let args = vec![
+            client::arg(live::wire_of(channel_id)),
+            client::arg(emoji::to_wire(&content)),
+            known(reply_to_message_id),
+            client::arg(uploads),
+            known(sticker_id),
+        ];
+        client::call_as::<Message>("send", args).await.map(|message| live::see(message.id))
+    }
+
     async fn unread_counts(server_id: i64) -> Result<Vec<UnreadCount>, ServerError> {
         Ok(unread_of(live::snapshot(), live::wire_of(server_id)))
     }

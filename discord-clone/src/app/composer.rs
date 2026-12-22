@@ -97,7 +97,7 @@ pub(super) struct ComposerParts {
 }
 
 pub(super) fn build(s: &ShellState) -> ComposerParts {
-    let ShellState { active_live_channel, attach_busy, attach_error, attach_next_key, composer, emoji_open, gateway, gif_open, live_channels, live_messages, pending_attachment, reply_ctx, reply_target, send_failed, .. } = s.clone();
+    let ShellState { active_live_channel, attach_busy, attach_error, attach_next_key, composer, emoji_open, gateway, gif_open, live_channels, live_messages, pending_attachment, reply_ctx, reply_target, .. } = s.clone();
     // --- composer --------------------------------------------------------
     // One rounded bar holds the whole composer row: the '+' attach icon on
     // the left, the borderless text input filling the middle, and the GIF
@@ -127,52 +127,37 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
     // content up to `COMPOSER_MAX_ROWS` lines before it starts to scroll.
     // Its icon buttons (the '+' and the pickers) sit inside the bar too.
 
+    // What the message box holds.
+    let in_box = move || drafts::Draft {
+        text: composer.get(),
+        reply: reply_target.get().zip(reply_ctx.get()),
+        files: pending_attachment.get(),
+    };
+    // Whatever is sent answers the message named over the box, once.
+    let take_reply = move || {
+        let reply = reply_target.get().zip(reply_ctx.get());
+        reply_target.set(None);
+        reply_ctx.set(None);
+        reply
+    };
+
     // One send action, fired by the Enter key on the composer (Discord has no
-    // visible Send button — Enter is the only submit affordance). Every captured
-    // signal/Rc is cloned behind an `Rc` so the handler can be `Fn` (callable
-    // from the composer key handler).
-    let send_composer = composer.clone();
-    // Live-send handles: `gateway` is a `Copy` handle, so the (shared) `move`
-    // handler can send over the global socket.
-    let live_chan = active_live_channel.clone();
+    // visible Send button — Enter is the only submit affordance). The outbox
+    // shows the message until the server's copy of it arrives.
     let do_send = move || {
-        let body = send_composer.get();
-        let attached = pending_attachment.get();
-        // A message must carry a body OR at least one staged image — the
-        // same "not both empty" gate the backend enforces on the `Send`
-        // frame, mirrored client-side so a no-op send never round-trips.
-        if body.trim().is_empty() && attached.is_empty() {
+        let Some(channel) = active_live_channel.get() else { return };
+        let draft = in_box();
+        // A message carries text or at least one file, as the server demands.
+        if draft.text.trim().is_empty() && draft.files.is_empty() {
             return;
         }
-        // Live/real mode: stage the pending images as the wire frame's
-        // `AttachmentInput` list — the data URLs were already validated +
-        // encoded client-side (`stage_attachment`), and the backend
-        // re-validates and persists them with the message row.
-        let inputs: Vec<discord_server::server_settings::AttachmentInput> = attached
-            .iter()
-            .map(|file| discord_server::server_settings::AttachmentInput {
-                filename: file.name.clone(),
-                mime: file.mime.clone(),
-                data: file.data.to_string(),
-            })
-            .collect();
-        // Live/real mode: send over the gateway socket to the live channel.
-        // The server echoes it back as a `Message` frame, which the incoming
-        // effect buffers and bumps `live_revision`, rebuilding the list.
         crate::app::request_scroll_to_latest();
-        if let Some(live_cid) = live_chan.get() {
-            gateway.send_message(
-                live_cid,
-                crate::emoji_shortcode::encode_draft(&body),
-                reply_target.get(),
-                inputs,
-                None,
-            );
-            send_composer.set(String::new());
-            pending_attachment.set(Vec::new());
-            reply_ctx.set(None);
-            reply_target.set(None);
-        }
+        let text = crate::emoji_shortcode::encode_draft(&draft.text);
+        outbox::send(channel, drafts::Draft { text, ..draft }, None);
+        take_reply();
+        composer.set(String::new());
+        pending_attachment.set(Vec::new());
+        attach_error.set(String::new());
     };
     let on_send = Rc::new(do_send);
     // Robot test hook (`send.now`): Enter on the composer is a raw keyboard
@@ -288,13 +273,10 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
     // Each channel has its own draft. The lists that complete a word, and what
     // was wrong with a file, belong to the draft that goes away.
     let ac_drafts = ac.clone();
+    let field: Ref<TextAreaHandle> = Ref::new();
     drafts::keep(
         active_live_channel,
-        move || drafts::Draft {
-            text: composer.get(),
-            reply: reply_target.get().zip(reply_ctx.get()),
-            files: pending_attachment.get(),
-        },
+        in_box,
         move |draft| {
             let (target, quoted) = draft.reply.unzip();
             composer.set(draft.text);
@@ -306,6 +288,9 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
             suggestions.set(Vec::new());
             emoji_query.set(String::new());
             emoji_sugg.set(Vec::new());
+        },
+        move || {
+            field.with(|field| field.focus());
         },
     );
     // Throttle for the outbound Typing frame: channel_id -> epoch-millis of the
@@ -693,15 +678,8 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
                 gif_open.set(false);
                 let Some(live_cid) = active_live_channel.get() else { return };
                 crate::app::request_scroll_to_latest();
-                gateway.send_message(
-                    live_cid,
-                    discord_server::gifs::gif_message(&gif),
-                    reply_target.get(),
-                    Vec::new(),
-                    None,
-                );
-                reply_ctx.set(None);
-                reply_target.set(None);
+                let text = discord_server::gifs::gif_message(&gif);
+                outbox::send(live_cid, drafts::Draft { text, reply: take_reply(), ..Default::default() }, None);
             });
             ui! {
                 view(style = StyleRules {
@@ -732,9 +710,7 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
                 sticker_open.set(false);
                 let Some(live_cid) = active_live_channel.get() else { return };
                 crate::app::request_scroll_to_latest();
-                gateway.send_message(live_cid, String::new(), reply_target.get(), Vec::new(), Some(s.id));
-                reply_ctx.set(None);
-                reply_target.set(None);
+                outbox::send(live_cid, drafts::Draft { reply: take_reply(), ..Default::default() }, Some(&s));
             });
             ui! {
                 view(style = StyleRules {
@@ -824,7 +800,7 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
             if let Some(placeholder) = ph {
                 builder = builder.placeholder(placeholder.clone());
             }
-            builder.test_id("composer").build()
+            builder.test_id("composer").on_handle(move |handle| field.fill(handle)).build()
         },
     );
 
@@ -836,12 +812,6 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
             flex_direction: Some(FlexDirection::Column),
             ..Default::default()
         }) {
-            // "Failed to send - Retry" banner: UI chrome directly above
-            // the composer (NOT in the message list). Reads the
-            // `send_failed` signal — set when the backend answers a
-            // send with an `Error` frame — and clears it on tap (the
-            // user resends to retry). While unset it renders nothing.
-            SendFailedIndicator(failed = send_failed.clone())
             // "Replying to <author>: <snippet>" strip: shows while a
             // message's Reply action is active (the per-row action bar
             // sets `reply_ctx`), directly above the composer. Its "×"

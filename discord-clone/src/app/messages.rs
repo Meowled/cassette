@@ -3,6 +3,7 @@
 
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::theme;
+use crate::unsent_message::UnsentMessage;
 use super::*;
 use runtime_core::rx;
 
@@ -356,7 +357,8 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
         let _ = (live_revision.get(), reaction_rev.get());
         let Some(live_id) = active_live_channel.get() else { return Vec::new() };
         let mine: Vec<LiveMsg> = live_read.borrow().get(&live_id).cloned().unwrap_or_default();
-        if mine.is_empty() {
+        let unsent = outbox::waiting_in(live_id);
+        if mine.is_empty() && unsent.is_empty() {
             return Vec::new();
         }
         let now = crate::data::now_secs();
@@ -442,6 +444,20 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
         }
         if !hidden_run.is_empty() {
             out.push(ListRow::Hidden(hidden_run));
+            prev = None;
+        }
+        // Your messages that the server does not have yet, after all it has.
+        let me = crate::auth::current_username();
+        for message in &unsent {
+            let day = local_day_clock(message.sent()).0;
+            if prev_day.is_none_or(|last| day > last) {
+                out.push(ListRow::Day(format_day_label(message.sent())));
+                prev = None;
+                prev_day = Some(day);
+            }
+            let above = prev.as_ref().map(|(author, at)| (author.as_str(), *at));
+            out.push(ListRow::Unsent(message.row(&me, above, now, names_rev)));
+            prev = Some((me.clone(), message.sent()));
         }
         out
     });
@@ -720,6 +736,8 @@ enum ListRow {
     /// "→ name joined the server." (a system line, not a message).
     Joined { id: i64, author: String, when: String },
     Message(Box<MsgRow>),
+    /// A message of yours that the server does not have yet.
+    Unsent(outbox::UnsentRow),
 }
 
 /// Everything one message row shows.
@@ -789,6 +807,10 @@ impl RowCtx {
             ListRow::Hidden(ids) => crate::blocks::hidden_run_row(ids.clone(), self.revealed_blocked, self.live_revision),
             ListRow::Joined { author, when, .. } => super::message_view::joined_row(author, when),
             ListRow::Message(m) => self.message(m),
+            ListRow::Unsent(row) => {
+                let (row, width) = (row.clone(), self.col_w.get());
+                ui! { UnsentMessage(row = row, width = width) }
+            }
         }
     }
 

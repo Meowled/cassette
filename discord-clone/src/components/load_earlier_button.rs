@@ -14,7 +14,7 @@
 //! is an `Rc<dyn Fn()>` callback, which the component macro's struct-literal
 //! dispatch (relying on a `Default` props base) cannot represent. Callers
 //! assign the returned `Element` to a `let` and splat the identifier as a child
-//! — the same shape `jump_to_bottom_button` / `send_failed_indicator` use.
+//! — the same shape `jump_to_bottom_button` uses.
 //!
 //! Idioms, each verified against this crate's `components/jump_to_bottom_button.rs`:
 //! - styles are plain `StyleRules` via the `style_helpers` `px` / `col`

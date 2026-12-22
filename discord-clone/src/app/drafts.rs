@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use runtime_core::Signal;
+use runtime_core::{signal, Signal};
 
 use crate::staged_files::StagedFile;
 
@@ -21,12 +21,19 @@ pub(crate) struct Draft {
 
 thread_local! {
     static DRAFTS: RefCell<HashMap<i64, Draft>> = RefCell::default();
+    /// The conversation whose draft last changed outside its message box.
+    static GIVEN_BACK: Cell<Option<Signal<Option<i64>>>> = const { Cell::new(None) };
 }
 
 /// Start without drafts (once, from `app_shell`: someone else may have signed
 /// in).
 pub(super) fn install() {
     DRAFTS.with(|d| d.borrow_mut().clear());
+    GIVEN_BACK.with(|g| g.set(Some(signal(None))));
+}
+
+fn given_back() -> Option<Signal<Option<i64>>> {
+    GIVEN_BACK.with(|g| g.get()).filter(|g| g.is_alive())
 }
 
 fn put_away(conversation: i64, draft: Draft) {
@@ -44,9 +51,34 @@ fn bring_back(conversation: i64) -> Draft {
     DRAFTS.with(|d| d.borrow().get(&conversation).cloned()).unwrap_or_default()
 }
 
+/// `returned` with what is being written now after it. A message answers one
+/// other at most: the one being written has the say.
+fn joined(returned: Draft, now: Draft) -> Draft {
+    let text = if returned.text.is_empty() || now.text.is_empty() {
+        returned.text + &now.text
+    } else {
+        format!("{}\n{}", returned.text, now.text)
+    };
+    Draft { text, reply: now.reply.or(returned.reply), files: [returned.files, now.files].concat() }
+}
+
+/// Put a message that was not sent back into its conversation's message box,
+/// before what is being written there.
+pub(super) fn give_back(conversation: i64, returned: Draft) {
+    put_away(conversation, joined(returned, bring_back(conversation)));
+    if let Some(given) = given_back() {
+        given.set_always(Some(conversation));
+    }
+}
+
 /// Let a message box hold the draft of the conversation in `open`. `read` is
-/// what the box holds now, and `show` fills it.
-pub(crate) fn keep(open: Signal<Option<i64>>, read: impl Fn() -> Draft + 'static, show: impl Fn(Draft) + 'static) {
+/// what the box holds now, `show` fills it, and `focus` puts the caret in it.
+pub(crate) fn keep(
+    open: Signal<Option<i64>>,
+    read: impl Fn() -> Draft + 'static,
+    show: impl Fn(Draft) + 'static,
+    focus: impl Fn() + 'static,
+) {
     // The conversation whose draft is in the box.
     let in_box: Rc<Cell<Option<i64>>> = Rc::default();
     {
@@ -60,8 +92,14 @@ pub(crate) fn keep(open: Signal<Option<i64>>, read: impl Fn() -> Draft + 'static
     }
     runtime_core::effect!({
         let now = open.get();
-        if in_box.replace(now) != now {
+        let given = given_back().and_then(|given| given.get());
+        let opened = in_box.replace(now) != now;
+        let returned = !opened && now.is_some() && given == now;
+        if opened || returned {
             show(now.map(bring_back).unwrap_or_default());
+        }
+        if returned {
+            focus();
         }
     });
 }
@@ -76,7 +114,6 @@ mod tests {
 
     #[test]
     fn a_conversation_gets_its_own_draft_back() {
-        install();
         put_away(1, typed("for one"));
         put_away(2, Draft { reply: Some((9, ("amy".into(), "hi".into()))), ..typed("for two") });
         assert_eq!(bring_back(1), typed("for one"));
@@ -86,9 +123,19 @@ mod tests {
 
     #[test]
     fn a_sent_draft_is_gone() {
-        install();
         put_away(1, typed("sent"));
         put_away(1, Draft::default());
         assert_eq!(bring_back(1), Draft::default());
+    }
+
+    #[test]
+    fn a_returned_message_goes_before_what_is_being_written() {
+        let answer = |id| Some((id, ("amy".to_string(), "hi".to_string())));
+        assert_eq!(joined(typed("not sent"), typed("next")).text, "not sent\nnext");
+        assert_eq!(joined(typed("not sent"), Draft::default()).text, "not sent");
+        assert_eq!(joined(Draft::default(), typed("next")).text, "next");
+        let returned = Draft { reply: answer(1), ..typed("not sent") };
+        assert_eq!(joined(returned.clone(), typed("next")).reply, answer(1));
+        assert_eq!(joined(returned, Draft { reply: answer(2), ..typed("next") }).reply, answer(2));
     }
 }

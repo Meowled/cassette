@@ -1,7 +1,6 @@
 //! Direct messages: a DM is a channel on this server (`Direct`/`Group` kinds
 //! outside any space), so `open_direct`/`create_group` answer channels and the
-//! roster rides the snapshot. A sticker send rides `send` too; the server
-//! refuses a sticker that is not one of the space's, which a DM never has.
+//! roster rides the snapshot. Sending into one is `MessagesApi::send_message`.
 
 use crate::backend::*;
 use crate::backend::idea_chat::{client, emoji, live};
@@ -23,27 +22,6 @@ impl DmsApi for IdeaChatBackend {
         match client::call_as::<Channel>("open_direct", args).await {
             Err(e) => Err(e),
             Ok(channel) => Ok(dm_of(channel)),
-        }
-    }
-
-    // A DM is a channel: `send(channel, body, reply?, attachments, sticker)`;
-    // a sticker must be one of the space's, so a DM's sticker is refused by the
-    // server, and an empty body with a sticker sends there.
-    async fn send_dm_message(channel_id: i64, content: String, sticker_id: Option<i64>) -> Result<SendDmMessageResult, ServerError> {
-        let mut args = Vec::new();
-        args.push(client::arg(live::wire_of(channel_id)));
-        args.push(client::arg(&content));
-        args.push(Value::Null);
-        args.push(client::arg(Vec::<chat_model::Message>::new()));
-        args.push(match sticker_id {
-            Some(id) => client::arg(live::wire_of(id)),
-            None => Value::Null,
-        });
-        match client::call_as::<Message>("send", args).await {
-            Err(e) => Err(e),
-            Ok(message) => Ok(SendDmMessageResult {
-                message: dm_message_of(message, &live::snapshot()),
-            }),
         }
     }
 

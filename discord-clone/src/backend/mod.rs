@@ -2,8 +2,8 @@
 //! implementation of it.
 //!
 //! The client reaches its chat backend only through this module. The
-//! interface is a set of traits grouped by area — [`MessagesApi`] (read
-//! state, pins, reactions) and [`DmsApi`] (direct messages) — and a realtime
+//! interface is a set of traits grouped by area — [`MessagesApi`] (sending,
+//! read state, pins, reactions) and [`DmsApi`] (direct messages) — and a realtime
 //! [`EventStreamApi`] for the gateway connection: [`connect`] returns a
 //! [`Gateway`] handle whose verbs ([`Gateway.request_history`] etc.) carry
 //! the outbound frames and whose [`Gateway.incoming`] feed yields everything
@@ -39,7 +39,7 @@ pub use discord_server::server_settings::{
 /// so the idea-chat build (whose `Gateway` posts RPCs instead of frames) leaves
 /// it out, keeping that build warning-free.
 pub use discord_server::server_settings::WsClientMsg;
-pub use discord_server::dms::{Dm, DmMessage, SendDmMessageResult};
+pub use discord_server::dms::{Dm, DmMessage};
 pub use discord_server::servers::{ChannelSummary, ServerSummary};
 pub use discord_server::invites::{Invite, RedeemResult};
 pub use discord_server::friends::{FriendList, FriendUser, SendFriendRequestResult};
@@ -75,11 +75,21 @@ pub use discord_server::custom_themes::CustomTheme;
 
 // --- the interface, by area -------------------------------------------------
 
-/// Channel-message operations over the REST half of the backend: read state
-/// (unread counts, mark-read), pins, and reactions. Sending, editing,
-/// deleting, loading history pages and the typing indicator are realtime,
-/// and ride the [`Gateway`] handle instead.
+/// Message operations over the REST half of the backend: sending, read state
+/// (unread counts, mark-read), pins, and reactions. Editing, deleting, loading
+/// history pages and the typing indicator are realtime, and ride the
+/// [`Gateway`] handle instead.
 pub trait MessagesApi {
+    /// Post to a channel or a direct conversation. Answers the message's id;
+    /// the message itself arrives through [`Gateway::incoming`].
+    async fn send_message(
+        channel_id: i64,
+        content: String,
+        reply_to_message_id: Option<i64>,
+        attachments: Vec<AttachmentInput>,
+        sticker_id: Option<i64>,
+    ) -> Result<i64, ServerError>;
+
     async fn unread_counts(server_id: i64) -> Result<Vec<UnreadCount>, ServerError>;
     async fn mark_read(channel_id: i64, message_id: i64) -> Result<MarkReadResult, ServerError>;
 
@@ -155,12 +165,11 @@ pub trait InvitesApi {
     async fn redeem_invite(code: String) -> Result<RedeemResult, ServerError>;
 }
 
-/// Direct messages: open a conversation, load its messages, send into it,
-/// and change its membership (1:1 and group).
+/// Direct messages: open a conversation, load its messages, and change its
+/// membership (1:1 and group).
 pub trait DmsApi {
     async fn list_dms() -> Result<Vec<Dm>, ServerError>;
     async fn start_dm(user_id: i64) -> Result<Dm, ServerError>;
-    async fn send_dm_message(channel_id: i64, content: String, sticker_id: Option<i64>) -> Result<SendDmMessageResult, ServerError>;
     async fn list_dm_messages(channel_id: i64, limit: Option<i64>) -> Result<Vec<DmMessage>, ServerError>;
 
     async fn create_group_dm(user_ids: Vec<i64>, name: String) -> Result<Dm, ServerError>;
@@ -350,8 +359,8 @@ pub(crate) use capabilities_impl::VoiceProvider;
 pub(crate) use capabilities_impl::capabilities;
 
 /// The event-stream handle: what the UI holds after [`connect`]. Cheap to
-/// clone. Its verbs ask the backend for a history page, a message send /
-/// edit / delete, the typing indicator, or a status pick; [`incoming`]
+/// clone. Its verbs ask the backend for a history page, a message edit /
+/// delete, the typing indicator, or a status pick; [`incoming`]
 /// yields every frame the backend pushes and [`connection_status`] reports
 /// the connection. The UI only calls these — it never builds a frame or
 /// connects itself.
@@ -369,27 +378,6 @@ impl Gateway {
         match self {
             Gateway::Cassette(handle) => { handle.send(WsClientMsg::History { channel_id, before_id }); }
             Gateway::IdeaChat(handle) => { handle.request_history(channel_id, before_id); }
-        }
-    }
-    pub fn send_message(
-        self: Gateway,
-        channel_id: i64,
-        content: String,
-        reply_to_message_id: Option<i64>,
-        attachments: Vec<AttachmentInput>,
-        sticker_id: Option<i64>,
-    ) {
-        match self {
-            Gateway::Cassette(handle) => {
-                handle.send(WsClientMsg::Send {
-                channel_id,
-                content,
-                reply_to_message_id,
-                attachments,
-                sticker_id,
-            });
-            }
-            Gateway::IdeaChat(handle) => handle.send_message(channel_id, content, reply_to_message_id, attachments, sticker_id),
         }
     }
     pub fn edit_message(self: Gateway, message_id: i64, content: String) {
@@ -602,6 +590,33 @@ pub(crate) const SIGNED_OUT: &str = idea_chat::live::SIGNED_OUT;
 // The message accessors keep the per-area wrappers' behaviour: a rejection
 // becomes friendly text (`Result<_, String>`), so the UI shows the server's
 // own message verbatim.
+
+/// Why a message was not sent.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NotSent {
+    pub reason: String,
+    /// The server turned it down. When no answer came instead, the server may
+    /// have taken the message all the same.
+    pub refused: bool,
+}
+
+/// Post to a channel or a direct conversation, and answer the message's id. The
+/// message itself arrives through [`Gateway::incoming`], for its author too.
+pub async fn send_message(
+    channel_id: i64,
+    content: String,
+    reply_to_message_id: Option<i64>,
+    attachments: Vec<AttachmentInput>,
+    sticker_id: Option<i64>,
+) -> Result<i64, NotSent> {
+    IdeaChatBackend::send_message(channel_id, content, reply_to_message_id, attachments, sticker_id).await
+        .map_err(|e| NotSent {
+            reason: crate::errors::friendly(&e),
+            // Anything in the 500s can come from a proxy that lost the server's answer.
+            refused: matches!(e, ServerError::Failed(_) | ServerError::Server { status: 400..=499, .. }),
+        })
+}
+
 pub async fn mark_read(channel_id: i64, message_id: i64) -> Result<MarkReadResult, String> {
     IdeaChatBackend::mark_read(channel_id, message_id).await
         .map_err(|e| crate::errors::friendly(&e))
@@ -655,16 +670,6 @@ pub async fn list_dms() -> Result<Vec<Dm>, String> {
 pub async fn start_dm(user_id: i64) -> Result<Dm, String> {
     IdeaChatBackend::start_dm(user_id).await
         .map_err(|e| crate::errors::friendly(&e))
-}
-
-/// Send into a DM and return the posted message. The backend pushes the
-/// message as an event-stream frame to every participant (the sender
-/// included), so the caller does NOT append the reply itself — the
-/// [`incoming`] feed renders it.
-pub async fn send_dm_message(channel_id: i64, content: String, sticker_id: Option<i64>) -> Result<DmMessage, String> {
-    let result = IdeaChatBackend::send_dm_message(channel_id, content, sticker_id).await
-        .map_err(|e| crate::errors::friendly(&e))?;
-    Ok(result.message)
 }
 
 pub async fn list_dm_messages(channel_id: i64, limit: Option<i64>) -> Result<Vec<DmMessage>, String> {

@@ -44,6 +44,67 @@ stylesheet! {
     }
 }
 
+/// Where the text of a message starts: after the row's padding, the avatar and
+/// the gap beside it.
+const TEXT_COLUMN: f32 = 66.0;
+const ROW_PAD: f32 = 16.0;
+/// The size of the note under a message that was not sent, and the space
+/// between its parts.
+const NOTICE_PX: f32 = 13.0;
+const NOTICE_GAP: f32 = 6.0;
+
+stylesheet! {
+    /// A message of yours that the server does not have yet, and the note under
+    /// it.
+    pub UnsentBox<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+        }
+    }
+}
+
+stylesheet! {
+    /// Its files. They cannot be opened before the server has them.
+    pub UnsentFiles<()> {
+        base(_t) {
+            pointer_events: PointerEvents::None,
+        }
+    }
+}
+
+stylesheet! {
+    /// Why it was not sent, and what can be done with it, in line with its text.
+    pub UnsentNotice<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
+            align_items: AlignItems::Center,
+            gap: NOTICE_GAP,
+            padding_left: TEXT_COLUMN,
+            padding_right: ROW_PAD,
+        }
+    }
+}
+
+stylesheet! {
+    pub UnsentTitle<()> {
+        base(_t) {
+            font_size: NOTICE_PX,
+            font_weight: FontWeight::SemiBold,
+            color: col(theme::DANGER),
+        }
+    }
+}
+
+stylesheet! {
+    pub UnsentReason<()> {
+        base(_t) {
+            font_size: NOTICE_PX,
+            color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
 stylesheet! {
     /// The column beside the avatar: header line, body, extras.
     pub MessageStack<()> {

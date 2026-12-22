@@ -11,9 +11,9 @@
 
 use server::{ServerError, Socket, SocketStatus, SocketSender};
 use runtime_core::{Signal, signal, driver, ScopeAlive};
-use serde_json::{Value, to_string};
+use serde_json::to_string;
 
-use discord_server::server_settings::{WsServerMsg, AttachmentInput, MessageAttachment, next_frame_seq};
+use discord_server::server_settings::{WsServerMsg, MessageAttachment, next_frame_seq};
 use discord_server::voice::VoiceUser;
 
 use chat_model::{Id, User, Channel, Me, Message, Presence, Relation, Millis, Status};
@@ -721,21 +721,10 @@ impl GatewayHandle {
         }
     }
 
-    /// send / edit / delete are RPCs (the wire study's §3.5): the calls fire
+    /// Edit and delete are RPCs (the wire study's §3.5): the calls fire
     /// detached and the facts they cause arrive back as live events, so
-    /// nothing is injected here — only the socket's typing is an Action.
-    pub fn send_message(self: GatewayHandle, channel_id: i64, content: String, reply_to_message_id: Option<i64>, attachments: Vec<AttachmentInput>, sticker_id: Option<i64>) {
-        // The call is awaited: a future that is only created does nothing, so a send
-        // written without `.await` never reaches the server. A refusal shows as an
-        // error frame, the way a failed history page does.
-        let incoming = self.incoming;
-        driver::spawn_detached(async move {
-            if let Err(e) = client_send(channel_id, content, reply_to_message_id, attachments, sticker_id).await {
-                incoming.set_always(Some(error_frame(reason(e))));
-            }
-        });
-    }
-
+    /// nothing is injected here — only the socket's typing is an Action. A
+    /// refusal shows as an error frame, the way a failed history page does.
     pub fn edit_message(self: GatewayHandle, message_id: i64, content: String) {
         let incoming = self.incoming;
         driver::spawn_detached(async move {
@@ -790,31 +779,6 @@ impl GatewayHandle {
 }
 
 // --- the RPC verbs the handle runs --------------------------------------
-
-async fn client_send(channel_id: i64, content: String, reply_to_message_id: Option<i64>, attachments: Vec<AttachmentInput>, sticker_id: Option<i64>) -> Result<Message, ServerError> {
-    let mut uploads: Vec<Id> = Vec::new();
-    for input in attachments.iter() {
-        match upload_data_url(input.filename.clone(), input.data.clone(), model::Purpose::Message).await {
-            Err(e) => return Err(e),
-            Ok(id) => uploads.push(id),
-        }
-    }
-    let mut args = Vec::new();
-    args.push(client::arg(wire_of(channel_id)));
-    args.push(client::arg(emoji::to_wire(&content)));
-    args.push(match reply_to_message_id {
-        Some(id) => client::arg(wire_of(id)),
-        None => Value::Null,
-    });
-    args.push(client::arg(uploads));
-    // The sticker rides as its id; a sticker-only message is allowed here,
-    // and the server checks it is one of the space's.
-    args.push(match sticker_id {
-        Some(id) => client::arg(wire_of(id)),
-        None => Value::Null,
-    });
-    client::call_as::<Message>("send", args).await
-}
 
 async fn client_edit(message_id: i64, content: String) -> Result<Message, ServerError> {
     let mut args = Vec::new();
@@ -1131,7 +1095,9 @@ async fn run_once(failures: u32, incoming: Signal<Option<WsServerMsg>>, status: 
                             return Why::Retry(0);
                         }
                     }
-                    Down::Refused { reason } => incoming.set_always(Some(error_frame(reason))),
+                    // The server closes the connection after this. The next one
+                    // asks for a ticket, which says so if the session is over.
+                    Down::Refused { .. } => {}
                     Down::Pong => {}
                 }
             }
