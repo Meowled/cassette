@@ -1,30 +1,22 @@
 //! Small shared controls: a text button, a text field and an on/off switch.
 
 use runtime_core::{
-    ui, AlignItems, Element, FlexDirection, JustifyContent, Position, Signal, StyleRules, Tokenized, TouchPhase, TouchResponse,
+    pressable, rx, signal, ui, AlignItems, Element, FlexDirection, IntoElement, JustifyContent, Position, Signal,
+    StyleRules, Tokenized, TouchPhase, TouchResponse,
 };
 
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::style_helpers::{col, px, rounded};
+use crate::styles::{ButtonLabel, ButtonLabelLine};
 use crate::theme;
 
 pub use crate::styles::ButtonBoxKind as ButtonKind;
 
 /// A text button in one of the theme's button colours. `on_press` runs on
-/// release.
+/// release, and on Enter or Space while the button has the focus.
 pub fn button_view(label: &str, kind: ButtonKind, on_press: impl Fn() + 'static) -> Element {
     let label = label.to_string();
-    ui! {
-        view(style = crate::styles::ButtonBox().kind(kind)) {
-            text(style = crate::styles::ButtonLabel().kind(button_label_kind(kind))) { label }
-        }
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
-                on_press();
-            }
-            TouchResponse::CONSUMED
-        })
-    }
+    text_button(None, kind, move || label.clone(), on_press)
 }
 
 /// The same button with a label that reads its state on every render — for
@@ -36,16 +28,30 @@ pub fn button_view_live(
     label: impl Fn() -> String + 'static,
     on_press: impl Fn() + 'static,
 ) -> Element {
-    ui! {
-        view(style = crate::styles::ButtonBox().kind(kind), test_id = test_id) {
-            text(style = crate::styles::ButtonLabel().kind(button_label_kind(kind))) { move || label() }
-        }
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
-                on_press();
-            }
-            TouchResponse::CONSUMED
-        })
+    text_button(Some(test_id), kind, label, on_press)
+}
+
+fn text_button(
+    test_id: Option<&'static str>,
+    kind: ButtonKind,
+    label: impl Fn() -> String + 'static,
+    on_press: impl Fn() + 'static,
+) -> Element {
+    let hovered = signal(false);
+    // A pill answers the pointer with its fill; a link has none, so a line
+    // comes under it.
+    let line = rx!(if hovered.get() && matches!(kind, ButtonKind::Link) {
+        ButtonLabelLine::Under
+    } else {
+        ButtonLabelLine::None
+    });
+    let text = ui! { text(style = ButtonLabel().kind(button_label_kind(kind)).line(line)) { move || label() } };
+    let button = pressable(vec![text], on_press)
+        .on_hover(move |over| hovered.set(over))
+        .with_style(crate::styles::ButtonBox().kind(kind));
+    match test_id {
+        Some(id) => button.test_id(id).into_element(),
+        None => button.into_element(),
     }
 }
 

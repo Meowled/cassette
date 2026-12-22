@@ -980,6 +980,7 @@ stylesheet! {
             justify_content: JustifyContent::Center,
             border_radius: 6.0,
             flex_shrink: 0.0,
+            cursor: Cursor::Pointer,
             color: col(theme::TEXT_ON_ACCENT),
             background: col(theme::ACCENT),
         }
@@ -1003,8 +1004,8 @@ stylesheet! {
             link(_t) {
                 background: col("transparent"),
                 height: 28.0,
+                padding_horizontal: 6.0,
                 color: col(theme::TEXT_LINK),
-                underline: true,
             }
         }
         state hovered(_t) {
@@ -1033,6 +1034,11 @@ stylesheet! {
             destructive(_t) { color: col(theme::DANGER) }
             destructive_confirm(_t) {}
             link(_t) { color: col(theme::TEXT_LINK) }
+        }
+        variant line {
+            #[default]
+            none(_t) {}
+            under(_t) { underline: true }
         }
     }
 }
