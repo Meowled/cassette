@@ -96,9 +96,9 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
     // appears. A successful send is echoed as a `Message` frame instead, which
     // is handled above — so only a genuine failure flips this.
     let send_failed_sig = send_failed.clone();
-    // Scrollback markers: cleared/set by the `WsServerMsg::History` marker frame
-    // the server sends before each page (see the `History` arm below). Cloned so
-    // the `move` closure owns them (same idiom as `send_failed_sig`).
+    // Scrollback markers: cleared/set by the page's `WsServerMsg::History`
+    // frame (see the `History` arm below). Cloned so the `move` closure owns
+    // them (same idiom as `send_failed_sig`).
     let load_busy_sig = load_busy.clone();
     let has_more_sig = has_more_earlier.clone();
     let presence_buf = live_presence.clone();
@@ -135,25 +135,35 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
     let gateway_incoming_effect = switch(
         move || gateway.incoming().get(),
         move |frame: &Option<discord_server::server_settings::WsServerMsg>| {
-            if let Some(discord_server::server_settings::WsServerMsg::Message {
-                message_id,
-                channel_id,
-                server_id,
-                author_id,
-                author_username,
-                content,
-                created_at,
-                edited_at,
-                new,
-                mentioned_user_ids,
-                reply_to_message_id,
-                reactions,
-                attachments,
-                embeds,
-                sticker,
-                ..
-            }) = frame
-            {
+            // A page of history is one frame that holds its rows; a live message
+            // is a frame of its own. Either way the list redraws once.
+            let page = match frame {
+                Some(discord_server::server_settings::WsServerMsg::History { messages, .. }) => messages.as_slice(),
+                _ => &[],
+            };
+            let (mut landed, mut reacted) = (false, false);
+            for frame in page.iter().chain(frame) {
+                let discord_server::server_settings::WsServerMsg::Message {
+                    message_id,
+                    channel_id,
+                    server_id,
+                    author_id,
+                    author_username,
+                    content,
+                    created_at,
+                    edited_at,
+                    new,
+                    mentioned_user_ids,
+                    reply_to_message_id,
+                    reactions,
+                    attachments,
+                    embeds,
+                    sticker,
+                    ..
+                } = frame
+                else {
+                    continue;
+                };
                 // A sticker message has no text: its row shows the sticker.
                 let content = &crate::sticker_msgs::channel_body(*message_id, sticker.as_ref(), content);
                 crate::embeds::set(*message_id, embeds.clone());
@@ -195,9 +205,7 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                 }
                 // Bump the revision only when a message actually landed — a pure
                 // dedup (re-delivery) is a no-op that must not force a rebuild.
-                if changed {
-                    live_rev.set(live_rev.get() + 1);
-                }
+                landed |= changed;
                 // Persist the frame's attachments for the row renderer (the
                 // same frames — history pages AND live fan-out — carry the
                 // persisted `MessageAttachment` lists from the server).
@@ -296,9 +304,14 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                     if m.get(&key).map_or(false, |v| v.is_empty()) {
                         m.remove(&key);
                     }
-                    drop(m);
-                    reaction_rev_sig.set(reaction_rev_sig.get() + 1);
+                    reacted = true;
                 }
+            }
+            if landed {
+                live_rev.set(live_rev.get() + 1);
+            }
+            if reacted {
+                reaction_rev_sig.set(reaction_rev_sig.get() + 1);
             }
             // A member — including the caller via its own echo — added or
             // removed an emoji reaction. The frame carries the message's
@@ -666,17 +679,13 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                     },
                 );
             }
-            // Scrollback marker: the server sends a `History { channel_id,
-            // has_more }` frame BEFORE the `Message { new: false }` frames of a
-            // page. `has_more` is `true` when the page was a full `limit` (50),
-            // meaning more older messages exist. Use it to clear the in-flight
-            // guard and update the "Load earlier" pill's visibility. This arm
-            // must run before the `Message` frames land (it arrives first on the
-            // wire), so it sets state before the list rebuilds.
+            // A page of history landed. `has_more` is `true` when more older
+            // messages lie behind it. Use it to clear the in-flight guard and
+            // update the "Load earlier" pill's visibility.
             if let Some(discord_server::server_settings::WsServerMsg::History {
                 channel_id,
                 has_more,
-                seq: _,
+                ..
             }) = frame
             {
                 let cid = *channel_id;

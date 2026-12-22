@@ -220,7 +220,9 @@ pub enum WsServerMsg {
         #[serde(default)]
         seq: u64,
     },
-    /// The most recent `Message { new: false }` frames for `History`.
+    /// A page of history. `messages` holds its rows (`Message { new: false }`,
+    /// oldest first), so the client draws them at once; it is empty when they
+    /// follow as frames of their own.
     ///
     /// `has_more` is the client's scrollback-exhausted signal: it is `true`
     /// when this page was a full `limit` (more older messages exist, so the
@@ -233,6 +235,8 @@ pub enum WsServerMsg {
     History {
         channel_id: i64,
         has_more: bool,
+        #[serde(default)]
+        messages: Vec<WsServerMsg>,
         #[serde(default)]
         seq: u64,
     },
@@ -547,6 +551,7 @@ pub async fn message_gateway(
                         .send(WsServerMsg::History {
                             channel_id,
                             has_more,
+                            messages: Vec::new(),
                             seq: next_frame_seq(),
                         })
                         .await;

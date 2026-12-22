@@ -715,11 +715,10 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // Scrollback paging for the live message list. `load_busy` is `true` while a
     // `History { before_id }` request is in flight (gates the "Load earlier"
     // pill's tap so a double-tap can't fire a second page; the pill's label
-    // goes muted while `true`). The gateway effect clears it on the
-    // `WsServerMsg::History` marker frame (which arrives before the page's
-    // `Message { new: false }` frames). `has_more_earlier` is set by the same
-    // marker frame from the server's `has_more` field (a full page = more
-    // older messages exist). Both signals are declared HERE — before the
+    // goes muted while `true`). The gateway effect clears it on the page's
+    // `WsServerMsg::History` frame. `has_more_earlier` is set by the same
+    // frame from the server's `has_more` field (a full page = more older
+    // messages exist). Both signals are declared HERE — before the
     // gateway effect below captures them — because Rust requires a value in
     // scope at the point a closure captures it (same pattern as `notif_level`
     // etc. above).
