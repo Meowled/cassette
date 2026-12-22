@@ -702,13 +702,7 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
                             items.push((
                                 "Copy Channel ID".to_string(),
                                 false,
-                                Rc::new(move || {
-                                    // Detached: the clipboard write's result is not
-                                    // read by the screen, and the menu closes at once.
-                                    runtime_core::driver::spawn_detached(async move {
-                                        let _ = clipboard::set_text(&cid.to_string()).await;
-                                    });
-                                }),
+                                Rc::new(move || crate::toast::copy(cid.to_string(), "Channel ID copied")),
                             ));
                             {
                                 use discord_server::notification_settings::{NotificationSetting, Scope};

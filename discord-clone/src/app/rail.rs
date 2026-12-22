@@ -314,7 +314,7 @@ fn rail_server_tile(
             // channels/roster/unread via the shared enter-live helper
             // (same one the Create and Join modals call). The rail
             // displays unread from `rail_unread`.
-            on_press = move || enter_live_server(shell.clone(), sid, unread_buf.clone()),
+            on_press = move || enter_live_server(shell.clone(), sid, unread_buf.clone(), None),
         ) {
             face
         }

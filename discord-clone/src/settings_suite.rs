@@ -738,17 +738,13 @@ fn theme_card(name: theme::ThemeName, active: Signal<theme::ThemeName>, custom_a
         }
     };
     // Copy: this theme's palette as export JSON on the system clipboard.
-    // Detached (the write's result is not read by the screen), the same
-    // idiom as the message menu's "Copy text".
     let copy: Rc<dyn Fn()> = Rc::new(move || {
         let json = crate::theme_io::export_json(
             name.key(),
             crate::theme_io::builtin_base(name),
             &crate::theme_io::builtin_colors(name),
         );
-        runtime_core::driver::spawn_detached(async move {
-            let _ = clipboard::set_text(&json).await;
-        });
+        crate::toast::copy(json, "Theme copied");
     });
     let copy_chip = card_control("Copy", "theme-copy", &copy, false);
     // Customise: open the editor from a copy of this theme's palette.
@@ -946,15 +942,11 @@ fn custom_theme_card(
     };
 
     // Copy: this theme's palette as export JSON on the system clipboard.
-    // Detached (the write's result is not read by the screen), the same
-    // idiom as the message menu's "Copy text".
     let copy: Rc<dyn Fn()> = {
         let card = t.clone();
         Rc::new(move || {
             let json = crate::theme_io::export_json(&card.name, &card.base, &card.colors);
-            runtime_core::driver::spawn_detached(async move {
-                let _ = clipboard::set_text(&json).await;
-            });
+            crate::toast::copy(json, "Theme copied");
         })
     };
 

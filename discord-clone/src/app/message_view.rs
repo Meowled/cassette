@@ -1355,7 +1355,7 @@ fn message_overflow_menu(open: super::popups::MenuHandle, bar: Ref<ViewHandle>, 
 /// the SHARED reaction `picker` at this row (the same picker `reaction_area`'s
 /// add button opens — no second reaction UI); Reply populates the composer's
 /// `reply_ctx` (read by `ReplyPreviewBar`); More opens `message_overflow_menu`
-/// whose "Pin message" shows `PinConfirmToast`.
+/// whose "Pin message" runs `on_pin`.
 pub(super) fn message_row_with_actions(
     author: &str,
     color: &str,
@@ -1373,7 +1373,6 @@ pub(super) fn message_row_with_actions(
     // display half (author + snippet) lives in `reply_ctx`, read by the
     // preview bar; this carries only the id the server needs.
     reply_target: Signal<Option<i64>>,
-    _pin_visible: Signal<bool>,
     on_pin: Rc<dyn Fn()>,
     // Optional owner-only menu entries (Edit / Delete). The caller passes them
     // only for the current user's own messages (live rows, `is_mine`); mock
@@ -1449,29 +1448,14 @@ pub(super) fn message_row_with_actions(
         }
     };
 
-    // "Pin message" (from the overflow menu): the caller supplies `on_pin`. The
-    // MOCK rows flash the "Message pinned!" toast (and auto-dismiss it); the
-    // LIVE rows call the backend's real `pin_message` RPC (see the live row
-    // builder, which also updates the header pin count). The toast's own "x" is
-    // the manual dismiss on the mock path.
+    // "Pin message" (from the overflow menu): the caller supplies `on_pin`,
+    // which calls the backend's `pin_message` RPC and updates the header's pin
+    // count (see the live row builder).
 
-    // "Copy text" (from the overflow menu): write this row's message body to
-    // the system clipboard. The clipboard SDK (`clipboard::set_text`) is async
-    // and per-backend (navigator.clipboard on web, UIPasteboard on Apple,
-    // ClipboardManager on Android, arboard on Linux) — the same idiom the
-    // `InviteLinkDisplay` Copy button uses — so the work is spawned via
-    // `runtime_core::driver::spawn_detached` and the menu closes regardless
-    // (a failed write is silent, matching the invite-card's no-lie behavior).
+    // "Copy text" (from the overflow menu): this row's message body.
     // `body` is an owned clone so the handler is `Fn` across presses.
     let body_owned = body.to_string();
-    let on_copy = Rc::new(move || {
-        let text = body_owned.clone();
-        // Detached: the clipboard write's result is not read by the screen,
-        // and the overflow menu closes regardless of it.
-        runtime_core::driver::spawn_detached(async move {
-            let _ = clipboard::set_text(&text).await;
-        });
-    });
+    let on_copy = Rc::new(move || crate::toast::copy(body_owned.clone(), "Message copied"));
 
     use discord_server::permissions::Permissions;
     let menu = message_overflow_menu(
@@ -1569,8 +1553,7 @@ pub(super) fn reply_preview(
 /// `app_shell`-scope signals that drive per-row edit/delete mode; `gateway` is
 /// a `Copy` `UseSocket` handle for sending `EditMessage` / `DeleteMessage`.
 /// `key` is the row's `MessageKey` (the real wire `message_id` under `Live`),
-/// plus the shared `picker` / `reply_ctx` / `pin_visible`
-/// handles threaded from `app_shell`. The row rebuilds when its state changes
+/// plus the shared `picker` / `reply_ctx` handles threaded from `app_shell`. The row rebuilds when its state changes
 /// because the message-list `switch`'s key folds these signals in (see
 /// `sent_messages`).
 pub(super) fn live_edit_row(
@@ -1589,13 +1572,12 @@ pub(super) fn live_edit_row(
     gateway: crate::backend::Gateway,
     // Interaction parity with the mock path: the row's identity key (the real
     // wire `message_id` under the `Live` variant) plus the shared picker /
-    // reply / pin handles, so the hover action bar and the
+    // reply handles, so the hover action bar and the
     // overflow-menu actions behave identically to a mock row.
     key: MessageKey,
     picker: Signal<Option<MessageKey>>,
     reply_ctx: Signal<Option<(String, String)>>,
     reply_target: Signal<Option<i64>>,
-    pin_visible: Signal<bool>,
     on_pin: Rc<dyn Fn()>,
     on_author: Option<AuthorPress>,
 ) -> Element {
@@ -1646,7 +1628,6 @@ pub(super) fn live_edit_row(
         picker,
         reply_ctx,
         reply_target,
-        pin_visible,
         on_pin,
         menu_edit,
         menu_delete,

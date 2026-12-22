@@ -21,7 +21,7 @@
 //! `live_revision` use — so a `Signal<Vec<..>>` (whose value is not a stable
 //! key) still re-renders on every mutation.
 //!
-//! Idioms, each verified against `components/pin_confirm_toast.rs` / `app.rs`
+//! Idioms, each verified against `app.rs`
 //! (the `moderation_region` overlay):
 //! - show/hide is the `ui!` match's reactive branch (mounts while
 //!   open, unmounts the moment `open` is cleared);

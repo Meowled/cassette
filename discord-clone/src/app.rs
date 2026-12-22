@@ -62,6 +62,7 @@ use crate::timeout_duration_picker::TimeoutDurationPicker;
 use crate::verified_badge::VerifiedBadge;
 use crate::send_failed_indicator::SendFailedIndicator;
 use crate::message_scroller::{Follow, MessageScroller};
+use crate::toast::Toasts;
 use crate::load_earlier_button::load_earlier_button;
 use crate::edited_label::EditedLabel;
 use crate::settings_suite::UserSettings;
@@ -463,6 +464,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     crate::channel_permissions::install();
     crate::notif_prefs::install();
     crate::notif_menu::install();
+    crate::toast::install();
     crate::avatar_crop::install();
     // [Feature 16] `active_server` is the *mock* selection signal: every pane
     // renders live (backend) content now, so it keeps a `0` default that no
@@ -1038,8 +1040,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
 
     // Reply context for the channel composer: `Some((author, snippet))` while a
     // message row's hover "Reply" button is composing a reply (the
-    // `ReplyPreviewBar` strip reads it); `None` while not. `PinConfirmToast`'s
-    // `visible` flag, flashed by the "Pin message" overflow-menu entry.
+    // `ReplyPreviewBar` strip reads it); `None` while not.
     let reply_ctx: Signal<Option<(String, String)>> = signal(None);
     // The wire id of the message the composer is replying to. Set by a row's
     // Reply action (from its `MessageKey`) and read by `do_send` (below) to
@@ -1047,7 +1048,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // and by the preview bar's "×". Kept separate from `reply_ctx` (the display
     // author + snippet) so the server needs only the id, not the display text.
     let reply_target: Signal<Option<i64>> = signal(None);
-    let pin_visible: Signal<bool> = signal(false);
     // Pinned-messages panel state (LIVE / backend). `pinned_panel_open` is the
     // full-screen overlay's show flag; `pinned_messages` the fetched list;
     // `pinned_count` the header badge value; `pinned_revision` the rebuild
@@ -1302,16 +1302,8 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // the single source of truth shared with the `UserSettings` Notifications
     // tab — seeded from localStorage (falling back to 0 = all) so a user who
     // last picked "Nothing" isn't flooded before re-confirming their choice.
-    // The three transient signals drive the top-right in-app toast, read
-    // reactively by `notification_toast::notification_toast` (built once at the
-    // root). Declared HERE — before the gateway effect below captures them —
-    // because Rust requires a value in scope at the point a closure captures
-    // it (the effect reads them inside its `move |frame|` arm).
     let notif_level: Signal<u32> =
         signal(crate::notify::load_mode().unwrap_or(crate::notify::ALL_MESSAGES));
-    let notif_toast_visible: Signal<bool> = signal(false);
-    let notif_toast_title: Signal<String> = signal(String::new());
-    let notif_toast_body: Signal<String> = signal(String::new());
     // --- Live channel management (create / rename / delete) -----------------
     // Only active in live mode: the `server_id` for every call is read from
     // `active_live_server` at submit time (the modals are built once and live
@@ -1503,13 +1495,9 @@ fn app_shell(authed: Signal<bool>) -> Element {
         muted: muted.clone(),
         notif_level: notif_level.clone(),
         notif_mode: notif_mode.clone(),
-        notif_toast_body: notif_toast_body.clone(),
-        notif_toast_title: notif_toast_title.clone(),
-        notif_toast_visible: notif_toast_visible.clone(),
         on_dm_message: on_dm_message.clone(),
         pending_attachment: pending_attachment.clone(),
         picker: picker.clone(),
-        pin_visible: pin_visible.clone(),
         pinned_count: pinned_count.clone(),
         pinned_error: pinned_error.clone(),
         pinned_messages: pinned_messages.clone(),
@@ -1734,12 +1722,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
             // painted last so it covers everything while open (collapses to
             // zero size while `picker` is `None`).
             reaction_picker_overlay(picker, reactions.clone(), reaction_rev)
-            // "Message pinned!" toast: floats top-right (a `Position::Absolute`
-            // child of the root `Relative` ancestor) while `pin_visible` is
-            // true. Set by a message's "Pin message" overflow entry; auto-
-            // dismisses after a beat, or manually via its "x". Collapses to
-            // nothing while hidden.
-            crate::pin_confirm_toast::pin_confirm_toast(pin_visible)
             // "Invite People" (LIVE / backend): full-screen, same paint-last
             // full-screen overlay idiom. Reached only from the live channel
             // header's invite action; inert outside live mode (no entry point +
@@ -1757,19 +1739,8 @@ fn app_shell(authed: Signal<bool>) -> Element {
                 pinned_count,
                 pinned_revision,
             )
-            // [Feature 10] New-message notification toast: floats top-right
-            // (a `Position::Absolute` child of the root `Relative` ancestor),
-            // exactly like the pin toast above. The gateway effect sets
-            // `notif_toast_visible` (and the title / body) when a matching
-            // message lands on a non-open channel; `notification_toast` reads
-            // all three reactively, so its copy updates in place on each new
-            // message and the banner auto-dismisses ~4.5 s later (or via its
-            // "x"). Collapses to nothing while hidden.
-            crate::notification_toast::notification_toast(
-                notif_toast_visible,
-                notif_toast_title,
-                notif_toast_body,
-            )
+            // New messages and confirmations, over every full-screen page.
+            Toasts()
             // Click-outside layer for open dropdowns, and the one-popup-at-a-
             // time rule (see `popups`).
             popup_catcher_el

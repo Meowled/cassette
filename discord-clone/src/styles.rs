@@ -733,6 +733,142 @@ stylesheet! {
     }
 }
 
+/// The space between toasts, and inside one.
+const TOAST_GAP: f32 = 8.0;
+const TOAST_PAD: f32 = 10.0;
+/// The size of a toast's first line, and of what stands beside and under it.
+const TOAST_TITLE_PX: f32 = 14.0;
+const TOAST_NOTE_PX: f32 = 13.0;
+
+stylesheet! {
+    /// The toasts' column, under the header bar at the window's right edge. A
+    /// press beside a toast reaches what is behind the column.
+    pub ToastStack<()> {
+        base(_t) {
+            position: Position::Absolute,
+            top: 56.0,
+            left: 16.0,
+            right: 16.0,
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::FlexEnd,
+            gap: TOAST_GAP,
+            pointer_events: PointerEvents::None,
+        }
+    }
+}
+
+stylesheet! {
+    /// One toast. It is drawn see-through: its arrival fades it in.
+    pub ToastBox<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: TOAST_GAP,
+            max_width: Length::pct(100.0),
+            padding_right: TOAST_PAD,
+            border_radius: 8.0,
+            border_width: 1.0,
+            border_color: col(theme::DIVIDER),
+            background: col(theme::BG_FLOATING),
+            shadow: Shadow { x: 0.0, y: 8.0, blur: 16.0, color: col(theme::SHADOW) },
+            pointer_events: PointerEvents::Auto,
+            opacity: 0.0,
+        }
+        variant kind {
+            // As wide as its text.
+            #[default]
+            note(_t) {}
+            // Always the same width, so that a stack of them lines up.
+            message(_t) { width: 320.0 }
+        }
+    }
+}
+
+stylesheet! {
+    /// What a toast says: a picture or an icon, then its text.
+    pub ToastBody<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            min_width: 0.0,
+            gap: TOAST_PAD,
+            padding_vertical: TOAST_PAD,
+            padding_left: TOAST_PAD,
+        }
+    }
+}
+
+stylesheet! {
+    pub ToastText<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            min_width: 0.0,
+            overflow: Overflow::Hidden,
+        }
+    }
+}
+
+stylesheet! {
+    /// A message toast's first line: who wrote, and where.
+    pub ToastFrom<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Baseline,
+            gap: TOAST_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    /// The name. The place after it gives way first.
+    pub ToastWho<()> {
+        base(_t) {
+            flex_shrink: 0.0,
+            max_width: Length::pct(60.0),
+            font_size: TOAST_TITLE_PX,
+            font_weight: FontWeight::SemiBold,
+            color: col(theme::TEXT_STRONG),
+            max_lines: 1u32,
+        }
+    }
+}
+
+stylesheet! {
+    pub ToastPlace<()> {
+        base(_t) {
+            font_size: TOAST_NOTE_PX,
+            color: col(theme::TEXT_MUTED),
+            max_lines: 1u32,
+        }
+    }
+}
+
+stylesheet! {
+    /// The start of the message.
+    pub ToastWords<()> {
+        base(_t) {
+            font_size: TOAST_NOTE_PX,
+            color: col(theme::TEXT_NORMAL),
+            max_lines: 2u32,
+        }
+    }
+}
+
+stylesheet! {
+    /// How something you just did turned out.
+    pub ToastNote<()> {
+        base(_t) {
+            font_size: TOAST_TITLE_PX,
+            font_weight: FontWeight::SemiBold,
+            color: col(theme::TEXT_STRONG),
+        }
+    }
+}
+
 stylesheet! {
     /// A flexible gap that pushes what follows to the end of a row.
     pub Spacer<()> {

@@ -35,7 +35,7 @@ pub(super) fn build(s: &ShellState) -> ModalsParts {
     // freed slot.
     let join_enter: std::rc::Rc<dyn Fn(i64)> = std::rc::Rc::new({
         let shell = s.clone();
-        move |sid: i64| { enter_live_server(shell.clone(), sid, shell.live_unread.clone()); }
+        move |sid: i64| { enter_live_server(shell.clone(), sid, shell.live_unread.clone(), None); }
     });
     let join_el = ui! {
         JoinServerModal(

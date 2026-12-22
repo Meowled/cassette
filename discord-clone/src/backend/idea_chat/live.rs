@@ -173,6 +173,11 @@ pub(crate) fn handle_id_of(handle: &str) -> i64 {
     }
 }
 
+/// A channel's name, from the live snapshot the app is reading.
+pub(crate) fn channel_name(channel_id: i64) -> Option<String> {
+    snapshot().channels.get(&wire_of(channel_id)).map(|c| c.name.clone()).filter(|n| !n.is_empty())
+}
+
 /// The wire UUID behind an i64 the UI holds.
 pub(crate) fn wire_of(id: i64) -> Id {
     let raw = idmap::uuid_of(account(), id).unwrap_or_default();

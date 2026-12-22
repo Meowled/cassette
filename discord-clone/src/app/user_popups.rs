@@ -580,11 +580,7 @@ fn user_menu(
     }
     items.push(None);
     items.push(Some(("Copy User ID".to_string(), false, Rc::new(move || {
-        // Detached: the clipboard write's result isn't read by the screen;
-        // the menu closes at once via `close()` below.
-        runtime_core::driver::spawn_detached(async move {
-            let _ = clipboard::set_text(&user_id.to_string()).await;
-        });
+        crate::toast::copy(user_id.to_string(), "User ID copied");
         close();
     }))));
 

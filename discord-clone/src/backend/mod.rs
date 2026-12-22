@@ -449,6 +449,12 @@ pub fn chat_user_id_of(handle: &str) -> i64 {
     idea_chat::live::handle_id_of(handle)
 }
 
+/// The name of a channel, whichever server it is in; `None` for a direct
+/// conversation or a channel this person cannot see.
+pub fn channel_name(channel_id: i64) -> Option<String> {
+    idea_chat::live::channel_name(channel_id)
+}
+
 /// Seed the idea-chat client's schema config (the open question in wire doc
 /// §7: the `x-srv-schema` header is sent only when a value has been
 /// configured).

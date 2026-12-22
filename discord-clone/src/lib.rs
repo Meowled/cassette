@@ -118,12 +118,10 @@ mod link_embed_preview;
 mod timeout_duration_picker;
 #[path = "components/send_failed_indicator.rs"]
 mod send_failed_indicator;
-#[path = "components/pin_confirm_toast.rs"]
-mod pin_confirm_toast;
 #[path = "components/pinned_messages_panel.rs"]
 mod pinned_messages_panel;
-#[path = "components/notification_toast.rs"]
-mod notification_toast;
+#[path = "components/toast.rs"]
+mod toast;
 #[path = "components/invite_expiry_selector.rs"]
 mod invite_expiry_selector;
 #[path = "components/reply_preview_bar.rs"]

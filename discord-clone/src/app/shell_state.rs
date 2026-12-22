@@ -90,13 +90,9 @@ pub(super) struct ShellState {
     pub(super) muted: Signal<bool>,
     pub(super) notif_level: Signal<u32>,
     pub(super) notif_mode: Signal<bool>,
-    pub(super) notif_toast_body: Signal<String>,
-    pub(super) notif_toast_title: Signal<String>,
-    pub(super) notif_toast_visible: Signal<bool>,
     pub(super) on_dm_message: Rc<dyn Fn(i64)>,
     pub(super) pending_attachment: Signal<Vec<PendingImage>>,
     pub(super) picker: Signal<Option<MessageKey>>,
-    pub(super) pin_visible: Signal<bool>,
     pub(super) pinned_count: Signal<i64>,
     pub(super) pinned_error: Signal<String>,
     pub(super) pinned_messages: Signal<Vec<crate::pins::PinnedMessage>>,
@@ -157,15 +153,17 @@ pub(super) struct ShellState {
 
 /// Enter live mode on server `sid`: select it, clear channel + moderation
 /// state left over from a previously live server, then pull its channels
-/// (auto-selecting the first text channel), roster and unread counts in one
-/// spawn anchored on the app shell, so every write lands in the callback
-/// rather than across an await. Shared by the rail's tile handler, the Create
-/// modal and the Join modal; `unread_buf` picks the unread map the caller
-/// displays (`live_unread` for the panes, `rail_unread` for the rail).
+/// (selecting `land_on`, or the first text channel when that is `None`),
+/// roster and unread counts in one spawn anchored on the app shell, so every
+/// write lands in the callback rather than across an await. Shared by the
+/// rail's tile handler, the Create modal, the Join modal and `open_channel`;
+/// `unread_buf` picks the unread map the caller displays (`live_unread` for the
+/// panes, `rail_unread` for the rail).
 pub(super) fn enter_live_server(
     s: ShellState,
     sid: i64,
     unread_buf: Rc<RefCell<HashMap<i64, (i64, i64)>>>,
+    land_on: Option<i64>,
 ) {
     // Picking a server from the rail while the DM screen is open leaves it.
     s.live_dm_mode.set(false);
@@ -219,7 +217,7 @@ pub(super) fn enter_live_server(
                     .find(|c| c.kind == "text")
                     .map(|c| c.id);
                 live_ch.set(channels);
-                if let Some(id) = first {
+                if let Some(id) = land_on.or(first) {
                     live_ch_sel.set(Some(id));
                     // Persist the landing spot so a refresh re-enters here.
                     crate::auth::save_last_view_channel(sid, id);
@@ -234,4 +232,35 @@ pub(super) fn enter_live_server(
             }
         },
     );
+}
+
+/// Show channel `channel_id` of server `sid`, wherever the user is now.
+pub(super) fn open_channel(s: &ShellState, sid: i64, channel_id: i64) {
+    leave_settings(s);
+    if s.active_live_server.get() != Some(sid) {
+        enter_live_server(s.clone(), sid, s.live_unread.clone(), Some(channel_id));
+        return;
+    }
+    s.live_dm_mode.set(false);
+    s.active_live_channel.set(Some(channel_id));
+    crate::auth::save_last_view_channel(sid, channel_id);
+    s.gateway.request_history(channel_id, None);
+}
+
+/// Show the direct conversation `dm_id`, wherever the user is now.
+pub(super) fn open_direct(s: &ShellState, dm_id: i64) {
+    leave_settings(s);
+    s.friends_open.set(false);
+    s.live_dm_mode.set(true);
+    s.live_dm_active.set(Some(dm_id));
+    crate::auth::save_last_view_dm(dm_id);
+    crate::group_dm::load_history(dm_id, s.live_dm_messages.clone(), s.live_dm_revision);
+}
+
+/// Bring the conversation pane to the front: close what covers it.
+fn leave_settings(s: &ShellState) {
+    s.profile_mode.set(false);
+    s.notif_mode.set(false);
+    s.voice_stage.set(None);
+    mobile::show(mobile::Pane::Chat);
 }

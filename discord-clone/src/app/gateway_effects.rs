@@ -2,6 +2,7 @@
 //! through `ShellState`; returns the elements the final layout places.
 
 use crate::theme;
+use super::shell_state::{open_channel, open_direct};
 use super::*;
 
 pub(super) struct GatewayEffectsParts {
@@ -10,7 +11,7 @@ pub(super) struct GatewayEffectsParts {
 }
 
 pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
-    let ShellState { active_live_channel, active_live_server, friends_open, friends_snap, gateway, joined_voice, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_dm_active, live_dm_mode, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_servers, live_typing, live_typing_rev, live_unread, live_unread_rev, unread_channel_server, live_voice_roster, live_voice_rev, load_busy, notif_level, notif_toast_body, notif_toast_title, notif_toast_visible, reaction_rev, reactions, send_failed, user_status, authed, user_popup, user_profile, blocked_users, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, friends_open, friends_snap, gateway, joined_voice, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_dm_active, live_dm_mode, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_servers, live_typing, live_typing_rev, live_unread, live_unread_rev, unread_channel_server, live_voice_roster, live_voice_rev, load_busy, notif_level, reaction_rev, reactions, send_failed, user_status, authed, user_popup, user_profile, blocked_users, .. } = s.clone();
     let popup_ctx = user_popups::UserPopupCtx {
         popup: user_popup,
         profile: user_profile,
@@ -129,9 +130,7 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
     let member_server = active_live_server.clone();
     let member_roster = live_members.clone();
     let notif_level_sig = notif_level.clone();
-    let notif_toast_sig = notif_toast_visible.clone();
-    let notif_toast_title_sig = notif_toast_title.clone();
-    let notif_toast_body_sig = notif_toast_body.clone();
+    let shell = s.clone();
     let gateway_incoming_effect = switch(
         move || gateway.incoming().get(),
         move |frame: &Option<discord_server::server_settings::WsServerMsg>| {
@@ -258,11 +257,8 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                 // sees it in the app) plus a browser `Notification` when the
                 // Notification API is granted. History frames (`new: false`)
                 // are the initial-load backlog and never notify. The toast
-                // carries the message content + author; the browser
-                // notification carries a short line. The channel name is not
-                // readily available in this scope (it lives in a separate
-                // map), so the toast uses the message content itself, which
-                // is the most useful part.
+                // names the author and the channel, shows the start of the
+                // message, and opens the channel when it is pressed.
                 let is_mention = my_id != 0 && mentioned_user_ids.contains(&my_id);
                 // The User Settings default, overridden by the server's and
                 // channel's own settings and mutes.
@@ -273,14 +269,14 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                     _ => true, // ALL_MESSAGES (0) or any future value
                 };
                 if *new && matches && open_chan.get() != Some(*channel_id) {
+                    let (shell, sid, cid) = (shell.clone(), *server_id, *channel_id);
                     crate::notify::notify_message(
                         author_username,
+                        crate::backend::channel_name(cid),
                         content,
                         is_mention,
                         level,
-                        notif_toast_sig,
-                        notif_toast_title_sig,
-                        notif_toast_body_sig,
+                        (move || open_channel(&shell, sid, cid)).into(),
                     );
                 }
                 // Cold-load persistence: a history frame (`new: false`) carries
@@ -323,14 +319,14 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                         crate::notify::NOTHING => crate::notify::NOTHING,
                         _ => crate::notify::ALL_MESSAGES,
                     };
+                    let (shell, dm_id) = (shell.clone(), *dm_id);
                     crate::notify::notify_message(
                         author_username,
+                        None,
                         &crate::sticker_msgs::dm_body(*message_id, sticker.as_ref(), content),
                         false,
                         level,
-                        notif_toast_sig,
-                        notif_toast_title_sig,
-                        notif_toast_body_sig,
+                        (move || open_direct(&shell, dm_id)).into(),
                     );
                 }
             }
