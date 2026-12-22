@@ -207,6 +207,7 @@ pub(super) fn build(s: &ShellState) -> OverlaysParts {
         friends_open,
         friends_panel,
         s.presence_role(),
+        super::unread::in_direct(s),
         blocked_users,
         live_dm_profile,
     );

@@ -295,9 +295,9 @@ pub(super) fn build(s: &ShellState) -> Element {
                         at: crate::data::now_secs(),
                     });
                 }
-                if *author_id != my_id && on_screen.get() == Some(*dm_id) {
-                    unread::seen(*dm_id, *message_id);
-                } else if *author_id != my_id {
+                // Writing reads what is there, wherever you did it.
+                unread::told(&unread_live, unread_live_rev, on_screen.get(), vec![crate::backend::unread_in(*dm_id)]);
+                if *author_id != my_id && on_screen.get() != Some(*dm_id) {
                     let level = match crate::notif_prefs::mode_for(0, *dm_id, notif_level_sig.get()) {
                         crate::notify::NOTHING => crate::notify::NOTHING,
                         _ => crate::notify::ALL_MESSAGES,
@@ -478,6 +478,10 @@ pub(super) fn build(s: &ShellState) -> Element {
             if let Some(discord_server::server_settings::WsServerMsg::WhoIsOnline { people, .. }) = frame {
                 *presence_buf.borrow_mut() = people.iter().cloned().collect();
                 presence_rev.set(presence_rev.get() + 1);
+            }
+            // Every conversation gets this frame when the connection opens, as every server gets its settings frame.
+            if let Some(discord_server::server_settings::WsServerMsg::DmChanged { dm_id, .. }) = frame {
+                unread::told(&unread_live, unread_live_rev, on_screen.get(), vec![crate::backend::unread_in(*dm_id)]);
             }
             // Read here, or on another of your devices.
             if let Some(discord_server::server_settings::WsServerMsg::ChannelRead { channel_id, .. }) = frame {

@@ -1,6 +1,7 @@
 //! `app_shell` section, split out of `app.rs`. Reads the shared state
 //! through `ShellState`; returns the elements the final layout places.
 
+use crate::count_badge::short_count;
 use crate::rail_tile::{RailFill, RailTile, RAIL_TIP_GAP};
 use crate::styles::{RailLetter, RailLetterLit};
 use crate::theme;
@@ -80,6 +81,8 @@ pub(super) fn build(s: &ShellState) -> RailParts {
         );
     };
     let dm_hovered = signal(false);
+    let unread_in = unread::in_direct(s);
+    let unread_messages = memo(move || live_dms.get().iter().map(|dm| unread_in(dm.channel_id)).sum::<i64>());
     let rail_top = ui! {
         view(style = StyleRules {
             flex_direction: Some(FlexDirection::Column),
@@ -92,6 +95,7 @@ pub(super) fn build(s: &ShellState) -> RailParts {
                 label = "Direct Messages",
                 hovered = dm_hovered,
                 active = live_dm_mode,
+                badge = rx!(short_count(unread_messages.get())),
                 on_press = toggle_dms,
             ) {
                 // The cassette: grey while DMs are closed, the chosen app
@@ -309,11 +313,7 @@ fn rail_server_tile(
             hovered = hovered,
             active = active,
             unread = rx!(counts.get().0 > 0),
-            badge = rx!(match counts.get().1 {
-                0 => String::new(),
-                1..=99 => counts.get().1.to_string(),
-                _ => "99+".to_string(),
-            }),
+            badge = rx!(short_count(counts.get().1)),
             // Enter live mode: select this real server and pull its
             // channels/roster/unread via the shared enter-live helper
             // (same one the Create and Join modals call). The rail

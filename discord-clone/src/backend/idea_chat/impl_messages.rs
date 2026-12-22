@@ -126,12 +126,17 @@ pub(crate) fn last_read_of(world: chat_model::live::State, channel: chat_model::
 /// What is unread in one channel, as `(count, mentions)`: the reducer tracks
 /// how far the viewer read (`ReadState.last_read`) against the channel's newest
 /// id, so a difference is one unread row. The count is 0 or 1 — the state keeps
-/// unread-ness plus a mention tally, not a row count.
+/// unread-ness plus a mention tally, not a row count. The server leaves the
+/// tally standing when a message is deleted before it was read, so mentions
+/// count only while there is something unread.
 pub(crate) fn unread_in(world: &chat_model::live::State, channel: &chat_model::Channel) -> (i64, i64) {
     let reads = world.reads.get(&channel.id);
     let read = reads.and_then(|r| r.last_read);
-    let unread = channel.last_message.is_some_and(|last| read.is_none_or(|read| last > read));
-    (i64::from(unread), reads.map_or(0, |r| i64::from(r.mentions)))
+    if channel.last_message.is_some_and(|last| read.is_none_or(|read| last > read)) {
+        (1, reads.map_or(0, |r| i64::from(r.mentions)))
+    } else {
+        (0, 0)
+    }
 }
 
 /// Unread per channel of one space (see [`unread_in`]).
@@ -315,6 +320,36 @@ mod tests {
         args.push(serde_json::to_value(9).unwrap_or(Value::Null));
         let held = serde_json::to_string(&args).unwrap_or_default();
         assert_eq!(held.contains("[3,9]"), true);
+    }
+
+    #[test]
+    fn a_mention_deleted_before_it_was_read_counts_no_more() {
+        let mut world = State::default();
+        let channel = Channel {
+            id: uid(10),
+            kind: ChannelKind::Direct,
+            space: None,
+            name: String::new(),
+            topic: String::new(),
+            category: None,
+            position: 0,
+            parent: None,
+            starter: None,
+            view: 0,
+            post: 0,
+            members: Vec::new(),
+            archived: false,
+            overwrites: std::collections::BTreeMap::new(),
+            last_message: Some(uid(100)),
+            message_count: 1,
+            created_by: uid(2),
+            created_at: 0,
+        };
+        let read_to = |message, mentions| ReadState { last_read: Some(uid(message)), mentions };
+        world.reads.insert(uid(10), read_to(99, 2));
+        assert_eq!(unread_in(&world, &channel), (1, 2));
+        world.reads.insert(uid(10), read_to(100, 2));
+        assert_eq!(unread_in(&world, &channel), (0, 0));
     }
 
     #[test]

@@ -130,7 +130,10 @@ pub(crate) fn leave_is_own(world: &State, user_id: i64) -> bool {
 
 /// One DM channel as RWND's `Dm`: participants from its member ids.
 pub(crate) fn dm_of(channel: Channel) -> Dm {
-    let world = live::snapshot();
+    dm_in(&live::snapshot(), channel)
+}
+
+fn dm_in(world: &State, channel: Channel) -> Dm {
     let mut participants: Vec<DmParticipant> = Vec::new();
     for user_id in channel.members.iter() {
         match world.users.get(&user_id) {
@@ -189,23 +192,10 @@ pub(crate) fn dm_message_of(message: Message, world: &State) -> DmMessage {
     }
 }
 
-/// The DM channels in the snapshot: `Direct`/`Group` kinds with no space.
+/// The DM channels in the snapshot (`Direct`/`Group` kinds), the one with the
+/// newest message first.
 pub(crate) fn dms_of(world: chat_model::live::State) -> Vec<Dm> {
-    let mut out: Vec<Dm> = Vec::new();
-    for (id, channel) in world.channels.iter() {
-        let _ = id;
-        match channel.space {
-            Some(space) => {
-                let _ = space;
-            },
-            None => {
-                if channel.kind == ChannelKind::Direct || channel.kind == ChannelKind::Group {
-                    out.push(dm_of(channel.clone()));
-                }
-            },
-        }
-    }
-    out
+    world.conversations().into_iter().map(|channel| dm_in(&world, channel.clone())).collect()
 }
 
 #[cfg(test)]
@@ -256,6 +246,19 @@ mod tests {
         assert_eq!(dm_of(direct).is_group, false);
         assert_eq!(dm_of(group).is_group, true);
         assert_eq!(dm_of(spacey).name, Some("general".to_string()));
+    }
+
+    #[test]
+    fn the_newest_message_puts_its_conversation_first() {
+        let mut s = State::default();
+        for (n, last) in [(20, Some(300)), (21, None), (22, Some(400))] {
+            let mut channel = blank(ChannelKind::Direct, None, "".to_string(), vec![uid(7)]);
+            channel.id = uid(n);
+            channel.last_message = last.map(uid);
+            s.channels.insert(uid(n), channel);
+        }
+        let order: Vec<i64> = dms_of(s).iter().map(|dm| dm.channel_id).collect();
+        assert_eq!(order, vec![live::see(uid(22)), live::see(uid(20)), live::see(uid(21))]);
     }
 
     #[test]

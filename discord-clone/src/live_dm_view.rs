@@ -39,6 +39,7 @@ use runtime_core::{
 use crate::app::{drafts, format_full_when, format_when, message_row, outbox, row_key, same_group, typing, PresenceRole};
 use crate::dms::Dm;
 use crate::connection_bar::ConnectionBar;
+use crate::count_badge::CountBadge;
 use crate::gif_picker::{GifPicker, gif_button};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::message_scroller::{Follow, MessageScroller};
@@ -370,15 +371,17 @@ mod tests {
 }
 
 /// One row in the live DM list: the other participant's avatar with their
-/// presence, or the group icon, beside the title. Tapping it selects the DM
-/// (fetches its history into `live_dm_messages` + bumps `live_dm_revision`)
-/// and puts it in place of the Friends panel.
+/// presence, or the group icon, beside the title, and the number of unread
+/// messages. Tapping it selects the DM (fetches its history into
+/// `live_dm_messages` + bumps `live_dm_revision`) and puts it in place of the
+/// Friends panel.
 fn live_dm_row(
     dm: Dm,
     active: Signal<Option<i64>>,
     msgs: Rc<RefCell<Vec<LiveDmMsg>>>,
     rev: Signal<u32>,
     presence_role: PresenceRole,
+    unread_in: Rc<dyn Fn(i64) -> i64>,
     friends_open: Signal<bool>,
 ) -> Element {
     // The "other" participant: the one whose id isn't the signed-in user.
@@ -404,8 +407,9 @@ fn live_dm_row(
     let other_id = other.as_ref().map(|p| p.user_id).unwrap_or(0);
 
     let hovered = signal(false);
+    let selected = memo(move || active.get() == Some(dm_id) && !friends_open.get());
+    let unread = memo(move || unread_in(dm_id));
     let row_style = move || {
-        let on = active.get() == Some(dm_id) && !friends_open.get();
         StyleRules {
             height: Some(px(56.0)),
             margin_left: Some(px(8.0)),
@@ -415,19 +419,28 @@ fn live_dm_row(
             flex_direction: Some(FlexDirection::Row),
             align_items: Some(AlignItems::Center),
             gap: Some(px(10.0)),
-            background: Some(crate::style_helpers::selected_fill(on, hovered.get())),
+            background: Some(crate::style_helpers::selected_fill(selected.get(), hovered.get())),
             ..rounded(8.0)
         }
     };
-    let name_style = StyleRules {
+    // Grey at rest and bright while it is open or something in it is unread,
+    // as a channel's name in the server sidebar.
+    let name_style = move || StyleRules {
         font_size: Some(px(15.0)),
         font_weight: Some(FontWeight::SemiBold),
-        color: Some(col(theme::TEXT_STRONG)),
+        color: Some(col(if selected.get() || unread.get() > 0 {
+            theme::TEXT_STRONG
+        } else if hovered.get() {
+            theme::TEXT_NORMAL
+        } else {
+            theme::TEXT_MUTED
+        })),
         flex_grow: Some(grow(1.0)),
-        // Let a long username give up width instead of wrapping past the
-        // fixed-height row (the mock dm_row's one-line preview fix).
+        // A long name gives up width and ends in "…" instead of wrapping past
+        // the fixed-height row.
         min_width: Some(px(0.0)),
         flex_shrink: Some(grow(1.0)),
+        max_lines: Some(1),
         ..Default::default()
     };
 
@@ -493,6 +506,7 @@ fn live_dm_row(
                     el
                 }
             }
+            CountBadge(count = unread, test_id = "dm-unread-badge")
         }
         .on_hover(move |on| hovered.set(on))
         .on_touch(move |ev| {
@@ -534,6 +548,7 @@ fn live_dm_list(
     friends_entry: Rc<dyn Fn() -> Element>,
     picker: Signal<Option<crate::group_dm::Picker>>,
     presence_role: PresenceRole,
+    unread_in: Rc<dyn Fn(i64) -> i64>,
     friends_open: Signal<bool>,
     profile_entry: Rc<dyn Fn() -> Element>,
 ) -> Element {
@@ -609,7 +624,7 @@ fn live_dm_list(
                     ..Default::default()
                 }) {
                     for dm in live_dms, key = row_key(&dm) {
-                        { live_dm_row(dm.clone(), active, msgs.clone(), rev, presence_role.clone(), friends_open) }
+                        { live_dm_row(dm.clone(), active, msgs.clone(), rev, presence_role.clone(), unread_in.clone(), friends_open) }
                     }
                 }
             }
@@ -1153,17 +1168,26 @@ pub fn dm_incoming_effect(
                 let dm_id = *dm_id;
                 // A sticker message has no text: its row shows the sticker.
                 let content = &crate::sticker_msgs::dm_body(*message_id, sticker.as_ref(), content);
-                // A message in a DM this client has never seen (the other
-                // person just started it) means the list is stale: refetch it
-                // so the new row shows up live.
-                if !live_dms.get().iter().any(|d| d.channel_id == dm_id) {
-                    crate::group_dm::refresh(live_dms, dm_active, dm_buf.clone(), dm_rev);
-                    return ui! {
-                        view(style = StyleRules {
-                            height: Some(px(0.0)),
-                            ..Default::default()
-                        }) {}
-                    };
+                match live_dms.get().iter().position(|d| d.channel_id == dm_id) {
+                    // A message in a DM this client has never seen (the other
+                    // person just started it) means the list is stale: refetch it
+                    // so the new row shows up live.
+                    None => {
+                        crate::group_dm::refresh(live_dms, dm_active, dm_buf.clone(), dm_rev);
+                        return ui! {
+                            view(style = StyleRules {
+                                height: Some(px(0.0)),
+                                ..Default::default()
+                            }) {}
+                        };
+                    }
+                    Some(0) => {}
+                    // The newest message puts its conversation first.
+                    Some(at) => live_dms.update(|list| {
+                        let mut list = list.clone();
+                        list[..=at].rotate_right(1);
+                        list
+                    }),
                 }
                 // Only buffer frames for the currently-open conversation —
                 // the buffer holds exactly one DM's history at a time, and
@@ -1236,6 +1260,7 @@ pub fn live_dm_screen(
     friends_open: Signal<bool>,
     friends_panel: Rc<dyn Fn() -> Element>,
     presence_role: PresenceRole,
+    unread_in: Rc<dyn Fn(i64) -> i64>,
     blocked: Signal<Vec<crate::blocks::BlockedUser>>,
     profile_entry: Rc<dyn Fn() -> Element>,
 ) -> Element {
@@ -1287,7 +1312,7 @@ pub fn live_dm_screen(
                 overflow: Some(Overflow::Hidden),
                 ..Default::default()
             }) {
-                live_dm_list(live_dms, active, msgs, rev, friends, members, friends_entry, picker, presence_role, friends_open, profile_entry)
+                live_dm_list(live_dms, active, msgs, rev, friends, members, friends_entry, picker, presence_role, unread_in, friends_open, profile_entry)
             }
             view(style = move || StyleRules {
                 flex_direction: Some(FlexDirection::Column),

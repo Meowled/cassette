@@ -1,12 +1,14 @@
-//! The unread state the sidebar and its menus share: which channels still
-//! carry unread messages or mentions, and the one place that clears them.
+//! The unread state the rail, the sidebar and its menus and the list of direct
+//! conversations share: which channels still carry unread messages or mentions,
+//! and the one place that clears them.
 //! Read is what has been on the screen (`ShellState::on_screen`): a channel
 //! that is open behind another page goes on collecting.
 //!
 //! The counts live in `ShellState` (`live_unread`: channel id to
 //! `(unread count, mention count)` — the sidebar's red pill reads its mention
 //! half, `u_mentions` — and `live_mentioned`, the gateway-incrementing local
-//! indicator). `mark_channel_read` is the single clear path
+//! indicator). A direct conversation has its entry there too, and each of its
+//! messages counts as a mention. `mark_channel_read` is the single clear path
 //! the channel and server "Mark As Read" menu items take: it zeroes both
 //! entries, bumps the revision signals so the sidebar repaints, and
 //! fire-and-forgets the backend read mark (message id 0 means "up to the
@@ -58,17 +60,29 @@ pub(super) fn follow_screen(s: &ShellState) {
         let shown = on_screen.get();
         runtime_core::untrack(|| {
             tell();
-            if let Some(channel) = shown.filter(|shown| active_live_channel.get() == Some(*shown)) {
+            let Some(shown) = shown else { return };
+            if active_live_channel.get() == Some(shown) {
                 // Many unread messages: offer the jump-to-first-unread bar. It
                 // stays while the channel is only covered for a moment.
-                let unread = live_unread.borrow().get(&channel).map_or(0, |u| u.0);
-                if last_channel.replace(Some(channel)) != Some(channel) || unread > 0 {
-                    super::messages::note_unread_on_open(channel, unread);
+                let unread = live_unread.borrow().get(&shown).map_or(0, |u| u.0);
+                if last_channel.replace(Some(shown)) != Some(shown) || unread > 0 {
+                    super::messages::note_unread_on_open(shown, unread);
                 }
-                mark_channel_read(&live_unread, live_unread_rev, &live_mentioned, live_mention_rev, channel);
             }
+            mark_channel_read(&live_unread, live_unread_rev, &live_mentioned, live_mention_rev, shown);
         });
     });
+}
+
+/// How many messages wait for you in a direct conversation, by its id, as far
+/// as your notification settings show it. Read live.
+pub(super) fn in_direct(s: &ShellState) -> Rc<dyn Fn(i64) -> i64> {
+    let (unread, rev, level) = (s.live_unread.clone(), s.live_unread_rev, s.notif_level);
+    Rc::new(move |conversation| {
+        rev.get();
+        let (_, shown) = crate::notif_prefs::shows(0, conversation, level.get());
+        unread.borrow().get(&conversation).filter(|_| shown).map_or(0, |(count, mentions)| *count.max(mentions))
+    })
 }
 
 /// What stands for a channel after the server told how much is unread there, over

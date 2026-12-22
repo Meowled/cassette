@@ -1,6 +1,7 @@
 //! `app_shell` section, split out of `app.rs`. Reads the shared state
 //! through `ShellState`; returns the elements the final layout places.
 
+use crate::count_badge::CountBadge;
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::menu::MenuItem;
 use crate::theme;
@@ -632,29 +633,8 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
                         // unread pill sits at the row's left edge instead).
                         // `badge_on` is the notification rule's half: a `Nothing`
                         // level hides the count even when mentions are stored.
-                        let badge = if u_mentions > 0 && badge_on {
-                            Some(ui! {
-                                view(style = StyleRules {
-                                    min_width: Some(px(16.0)),
-                                    height: Some(px(16.0)),
-                                    background: Some(col(BADGE)),
-                                    align_items: Some(AlignItems::Center),
-                                    justify_content: Some(JustifyContent::Center),
-                                    padding_left: Some(px(4.0)),
-                                    padding_right: Some(px(4.0)),
-                                    flex_shrink: Some(runtime_core::Tokenized::Literal(0.0)),
-                                    ..rounded(8.0)
-                                }, test_id = "unread-count-badge") {
-                                    text(style = StyleRules {
-                                        font_size: Some(px(11.0)),
-                                        font_weight: Some(FontWeight::Bold),
-                                        color: Some(col(TEXT)),
-                                        ..Default::default()
-                                    }) { u_mentions.to_string() }
-                                }
-                            })
-                        } else {
-                            None
+                        let badge = ui! {
+                            CountBadge(count = if badge_on { u_mentions } else { 0 }, test_id = "unread-count-badge")
                         };
                         // The ALWAYS-VISIBLE pencil + trash icons are gone: a
                         // single settings GEAR renders only while the row is
@@ -797,9 +777,7 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
                                 gap: Some(px(2.0)),
                                 ..Default::default()
                             }) {
-                                if let Some(b) = badge {
-                                    { b }
-                                }
+                                { badge }
                                 { gear }
                                 { menu }
                             }

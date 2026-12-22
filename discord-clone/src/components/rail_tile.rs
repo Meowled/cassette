@@ -10,7 +10,7 @@ use runtime_core::{component, memo, pressable, rx, ui, Element, IntoElement, Sig
 
 use crate::icon_button::Press;
 use crate::styles::{
-    RailBadge, RailBadgeText, RailPill, RailPillReach, RailSlot, RailTileBox, RailTileBoxFill, RailTileBoxLit,
+    BadgeText, RailBadge, RailPill, RailPillReach, RailSlot, RailTileBox, RailTileBoxFill, RailTileBoxLit,
 };
 use crate::tooltip::Tooltip;
 
@@ -69,7 +69,7 @@ pub fn RailTile(
             Tooltip(label = label, side = ElementSide::End, gap = RAIL_TIP_GAP) { tile }
             if !badge.get().is_empty() {
                 view(style = RailBadge(), test_id = "rail-mention-badge") {
-                    text(style = RailBadgeText()) { count.clone() }
+                    text(style = BadgeText()) { count.clone() }
                 }
             }
         }

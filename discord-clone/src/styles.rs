@@ -471,21 +471,21 @@ stylesheet! {
     }
 }
 
-/// The space beside a count badge's digits, and the digits' size.
-const COUNT_BADGE_PAD: f32 = 4.0;
-const COUNT_BADGE_TEXT_PX: f32 = 10.0;
+/// The space beside the digits of an icon's count, and the digits' size.
+const ICON_COUNT_PAD: f32 = 4.0;
+const ICON_COUNT_TEXT_PX: f32 = 10.0;
 
 stylesheet! {
     /// A small count over the lower right corner of an icon, cut out of the
     /// bar behind it.
-    pub CountBadge<()> {
+    pub IconCount<()> {
         base(_t) {
             position: Position::Absolute,
             right: 0.0,
             bottom: 0.0,
             min_width: 18.0,
             height: 18.0,
-            padding_horizontal: COUNT_BADGE_PAD,
+            padding_horizontal: ICON_COUNT_PAD,
             align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,
             border_radius: 9.0,
@@ -497,9 +497,9 @@ stylesheet! {
 }
 
 stylesheet! {
-    pub CountBadgeText<()> {
+    pub IconCountText<()> {
         base(_t) {
-            font_size: COUNT_BADGE_TEXT_PX,
+            font_size: ICON_COUNT_TEXT_PX,
             font_weight: FontWeight::Bold,
             color: col(theme::TEXT_STRONG),
         }
@@ -681,9 +681,25 @@ stylesheet! {
     }
 }
 
-/// The space beside a rail badge's digits, and the digits' size.
-const RAIL_BADGE_PAD: f32 = 4.0;
-const RAIL_BADGE_TEXT_PX: f32 = 11.0;
+/// The space beside a badge's digits, and the digits' size.
+const BADGE_PAD: f32 = 4.0;
+const BADGE_TEXT_PX: f32 = 11.0;
+
+stylesheet! {
+    /// The red pill of a count at the end of a row.
+    pub CountBadgeBox<()> {
+        base(_t) {
+            min_width: 16.0,
+            height: 16.0,
+            flex_shrink: 0.0,
+            padding_horizontal: BADGE_PAD,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            border_radius: 8.0,
+            background: col(theme::DANGER),
+        }
+    }
+}
 
 stylesheet! {
     /// The red count over a rail tile's lower right corner, with a ring of the
@@ -695,7 +711,7 @@ stylesheet! {
             bottom: -3.0,
             min_width: 22.0,
             height: 22.0,
-            padding_horizontal: RAIL_BADGE_PAD,
+            padding_horizontal: BADGE_PAD,
             align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,
             border_radius: 11.0,
@@ -708,9 +724,10 @@ stylesheet! {
 }
 
 stylesheet! {
-    pub RailBadgeText<()> {
+    /// The digits of a count, on red.
+    pub BadgeText<()> {
         base(_t) {
-            font_size: RAIL_BADGE_TEXT_PX,
+            font_size: BADGE_TEXT_PX,
             font_weight: FontWeight::Bold,
             color: col(theme::TEXT_ON_ACCENT),
         }

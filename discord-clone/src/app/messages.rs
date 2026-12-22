@@ -261,8 +261,8 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                             on_press = open_pins,
                         ) {
                             if *pinned_cnt > 0 {
-                                view(style = crate::styles::CountBadge(), test_id = "pin-count-badge") {
-                                    text(style = crate::styles::CountBadgeText()) { pin_count_label }
+                                view(style = crate::styles::IconCount(), test_id = "pin-count-badge") {
+                                    text(style = crate::styles::IconCountText()) { pin_count_label }
                                 }
                             }
                         }

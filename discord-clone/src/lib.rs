@@ -114,6 +114,8 @@ mod staged_files;
 mod load_earlier_button;
 #[path = "components/message_action_bar.rs"]
 mod message_action_bar;
+#[path = "components/count_badge.rs"]
+mod count_badge;
 #[path = "components/avatar_chip.rs"]
 mod avatar_chip;
 #[path = "components/link_embed_preview.rs"]
