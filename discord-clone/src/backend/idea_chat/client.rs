@@ -99,7 +99,20 @@ pub(crate) async fn post_envelope(path: &str, args: Vec<Value>) -> Result<Value,
         Ok(response) => response,
         Err(e) => return Err(transport(e)),
     };
-    response.json::<Value>().await.map_err(transport)
+    let status = response.status();
+    let body = response.text().await.map_err(transport)?;
+    read_answer(status, body)
+}
+
+/// The envelope of an answer. A call that was turned away before it ran (401
+/// without a session, 429 for one too many, 400, 404) has none, only a line of
+/// plain text.
+fn read_answer(status: u16, body: String) -> Result<Value, ServerError> {
+    match serde_json::from_str(&body) {
+        Ok(envelope) => Ok(envelope),
+        Err(_) if status != 200 => Err(ServerError::Server { status, message: body }),
+        Err(e) => Err(ServerError::Codec(format!("deserialize error: {e}"))),
+    }
 }
 
 /// Open the server's answer. It is `{"Ok": value}` for a success and
@@ -121,8 +134,18 @@ pub(crate) fn open_envelope(value: Value) -> Result<Value, ServerError> {
 
 #[cfg(test)]
 mod envelope_tests {
-    use super::open_envelope;
+    use super::{open_envelope, read_answer};
     use serde_json::json;
+    use server::ServerError;
+
+    #[test]
+    fn a_call_that_was_turned_away_keeps_its_status() {
+        assert_eq!(read_answer(200, "{\"Ok\":1}".to_string()).unwrap(), json!({ "Ok": 1 }));
+        let turned_away = |status| read_answer(status, "rate limit exceeded; retry in 1s".to_string());
+        assert!(matches!(turned_away(429), Err(ServerError::Server { status: 429, .. })));
+        assert!(matches!(turned_away(401), Err(ServerError::Server { status: 401, .. })));
+        assert!(matches!(turned_away(200), Err(ServerError::Codec(_))));
+    }
 
     #[test]
     fn a_success_is_unwrapped() {
