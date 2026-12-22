@@ -60,6 +60,7 @@ use crate::data::Status;
 
 use crate::timeout_duration_picker::TimeoutDurationPicker;
 use crate::verified_badge::VerifiedBadge;
+use crate::connection_bar::ConnectionBar;
 use crate::message_scroller::{Follow, MessageScroller};
 use crate::staged_files::StagedFile;
 use crate::toast::Toasts;
@@ -1587,6 +1588,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
                 resize_handle(sidebar_width, 1.0, "resize-sidebar")
             }
             view(style = main_style) {
+                ConnectionBar(gateway = gateway)
                 header
                 // Inert (0-height) effect element: refills the open channel's
                 // history when the live socket reconnects (see `messages.rs`).

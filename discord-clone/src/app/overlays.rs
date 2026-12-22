@@ -203,7 +203,7 @@ pub(super) fn build(s: &ShellState) -> OverlaysParts {
         live_dm_new_id,
         friends_snap,
         live_members,
-        gateway.incoming(),
+        gateway,
         friends_entry,
         friends_open,
         friends_panel,

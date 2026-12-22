@@ -121,6 +121,8 @@ mod link_embed_preview;
 mod timeout_duration_picker;
 #[path = "components/unsent_message.rs"]
 mod unsent_message;
+#[path = "components/connection_bar.rs"]
+mod connection_bar;
 #[path = "components/pinned_messages_panel.rs"]
 mod pinned_messages_panel;
 #[path = "components/toast.rs"]

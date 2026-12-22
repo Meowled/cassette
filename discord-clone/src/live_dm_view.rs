@@ -39,6 +39,7 @@ use runtime_core::{
 
 use crate::app::{drafts, format_full_when, format_when, message_row, outbox, row_key, same_group};
 use crate::dms::Dm;
+use crate::connection_bar::ConnectionBar;
 use crate::gif_picker::{GifPicker, gif_button};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::message_scroller::{Follow, MessageScroller};
@@ -1251,9 +1252,8 @@ pub fn dm_incoming_effect(
 /// `live_dms` is the fetched conversation list, `active` the selected DM id,
 /// `msgs`/`rev` the fetched-history buffer + rebuild counter, `new_id` the
 /// "Find or start a conversation" draft, `friends`/`members` the people it
-/// searches, and `frame_seq` the gateway's per-frame value
-/// signal (the effect watches it for `DmMessage` frames). All are owned in
-/// `app_shell` scope so state survives a close/re-open.
+/// searches, and `gateway` the connection the `DmMessage` frames come from.
+/// All are owned in `app_shell` scope so state survives a close/re-open.
 pub fn live_dm_screen(
     live_dms: Signal<Vec<Dm>>,
     active: Signal<Option<i64>>,
@@ -1262,7 +1262,7 @@ pub fn live_dm_screen(
     new_id: Signal<String>,
     friends: Signal<Vec<crate::friends_view::FriendRow>>,
     members: Signal<Vec<crate::moderation::MemberInfo>>,
-    frame_seq: Signal<Option<discord_server::server_settings::WsServerMsg>>,
+    gateway: crate::backend::Gateway,
     friends_entry: Rc<dyn Fn() -> Element>,
     friends_open: Signal<bool>,
     friends_panel: Rc<dyn Fn() -> Element>,
@@ -1271,7 +1271,7 @@ pub fn live_dm_screen(
     blocked: Signal<Vec<crate::blocks::BlockedUser>>,
     profile_entry: Rc<dyn Fn() -> Element>,
 ) -> Element {
-    let effect = dm_incoming_effect(frame_seq, live_dms, active.clone(), msgs.clone(), rev.clone());
+    let effect = dm_incoming_effect(gateway.incoming(), live_dms, active.clone(), msgs.clone(), rev.clone());
     let picker: Signal<Option<crate::group_dm::Picker>> = signal(None);
     let members_open = signal(true);
     let picker_el = crate::group_dm::picker_dialog(picker, live_dms, active, msgs.clone(), rev);
@@ -1322,12 +1322,13 @@ pub fn live_dm_screen(
                 live_dm_list(live_dms.clone(), active.clone(), msgs.clone(), rev.clone(), new_id, friends, members, friends_entry, picker, presence.clone(), presence_rev.clone(), friends_open.clone(), profile_entry.clone())
             }
             view(style = move || StyleRules {
-                flex_direction: Some(FlexDirection::Row),
+                flex_direction: Some(FlexDirection::Column),
                 flex_grow: Some(grow(if crate::app::mobile::hidden(crate::app::mobile::Pane::Chat) { 0.0 } else { 1.0 })),
                 width: crate::app::mobile::hidden(crate::app::mobile::Pane::Chat).then(|| px(0.0)),
                 overflow: Some(Overflow::Hidden),
                 ..Default::default()
             }) {
+                ConnectionBar(gateway = gateway)
                 main
             }
             effect

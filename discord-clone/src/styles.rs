@@ -44,6 +44,31 @@ stylesheet! {
     }
 }
 
+stylesheet! {
+    /// The bar over a pane while the connection to the server is lost.
+    pub ConnectionBarBox<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            flex_shrink: 0.0,
+            gap: 8.0,
+            height: 36.0,
+            background: col(theme::DANGER),
+        }
+    }
+}
+
+stylesheet! {
+    pub ConnectionBarText<()> {
+        base(_t) {
+            font_size: 14.0,
+            font_weight: FontWeight::Medium,
+            color: col(theme::TEXT_ON_ACCENT),
+        }
+    }
+}
+
 /// Where the text of a message starts: after the row's padding, the avatar and
 /// the gap beside it.
 const TEXT_COLUMN: f32 = 66.0;

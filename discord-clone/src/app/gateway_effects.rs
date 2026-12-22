@@ -1,7 +1,6 @@
 //! `app_shell` section, split out of `app.rs`. Reads the shared state
 //! through `ShellState`; returns the elements the final layout places.
 
-use crate::theme;
 use super::shell_state::{open_channel, open_direct};
 use super::*;
 
@@ -27,50 +26,6 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
     // The rail shows connection state itself (see `rail.rs`: a red/yellow dot
     // only while Closed/Error/Connecting, nothing while connected), so no
     // status element is emitted here.
-
-    // Connection-lost banner for the message column. Keyed on the same reactive
-    // socket status the rail's indicator reads, rendered as a full-width red
-    // bar at the top of the message pane (NOT the rail dot). It shows only when
-    // the socket is `Closed` or `Error`; while `Open` / `Connecting` it renders
-    // a 0-height view (nothing), so the layout is unchanged in the healthy
-    // state. The socket auto-reconnects (`message_gateway` owns the loop), so
-    // this is a passive "you're disconnected" indicator, not a retry button.
-    let _conn_lost_banner = switch(
-        move || format!("{:?}", gateway.connection_status()),
-        move |status: &String| {
-            let lost = status == "Closed" || status == "Error";
-            if !lost {
-                // Healthy: render an inert 0-height view (the no-op-render
-                // idiom) so the switch's value is a valid `Element` and the
-                // layout is unchanged.
-                return ui! {
-                    view(style = StyleRules {
-                        height: Some(px(0.0)),
-                        ..Default::default()
-                    }) {}
-                };
-            }
-            ui! {
-                view(style = StyleRules {
-                    flex_direction: Some(FlexDirection::Row),
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::Center),
-                    gap: Some(px(8.0)),
-                    padding_top: Some(px(8.0)),
-                    padding_bottom: Some(px(8.0)),
-                    background: Some(col(theme::DANGER)),
-                    ..Default::default()
-                }) {
-                    text(style = StyleRules {
-                        font_size: Some(px(13.0)),
-                        font_weight: Some(FontWeight::SemiBold),
-                        color: Some(col(theme::TEXT_ON_ACCENT)),
-                        ..Default::default()
-                    }) { "Connection lost — reconnecting…".to_string() }
-                }
-            }
-        },
-    );
 
     // Reactive "watch every frame" effect: `switch` re-runs its arm whenever
     // frame. This one runs a SIDE EFFECT (absorb the message into `live_messages`
