@@ -10,7 +10,14 @@ pub(super) struct GatewayEffectsParts {
 }
 
 pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
-    let ShellState { active_live_channel, active_live_server, friends_snap, gateway, joined_voice, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_servers, live_typing, live_typing_rev, live_unread, live_unread_rev, unread_channel_server, live_voice_roster, live_voice_rev, load_busy, notif_level, notif_toast_body, notif_toast_title, notif_toast_visible, reaction_rev, reactions, send_failed, user_status, authed, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, friends_snap, gateway, joined_voice, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_servers, live_typing, live_typing_rev, live_unread, live_unread_rev, unread_channel_server, live_voice_roster, live_voice_rev, load_busy, notif_level, notif_toast_body, notif_toast_title, notif_toast_visible, reaction_rev, reactions, send_failed, user_status, authed, user_popup, user_profile, blocked_users, .. } = s.clone();
+    let popup_ctx = user_popups::UserPopupCtx {
+        popup: user_popup,
+        profile: user_profile,
+        server: active_live_server,
+        blocked: blocked_users,
+        live_rev: live_revision,
+    };
     // Realtime gateway: the signed session token authenticates the connect
     // (the backend verifies it). Declared above (before the auto-enter
     // effect) so that effect can send the restored channel's initial
@@ -604,7 +611,11 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                     );
                 }
             }
-            if let Some(discord_server::server_settings::WsServerMsg::ProfileChanged { .. }) = frame {
+            if let Some(discord_server::server_settings::WsServerMsg::ProfileChanged { user_id, .. }) = frame {
+                // Their open card shows the change too.
+                if user_popup.get().is_some_and(|open| open.user_id() == *user_id) {
+                    popup_ctx.refresh(*user_id);
+                }
                 if let Some(sid) = member_server.get() {
                     runtime_core::spawn_then_in(
                         &crate::app::shell_alive(),

@@ -21,6 +21,15 @@ pub(crate) enum UserPopup {
     Menu { user_id: i64, x: f32, y: f32 },
 }
 
+impl UserPopup {
+    /// Whose popup it is.
+    pub(crate) fn user_id(self) -> i64 {
+        match self {
+            UserPopup::Card { user_id, .. } | UserPopup::Menu { user_id, .. } => user_id,
+        }
+    }
+}
+
 /// The handles a user press needs, all `Copy`.
 #[derive(Clone, Copy)]
 pub(crate) struct UserPopupCtx {
@@ -140,7 +149,6 @@ pub(super) fn build(s: &ShellState) -> UserPopupsParts {
         blocked: blocked_users,
         live_rev: live_revision,
     };
-    let presence_map = live_presence.clone();
     // Open (or start) the DM with a user and show the DM screen.
     let open_dm: Rc<dyn Fn(i64)> = {
         let msgs = live_dm_messages.clone();
@@ -149,18 +157,25 @@ pub(super) fn build(s: &ShellState) -> UserPopupsParts {
             live_dm_mode.set(true);
         })
     };
-    // `live_revision` is in the key so a role change redraws an open card.
+    // Rebuilding a card starts its decoration and its effect over, so the key
+    // holds what the popup shows and nothing that moves for other reasons (a
+    // new message, someone else coming online). `names_version` covers names,
+    // members and roles.
     let user_popup_el = switch(
-        move || (user_popup.get(), user_profile.get(), live_revision.get(), live_presence_rev.get()),
-        move |(popup, profile, _rev, _pres_rev): &(Option<UserPopup>, Option<UserProfile>, u32, u32)| {
-            let Some(popup) = *popup else {
+        move || {
+            let popup = user_popup.get()?;
+            let profile = user_profile.get().filter(|p| p.user_id == popup.user_id());
+            crate::mentions::revision();
+            live_presence_rev.get();
+            let status = live_presence.borrow().get(&popup.user_id()).cloned();
+            Some((popup, profile, crate::mentions::names_version(), status))
+        },
+        move |open: &Option<(UserPopup, Option<UserProfile>, u64, Option<String>)>| {
+            let Some((popup, profile, _names_version, status)) = open.clone() else {
                 return ui! { view(style = StyleRules { width: Some(px(0.0)), height: Some(px(0.0)), ..Default::default() }) {} };
             };
-            let profile = profile.clone().filter(|p| match popup {
-                UserPopup::Card { user_id, .. } | UserPopup::Menu { user_id, .. } => p.user_id == user_id,
-            });
             let body = match popup {
-                UserPopup::Card { x, y, .. } => profile_card(profile, x, y, ctx, open_dm.clone(), profile_mode, presence_map.clone()),
+                UserPopup::Card { x, y, .. } => profile_card(profile, x, y, ctx, open_dm.clone(), profile_mode, status),
                 UserPopup::Menu { user_id, x, y } => user_menu(
                     user_id, profile, x, y, ctx, open_dm.clone(), composer, live_members,
                     live_kick_confirm, live_ban_confirm, live_timeout_confirm,
@@ -201,7 +216,7 @@ fn profile_card(
     ctx: UserPopupCtx,
     open_dm: Rc<dyn Fn(i64)>,
     profile_mode: Signal<bool>,
-    presence: Rc<RefCell<HashMap<i64, String>>>,
+    status: Option<String>,
 ) -> Element {
     let (left, top) = place(x, y, CARD_W, CARD_H);
     let effect = signal(profile.as_ref().and_then(|p| p.profile_effect.clone()));
@@ -333,10 +348,8 @@ fn profile_card(
                 }) {
                     { crate::avatar_chip::avatar_chip(name.as_str(), BUTTON, 80.0) }
                     { crate::avatar_chip::presence_dot(
-                        crate::avatar_chip::presence_status_role(
-                            (presence.borrow().get(&p.user_id).cloned().unwrap_or("offline".to_string())).as_str()
-                        ),
-                        &banner_color(&name),
+                        crate::avatar_chip::presence_status_role(status.as_deref().unwrap_or("offline")),
+                        theme::BG_USER_PANEL,
                     ) }
                 }
             }
