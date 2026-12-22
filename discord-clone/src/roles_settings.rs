@@ -6,6 +6,7 @@
 //! given roles from their profile card.
 
 use crate::style_helpers::{col, px, rounded};
+use crate::text_button::TextButton;
 use crate::theme;
 use discord_server::permissions::Rank;
 use crate::backend::CustomRole;
@@ -597,43 +598,29 @@ pub fn roles_section(server_id: Option<i64>) -> Element {
         let al_create = alive.clone();
         ui! {
             view(style = StyleRules { flex_direction: Some(FlexDirection::Column), gap: Some(px(8.0)), margin_bottom: Some(px(8.0)), ..Default::default() }) {
-                view(style = StyleRules { flex_direction: Some(FlexDirection::Row), gap: Some(px(8.0)), ..Default::default() }) {
+                view(style = StyleRules { flex_direction: Some(FlexDirection::Row), align_items: Some(AlignItems::Center), gap: Some(px(8.0)), ..Default::default() }) {
                     text_input(value = name, on_change = move |v: String| name.set(v), placeholder = "New role name", style = StyleRules {
                        flex_grow: Some(Tokenized::Literal(1.0)),
                        flex_shrink: Some(Tokenized::Literal(1.0)),
                        min_width: Some(px(0.0)),
                        ..crate::style_helpers::text_field_style()
                     }, test_id = "role-create-name-input")
-                    view(style = StyleRules {
-                        height: Some(px(34.0)),
-                        padding_left: Some(px(14.0)),
-                        padding_right: Some(px(14.0)),
-                        align_items: Some(AlignItems::Center),
-                        justify_content: Some(JustifyContent::Center),
-                        background: Some(col(theme::ACCENT)),
-                        ..radius(8.0)
-                    }, test_id = "create-role") {
-                        text(style = StyleRules { font_size: Some(px(14.0)), font_weight: Some(FontWeight::SemiBold), color: Some(col(theme::TEXT_ON_ACCENT)), ..Default::default() }) { "Create".to_string() }
-                    }
-                    .on_touch(move |ev| {
-                        if ev.phase == TouchPhase::Ended {
-                            let al = al_create.clone();
-                            runtime_core::spawn_then_in(
-                                &al.clone(),
-                                crate::backend::create_role(sid, name.get(), color.get(), true),
-                                move |result| {
-                                    match result {
-                                        Ok(_) => {
-                                            name.set(String::new());
-                                            error.set(String::new());
-                                            reload(sid, roles, everyone, al);
-                                        }
-                                        Err(e) => error.set(e),
+                    TextButton(test_id = "create-role", label = "Create", on_press = move || {
+                        let al = al_create.clone();
+                        runtime_core::spawn_then_in(
+                            &al.clone(),
+                            crate::backend::create_role(sid, name.get(), color.get(), true),
+                            move |result| {
+                                match result {
+                                    Ok(_) => {
+                                        name.set(String::new());
+                                        error.set(String::new());
+                                        reload(sid, roles, everyone, al);
                                     }
-                                },
-                            );
-                        }
-                        TouchResponse::CONSUMED
+                                    Err(e) => error.set(e),
+                                }
+                            },
+                        );
                     })
                 }
                 view(style = StyleRules { flex_direction: Some(FlexDirection::Row), flex_wrap: Some(FlexWrap::Wrap), gap: Some(px(6.0)), ..Default::default() }) {

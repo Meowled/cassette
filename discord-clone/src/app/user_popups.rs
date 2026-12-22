@@ -9,6 +9,7 @@
 //! profile fetch can always write its result.
 
 use crate::menu::MenuItem;
+use crate::text_button::{ButtonKind, TextButton};
 use crate::theme;
 use super::*;
 
@@ -238,15 +239,6 @@ fn profile_card(
         ..Default::default()
     };
     let value = StyleRules { font_size: Some(px(14.0)), color: Some(col(TEXT_CHANNEL)), ..Default::default() };
-    let button = |bg: &str| StyleRules {
-        flex_grow: Some(grow(1.0)),
-        height: Some(px(34.0)),
-        align_items: Some(AlignItems::Center),
-        justify_content: Some(JustifyContent::Center),
-        background: Some(col(bg)),
-        ..rounded(4.0)
-    };
-    let button_text = StyleRules { font_size: Some(px(14.0)), font_weight: Some(FontWeight::SemiBold), color: Some(col(TEXT)), ..Default::default() };
     let since = member_since(p.created_at, p.joined_server_at);
     let mutual = if p.mutual_servers.is_empty() {
         None
@@ -272,13 +264,9 @@ fn profile_card(
     // offers Message plus the friend action that fits.
     let actions: Element = if p.relationship == "self" {
         ui! {
-            view(style = button(BUTTON)) { text(style = button_text.clone()) { "Edit Profile".to_string() } }
-            .on_touch(move |ev| {
-                if ev.phase == TouchPhase::Ended {
-                    ctx.popup.set(None);
-                    profile_mode.set(true);
-                }
-                TouchResponse::CONSUMED
+            TextButton(label = "Edit Profile", on_press = move || {
+                ctx.popup.set(None);
+                profile_mode.set(true);
             })
         }
     } else {
@@ -292,28 +280,22 @@ fn profile_card(
         let friend_name = name.clone();
         ui! {
             view(style = StyleRules { flex_direction: Some(FlexDirection::Row), gap: Some(px(8.0)), ..Default::default() }) {
-                view(style = button(BUTTON)) { text(style = button_text.clone()) { "Message".to_string() } }
-                .on_touch(move |ev| {
-                    if ev.phase == TouchPhase::Ended {
-                        ctx.popup.set(None);
-                        (open_dm)(user_id);
-                    }
-                    TouchResponse::CONSUMED
+                TextButton(label = "Message", wide = true, on_press = move || {
+                    ctx.popup.set(None);
+                    (open_dm)(user_id);
                 })
                 if let Some((label_text, enabled)) = friend {
-                    view(style = button(if enabled { theme::SUCCESS_STRONG } else { theme::BUTTON_SECONDARY })) {
-                        text(style = button_text.clone()) { label_text.to_string() }
-                    }
-                    .on_touch({
-                        let relationship = relationship.clone();
-                        let friend_name = friend_name.clone();
-                        move |ev| {
-                            if ev.phase == TouchPhase::Ended && enabled {
-                                friend_action(&relationship, user_id, friend_name.clone(), ctx);
-                            }
-                            TouchResponse::CONSUMED
-                        }
-                    })
+                    TextButton(
+                        label = label_text,
+                        kind = if enabled { ButtonKind::Success } else { ButtonKind::Secondary },
+                        wide = true,
+                        disabled = !enabled,
+                        on_press = {
+                            let relationship = relationship.clone();
+                            let friend_name = friend_name.clone();
+                            move || friend_action(&relationship, user_id, friend_name.clone(), ctx)
+                        },
+                    )
                 }
             }
         }

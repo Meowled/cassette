@@ -3,7 +3,7 @@
 //! colors/helpers in scope.
 
 use crate::menu::MenuItem;
-use crate::theme;
+use crate::text_button::{ButtonKind, ButtonSize, TextButton};
 use super::*;
 use runtime_core::primitives::portal::ViewportRect;
 
@@ -182,30 +182,6 @@ pub(super) fn live_member_panel(
         align_items: Some(AlignItems::Center),
         ..rounded(8.0)
     };
-    let confirm_yes_style = StyleRules {
-        background: Some(col(BADGE)),
-        padding_top: Some(px(4.0)),
-        padding_bottom: Some(px(4.0)),
-        padding_left: Some(px(10.0)),
-        padding_right: Some(px(10.0)),
-        flex_shrink: Some(grow(0.0)),
-        ..rounded(6.0)
-    };
-    let confirm_no_style = StyleRules {
-        background: Some(col(BG_HOVER)),
-        padding_top: Some(px(4.0)),
-        padding_bottom: Some(px(4.0)),
-        padding_left: Some(px(10.0)),
-        padding_right: Some(px(10.0)),
-        flex_shrink: Some(grow(0.0)),
-        ..rounded(6.0)
-    };
-    let small_label_style = StyleRules {
-        font_size: Some(px(12.0)),
-        font_weight: Some(FontWeight::SemiBold),
-        color: Some(col(theme::TEXT_ON_ACCENT)),
-        ..Default::default()
-    };
     let error_style = StyleRules {
         font_size: Some(px(11.0)),
         color: Some(col(BADGE)),
@@ -247,9 +223,6 @@ pub(super) fn live_member_panel(
         // before the loop body captures it, not just at each use site).
         let name_style = name_style.clone();
         let confirm_bg_style = confirm_bg_style.clone();
-        let confirm_yes_style = confirm_yes_style.clone();
-        let confirm_no_style = confirm_no_style.clone();
-        let small_label_style = small_label_style.clone();
         let error_style = error_style.clone();
         // The kick-confirm / ban-confirm / idle arms below share the confirm +
         // kick styles above. They render through ONE flat `match` (in the row
@@ -380,55 +353,41 @@ pub(super) fn live_member_panel(
                             flex_shrink: Some(grow(1.0)),
                             ..Default::default()
                         }) { "Kick?" }
-                        view(style = confirm_yes_style.clone()) {
-                            text(style = small_label_style.clone()) { "Yes" }
-                        }
-                        .on_touch(move |ev| {
-                            if ev.phase == TouchPhase::Ended {
-                                let sid = server_id;
-                                let uid = member_id;
-                                let err = error;
-                                let members = members;
-                                runtime_core::spawn_then_in(
-                                    // Anchored on the app shell: the roster
-                                    // re-fetch on success writes the shell's
-                                    // live_members signal, and this handler
-                                    // rebuilds the row it belongs to.
-                                    &crate::app::shell_alive(),
-                                    async move {
-                                        let kicked = crate::moderation::kick_member(sid, uid).await;
-                                        let roster = if kicked.is_ok() { Some(crate::backend::list_members(sid).await) } else { None };
-                                        (kicked, roster)
-                                    },
-                                    move |kicked_and| {
-                                        let (kicked, roster) = kicked_and;
-                                        match kicked {
-                                            Ok(()) => {
-                                                kick.set(None);
-                                                if let Some(Ok(fresh)) = roster {
-                                                    crate::mentions::members_loaded(sid, &fresh);
-                                                    members.set(fresh);
-                                                }
-                                            }
-                                            Err(msg) => {
-                                                kick.set(None);
-                                                err.set(msg);
+                        TextButton(label = "Yes", kind = ButtonKind::DestructiveConfirm, size = ButtonSize::Small, on_press = move || {
+                            let sid = server_id;
+                            let uid = member_id;
+                            let err = error;
+                            let members = members;
+                            runtime_core::spawn_then_in(
+                                // Anchored on the app shell: the roster
+                                // re-fetch on success writes the shell's
+                                // live_members signal, and this handler
+                                // rebuilds the row it belongs to.
+                                &crate::app::shell_alive(),
+                                async move {
+                                    let kicked = crate::moderation::kick_member(sid, uid).await;
+                                    let roster = if kicked.is_ok() { Some(crate::backend::list_members(sid).await) } else { None };
+                                    (kicked, roster)
+                                },
+                                move |kicked_and| {
+                                    let (kicked, roster) = kicked_and;
+                                    match kicked {
+                                        Ok(()) => {
+                                            kick.set(None);
+                                            if let Some(Ok(fresh)) = roster {
+                                                crate::mentions::members_loaded(sid, &fresh);
+                                                members.set(fresh);
                                             }
                                         }
-                                    },
-                                );
-                            }
-                            TouchResponse::CONSUMED
+                                        Err(msg) => {
+                                            kick.set(None);
+                                            err.set(msg);
+                                        }
+                                    }
+                                },
+                            );
                         })
-                        view(style = confirm_no_style.clone()) {
-                            text(style = small_label_style.clone()) { "No" }
-                        }
-                        .on_touch(move |ev| {
-                            if ev.phase == TouchPhase::Ended {
-                                kick.set(None);
-                            }
-                            TouchResponse::CONSUMED
-                        })
+                        TextButton(label = "No", kind = ButtonKind::Secondary, size = ButtonSize::Small, on_press = move || kick.set(None))
                     }
                 } (_, Some(uid), _) if *uid == member_id && !is_self => {
                     // Ban: same two-step shape as the kick confirm, but calls
@@ -443,56 +402,42 @@ pub(super) fn live_member_panel(
                             flex_shrink: Some(grow(1.0)),
                             ..Default::default()
                         }) { "Ban?" }
-                        view(style = confirm_yes_style.clone()) {
-                            text(style = small_label_style.clone()) { "Yes" }
-                        }
-                        .on_touch(move |ev| {
-                            if ev.phase == TouchPhase::Ended {
-                                let sid = server_id;
-                                let uid = member_id;
-                                let err = error;
-                                let members = members;
-                                let ban = ban;
-                                runtime_core::spawn_then_in(
-                                    // Anchored on the app shell: the roster
-                                    // re-fetch on success writes the shell's
-                                    // live_members signal, and this handler
-                                    // rebuilds the row it belongs to.
-                                    &crate::app::shell_alive(),
-                                    async move {
-                                        let banned = crate::backend::ban_member(sid, uid, None).await.map(|_| ());
-                                        let roster = if banned.is_ok() { Some(crate::backend::list_members(sid).await) } else { None };
-                                        (banned, roster)
-                                    },
-                                    move |banned_and| {
-                                        let (banned, roster) = banned_and;
-                                        match banned {
-                                            Ok(()) => {
-                                                ban.set(None);
-                                                if let Some(Ok(fresh)) = roster {
-                                                    crate::mentions::members_loaded(sid, &fresh);
-                                                    members.set(fresh);
-                                                }
-                                            }
-                                            Err(msg) => {
-                                                ban.set(None);
-                                                err.set(msg);
+                        TextButton(label = "Yes", kind = ButtonKind::DestructiveConfirm, size = ButtonSize::Small, on_press = move || {
+                            let sid = server_id;
+                            let uid = member_id;
+                            let err = error;
+                            let members = members;
+                            let ban = ban;
+                            runtime_core::spawn_then_in(
+                                // Anchored on the app shell: the roster
+                                // re-fetch on success writes the shell's
+                                // live_members signal, and this handler
+                                // rebuilds the row it belongs to.
+                                &crate::app::shell_alive(),
+                                async move {
+                                    let banned = crate::backend::ban_member(sid, uid, None).await.map(|_| ());
+                                    let roster = if banned.is_ok() { Some(crate::backend::list_members(sid).await) } else { None };
+                                    (banned, roster)
+                                },
+                                move |banned_and| {
+                                    let (banned, roster) = banned_and;
+                                    match banned {
+                                        Ok(()) => {
+                                            ban.set(None);
+                                            if let Some(Ok(fresh)) = roster {
+                                                crate::mentions::members_loaded(sid, &fresh);
+                                                members.set(fresh);
                                             }
                                         }
-                                    },
-                                );
-                            }
-                            TouchResponse::CONSUMED
+                                        Err(msg) => {
+                                            ban.set(None);
+                                            err.set(msg);
+                                        }
+                                    }
+                                },
+                            );
                         })
-                        view(style = confirm_no_style.clone()) {
-                            text(style = small_label_style.clone()) { "No" }
-                        }
-                        .on_touch(move |ev| {
-                            if ev.phase == TouchPhase::Ended {
-                                ban.set(None);
-                            }
-                            TouchResponse::CONSUMED
-                        })
+                        TextButton(label = "No", kind = ButtonKind::Secondary, size = ButtonSize::Small, on_press = move || ban.set(None))
                     }
                 } (_, _, Some(uid)) if *uid == member_id && !is_self => {
                     // Timeout: the mildest of the three severities — the member
@@ -523,41 +468,27 @@ pub(super) fn live_member_panel(
                             ..Default::default()
                         }) { "Time out?" }
                         TimeoutDurationPicker(duration = dur.clone())
-                        view(style = confirm_yes_style.clone()) {
-                            text(style = small_label_style.clone()) { "Yes" }
-                        }
-                        .on_touch(move |ev| {
-                            if ev.phase == TouchPhase::Ended {
-                                let sid = server_id;
-                                let uid = member_id;
-                                let err = error;
-                                let secs = dur.get();
-                                let timeout = timeout;
-                                runtime_core::spawn_then_in(
-                                    // Anchored on the app shell: the handler's
-                                    // own write clears the row's confirm state,
-                                    // rebuilding the node that started it.
-                                    &crate::app::shell_alive(),
-                                    crate::backend::timeout_member(sid, uid, secs),
-                                    move |timed_out| {
-                                        timeout.set(None);
-                                        if let Err(msg) = timed_out {
-                                            err.set(msg);
-                                        }
-                                    },
-                                );
-                            }
-                            TouchResponse::CONSUMED
+                        TextButton(label = "Yes", kind = ButtonKind::DestructiveConfirm, size = ButtonSize::Small, on_press = move || {
+                            let sid = server_id;
+                            let uid = member_id;
+                            let err = error;
+                            let secs = dur.get();
+                            let timeout = timeout;
+                            runtime_core::spawn_then_in(
+                                // Anchored on the app shell: the handler's
+                                // own write clears the row's confirm state,
+                                // rebuilding the node that started it.
+                                &crate::app::shell_alive(),
+                                crate::backend::timeout_member(sid, uid, secs),
+                                move |timed_out| {
+                                    timeout.set(None);
+                                    if let Err(msg) = timed_out {
+                                        err.set(msg);
+                                    }
+                                },
+                            );
                         })
-                        view(style = confirm_no_style.clone()) {
-                            text(style = small_label_style.clone()) { "No" }
-                        }
-                        .on_touch(move |ev| {
-                            if ev.phase == TouchPhase::Ended {
-                                timeout.set(None);
-                            }
-                            TouchResponse::CONSUMED
-                        })
+                        TextButton(label = "No", kind = ButtonKind::Secondary, size = ButtonSize::Small, on_press = move || timeout.set(None))
                     }
                 }
                 // Idle rows carry NO inline action buttons: the moderation

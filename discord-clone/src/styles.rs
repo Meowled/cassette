@@ -1122,15 +1122,24 @@ stylesheet! {
     }
 }
 
+/// The size of a text button's label.
+const BUTTON_TEXT_PX: f32 = 14.0;
+const BUTTON_SMALL_TEXT_PX: f32 = 13.0;
+/// The space beside the label of a small text button.
+const BUTTON_SMALL_PAD_X: f32 = 12.0;
+/// The space beside the label of a link button.
+pub const LINK_PAD_X: f32 = 6.0;
+
 stylesheet! {
     /// A text button; `kind` picks its colours. The whole app's button
     /// vocabulary: `primary` is the one action of the moment (accent fill),
-    /// `secondary` a neutral companion, `destructive` removes something at
+    /// `secondary` a neutral companion, `success` takes somebody in as a
+    /// friend (green fill), `destructive` removes something at
     /// rest (danger outline + danger text, no fill), `destructive_confirm` is
     /// the final yes-click of a danger flow (danger fill), and `link` is an
     /// inline link-style control. Height, padding, radius, flex-shrink and
     /// font weight are shared by every kind so pairs of buttons sit on one
-    /// grid. Success green belongs to state ("Saved.") text, never a button.
+    /// grid.
     pub ButtonBox<()> {
         base(_t) {
             height: 36.0,
@@ -1141,6 +1150,9 @@ stylesheet! {
             border_radius: 6.0,
             flex_shrink: 0.0,
             cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+            font_size: BUTTON_TEXT_PX,
+            font_weight: FontWeight::SemiBold,
             color: col(theme::TEXT_ON_ACCENT),
             background: col(theme::ACCENT),
         }
@@ -1151,6 +1163,7 @@ stylesheet! {
                 background: col(theme::BUTTON_SECONDARY),
                 color: col(theme::TEXT_STRONG),
             }
+            success(_t) { background: col(theme::SUCCESS_STRONG) }
             destructive(_t) {
                 background: col("transparent"),
                 border_width: 1.0,
@@ -1164,15 +1177,37 @@ stylesheet! {
             link(_t) {
                 background: col("transparent"),
                 height: 28.0,
-                padding_horizontal: 6.0,
+                padding_horizontal: LINK_PAD_X,
                 color: col(theme::TEXT_LINK),
             }
+        }
+        variant size {
+            #[default]
+            regular(_t) {}
+            // For a row or a card.
+            small(_t) {
+                height: 28.0,
+                padding_horizontal: BUTTON_SMALL_PAD_X,
+                font_size: BUTTON_SMALL_TEXT_PX,
+            }
+        }
+        variant reach {
+            #[default]
+            own(_t) {}
+            wide(_t) { flex_grow: 1.0, flex_basis: 0.0 }
         }
         state hovered(_t) {
             opacity: 0.88,
         }
         state pressed(_t) {
             opacity: 0.75,
+        }
+        state disabled(_t) {
+            opacity: 0.5,
+            cursor: Cursor::Default,
+        }
+        transitions {
+            opacity: 120ms EaseOut,
         }
     }
 }
@@ -1183,7 +1218,7 @@ stylesheet! {
     /// native, but the framework's `text` nodes take their own style).
     pub ButtonLabel<()> {
         base(_t) {
-            font_size: 14.0,
+            font_size: BUTTON_TEXT_PX,
             font_weight: FontWeight::SemiBold,
             color: col(theme::TEXT_ON_ACCENT),
         }
@@ -1191,9 +1226,15 @@ stylesheet! {
             #[default]
             primary(_t) {}
             secondary(_t) { color: col(theme::TEXT_STRONG) }
+            success(_t) {}
             destructive(_t) { color: col(theme::DANGER) }
             destructive_confirm(_t) {}
             link(_t) { color: col(theme::TEXT_LINK) }
+        }
+        variant size {
+            #[default]
+            regular(_t) {}
+            small(_t) { font_size: BUTTON_SMALL_TEXT_PX }
         }
         variant line {
             #[default]

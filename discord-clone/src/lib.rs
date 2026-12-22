@@ -116,6 +116,8 @@ mod load_earlier_button;
 mod message_action_bar;
 #[path = "components/count_badge.rs"]
 mod count_badge;
+#[path = "components/text_button.rs"]
+mod text_button;
 #[path = "components/avatar_chip.rs"]
 mod avatar_chip;
 #[path = "components/link_embed_preview.rs"]

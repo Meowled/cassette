@@ -1,6 +1,7 @@
 //! The sign-in / sign-up screen.
 //! `use super::*` keeps app.rs's imports and shared colors/helpers in scope.
 
+use crate::text_button::{ButtonKind, TextButton};
 use crate::theme;
 use super::*;
 
@@ -42,6 +43,12 @@ fn looks_like_email(value: &str) -> bool {
         Some(dot) => dot > 0 && dot + 1 < domain.len(),
         None => false,
     }
+}
+
+/// The row a link stands in under a field, its label in line with the field's
+/// left edge.
+fn link_row() -> StyleRules {
+    StyleRules { flex_direction: Some(FlexDirection::Row), margin_left: Some(px(-crate::styles::LINK_PAD_X)), ..Default::default() }
 }
 
 /// Decoration for the login canvas: a cassette-motif outline (a rounded
@@ -708,23 +715,9 @@ pub(super) fn login_screen(authed: Signal<bool>, busy: Signal<bool>) -> Element 
                     }
                 };
                 ui! {
-                    view(style = StyleRules {
-                        margin_top: Some(px(6.0)),
-                        flex_direction: Some(FlexDirection::Row),
-                        ..Default::default()
-                    }, test_id = "login-forgot") {
-                        text(style = StyleRules {
-                            font_size: Some(px(12.0)),
-                            color: Some(col(theme::TEXT_LINK)),
-                            ..Default::default()
-                        }) { "Forgot your password?".to_string() }
+                    view(style = link_row()) {
+                        TextButton(test_id = "login-forgot", label = "Forgot your password?", kind = ButtonKind::Link, on_press = open)
                     }
-                    .on_touch(move |ev| {
-                        if ev.phase == TouchPhase::Ended {
-                            open();
-                        }
-                        TouchResponse::CONSUMED
-                    })
                 }
             });
             // The Email field, shown on every step of the flow — the first
@@ -872,23 +865,9 @@ pub(super) fn login_screen(authed: Signal<bool>, busy: Signal<bool>) -> Element 
             let resend_label = if is_reset { "Send a new code" } else { "Resend code" }.to_string();
             let resend_el = (is_verify || (is_reset && by_code)).then(|| {
                 ui! {
-                    view(style = StyleRules {
-                        margin_top: Some(px(6.0)),
-                        flex_direction: Some(FlexDirection::Row),
-                        ..Default::default()
-                    }, test_id = "login-resend-code") {
-                        text(style = StyleRules {
-                            font_size: Some(px(12.0)),
-                            color: Some(col(theme::TEXT_LINK)),
-                            ..Default::default()
-                        }) { resend_label.clone() }
+                    view(style = link_row()) {
+                        TextButton(test_id = "login-resend-code", label = resend_label.clone(), kind = ButtonKind::Link, on_press = resend_click)
                     }
-                    .on_touch(move |ev| {
-                        if ev.phase == TouchPhase::Ended {
-                            resend_click();
-                        }
-                        TouchResponse::CONSUMED
-                    })
                 }
             });
             let submit_click = {
@@ -905,30 +884,19 @@ pub(super) fn login_screen(authed: Signal<bool>, busy: Signal<bool>) -> Element 
             };
             let switch_link = ui! {
                 view(style = StyleRules {
-                    margin_top: Some(px(16.0)),
-                    gap: Some(px(4.0)),
+                    margin_top: Some(px(10.0)),
                     flex_direction: Some(FlexDirection::Row),
+                    align_items: Some(AlignItems::Center),
                     justify_content: Some(JustifyContent::Center),
                     ..Default::default()
-                }, test_id = switch_test_id) {
+                }) {
                     text(style = StyleRules {
-                        font_size: Some(px(13.0)),
+                        font_size: Some(px(14.0)),
                         color: Some(col(TEXT_MUTED)),
                         ..Default::default()
                     }) { switch_prompt.to_string() }
-                    text(style = StyleRules {
-                        font_size: Some(px(13.0)),
-                        font_weight: Some(FontWeight::SemiBold),
-                        color: Some(col(theme::TEXT_LINK)),
-                        ..Default::default()
-                    }) { switch_action.to_string() }
+                    TextButton(test_id = switch_test_id, label = switch_action, kind = ButtonKind::Link, on_press = move || set_screen(switch_to))
                 }
-                .on_touch(move |ev| {
-                    if ev.phase == TouchPhase::Ended {
-                        set_screen(switch_to);
-                    }
-                    TouchResponse::CONSUMED
-                })
             };
 
             ui! {

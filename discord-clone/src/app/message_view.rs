@@ -5,6 +5,7 @@
 use crate::icon_button::Press;
 use crate::menu::MenuItem;
 use crate::message_action_bar::MessageActionBar;
+use crate::text_button::{ButtonKind, ButtonSize, TextButton};
 use crate::theme;
 use super::*;
 use runtime_core::primitives::portal::ViewportRect;
@@ -1655,10 +1656,9 @@ pub(super) fn live_edit_row(
     // and the password fields, so it submits here too); the input is seeded
     // with the current content on Save-cancel paths by the list rebuild.
     let on_edit_type = move |s: String| { edit_text.set(s); };
-    // --- Save (shared by the Save pill and Enter on the edit input) --------
-    // Reads the DRAFT signal, which the input's `on_change` keeps in sync with
-    // the native field.
-    let do_save = move || {
+    // Saving, by the button or by Enter: reads the DRAFT signal, which the
+    // input's `on_change` keeps in sync with the native field.
+    let save = move || {
         let content = edit_text.get();
         if !content.trim().is_empty() {
             gateway.edit_message(mid, crate::emoji_shortcode::encode_draft(&content));
@@ -1666,14 +1666,13 @@ pub(super) fn live_edit_row(
         editing_sig.set(None);
         edit_text.set(String::new());
     };
-    let save_fn: Rc<dyn Fn()> = Rc::new(do_save);
-    // `Rc` is not `Copy`: the `small_btn` handlers are `Fn` closures that
-    // move-capture and can't call it on every press, so the Save pill arm
-    // keeps its own Copy-only inline body; this `Rc` serves the Enter handler.
-    let save_for_enter = save_fn.clone();
+    let cancel = move || {
+        editing_sig.set(None);
+        edit_text.set(String::new());
+    };
     let on_enter = move |ev: &KeyEvent| {
         if ev.key == "Enter" && !ev.shift && !ev.ctrl && !ev.alt && !ev.meta {
-            (save_for_enter)();
+            save();
             KeyOutcome::PreventDefault
         } else {
             KeyOutcome::Default
@@ -1693,78 +1692,6 @@ pub(super) fn live_edit_row(
                 .on_key_down(on_enter)
         }
     };
-    // --- per-row control buttons ------------------------------------------
-    // Compact text pills for the inline edit/confirm controls. Each button
-    // carries a `MsgAction` the shared `on_touch` handler matches on — the
-    // action is owned per-button so the closure captures nothing borrowed
-    // (avoids the `&str`-lifetime trap of a label-matching closure). Edit and
-    // Delete live in the '...' overflow menu, not here.
-    #[derive(Clone, Copy, PartialEq)]
-    enum MsgAction {
-        Delete,
-        Save,
-        Cancel,
-        Confirm,
-        No,
-    }
-    let small_btn: Rc<dyn Fn(MsgAction, &str, &'static str, &'static str) -> Element> =
-        Rc::new(move |action: MsgAction, label: &str, bg: &'static str, test_id: &'static str| -> Element {
-        let s = StyleRules {
-            padding_top: Some(px(4.0)),
-            padding_bottom: Some(px(4.0)),
-            padding_left: Some(px(10.0)),
-            padding_right: Some(px(10.0)),
-            background: Some(col(bg)),
-            flex_shrink: Some(grow(0.0)),
-            font_size: Some(px(12.0)),
-            font_weight: Some(FontWeight::SemiBold),
-            color: Some(col(TEXT)),
-            ..rounded(8.0)
-        };
-        let label_style = StyleRules {
-            font_size: Some(px(12.0)),
-            font_weight: Some(FontWeight::SemiBold),
-            color: Some(col(TEXT)),
-            ..Default::default()
-        };
-        let touch = move |ev: &runtime_shared::TouchEvent| {
-            if ev.phase != TouchPhase::Ended {
-                return TouchResponse::CONSUMED;
-            }
-            match action {
-                MsgAction::Delete => confirm_sig.set(Some(mid)),
-                // Same action as Save-from-Enter (`save_for_enter` below); kept
-                // inline here because `save_fn` is a non-`Copy` `Rc` that an
-                // `Fn` touch handler can't move out of on every press, while
-                // every handle this arm touches is `Copy`.
-                MsgAction::Save => {
-                    let content = edit_text.get();
-                    if !content.trim().is_empty() {
-                        gateway.edit_message(mid, crate::emoji_shortcode::encode_draft(&content));
-                    }
-                    editing_sig.set(None);
-                    edit_text.set(String::new());
-                },
-                MsgAction::Cancel => {
-                    editing_sig.set(None);
-                    edit_text.set(String::new());
-                }
-                MsgAction::Confirm => {
-                    gateway.delete_message(mid);
-                    confirm_sig.set(None);
-                }
-                MsgAction::No => confirm_sig.set(None),
-            }
-            TouchResponse::CONSUMED
-        };
-        ui! {
-            view(style = s) {
-                text(style = label_style) { label }
-            }
-            .on_touch(touch)
-            .test_id(test_id)
-        }
-    });
     // Two mutually-exclusive per-row control states, each rendered beneath the
     // base row in place of nothing else: the edit input (Save / Cancel / Delete)
     // and the delete-confirm strip (Delete this message? / Confirm / No). Edit
@@ -1772,11 +1699,6 @@ pub(super) fn live_edit_row(
     // `message_overflow_menu`. The idle row has no inline controls.
     let edit_mode = editing_sig.get() == Some(mid);
     let delete_mode = confirm_sig.get() == Some(mid);
-    let save_btn = small_btn(MsgAction::Save, "Save", BUTTON, "save-edit");
-    let cancel_btn = small_btn(MsgAction::Cancel, "Cancel", COMPOSER, "cancel-edit");
-    let edit_delete_btn = small_btn(MsgAction::Delete, "Delete", BADGE, "row-delete");
-    let confirm_btn = small_btn(MsgAction::Confirm, "Confirm", BADGE, "confirm-delete");
-    let no_btn = small_btn(MsgAction::No, "No", COMPOSER, "cancel-delete");
     ui! {
         view(style = StyleRules {
             flex_direction: Some(FlexDirection::Column),
@@ -1796,9 +1718,9 @@ pub(super) fn live_edit_row(
                         gap: Some(px(6.0)),
                         ..Default::default()
                     }) {
-                        { save_btn }
-                        { cancel_btn }
-                        { edit_delete_btn }
+                        TextButton(test_id = "save-edit", label = "Save", size = ButtonSize::Small, on_press = save)
+                        TextButton(test_id = "cancel-edit", label = "Cancel", kind = ButtonKind::Secondary, size = ButtonSize::Small, on_press = cancel)
+                        TextButton(test_id = "row-delete", label = "Delete", kind = ButtonKind::Destructive, size = ButtonSize::Small, on_press = move || confirm_sig.set(Some(mid)))
                     }
                 }
             } else if delete_mode {
@@ -1814,8 +1736,11 @@ pub(super) fn live_edit_row(
                         flex_grow: Some(grow(1.0)),
                         ..Default::default()
                     }) { "Delete this message?".to_string() }
-                    { confirm_btn }
-                    { no_btn }
+                    TextButton(test_id = "confirm-delete", label = "Confirm", kind = ButtonKind::DestructiveConfirm, size = ButtonSize::Small, on_press = move || {
+                        gateway.delete_message(mid);
+                        confirm_sig.set(None);
+                    })
+                    TextButton(test_id = "cancel-delete", label = "No", kind = ButtonKind::Secondary, size = ButtonSize::Small, on_press = move || confirm_sig.set(None))
                 }
             }
         }

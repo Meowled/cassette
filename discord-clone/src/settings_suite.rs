@@ -34,6 +34,7 @@
 use crate::theme;
 use crate::cassette_pair::{CassetteOfferView, ThemeOfferView};
 use crate::style_helpers::{col, pct, px, rounded, section_label};
+use crate::text_button::{ButtonKind, ButtonSize, TextButton};
 use std::rc::Rc;
 use runtime_core::{
     component, icon, pressable, signal, switch, ui, AlignItems, Element, FlexDirection, IntoElement, JustifyContent,
@@ -41,33 +42,12 @@ use runtime_core::{
 };
 
 
-// Small card controls: the chip look the custom theme cards use (the
-// settings-row button look at card scale).
+/// A small button on a theme's card.
 // idealyst-lint-disable-next-line prefer-component -- matches the theme_card/icon_card idiom in this file
 fn card_control(label: &str, test_id: &'static str, action: &Rc<dyn Fn()>, danger: bool) -> Element {
-    let a = action.clone();
-    ui! {
-        view(style = StyleRules {
-            padding_top: Some(px(4.0)),
-            padding_bottom: Some(px(4.0)),
-            padding_left: Some(px(10.0)),
-            padding_right: Some(px(10.0)),
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::Center),
-            background: Some(col(if danger { theme::DANGER } else { theme::BUTTON_SECONDARY })),
-            ..rounded(4.0)
-        }, test_id = test_id) {
-            text(style = StyleRules { font_size: Some(px(12.0)), color: Some(col(theme::TEXT_STRONG)), ..Default::default() }) {
-                label.to_string()
-            }
-        }
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
-                a();
-            }
-            TouchResponse::CONSUMED
-        })
-    }
+    let (label, action) = (label.to_string(), action.clone());
+    let kind = if danger { ButtonKind::DestructiveConfirm } else { ButtonKind::Secondary };
+    ui! { TextButton(test_id = test_id, label = label, kind = kind, size = ButtonSize::Small, on_press = move || action()) }
 }
 
 // Discord dark palette (kept local so the component is self-contained).
@@ -382,23 +362,12 @@ fn blocked_row(b: &crate::blocks::BlockedUser, blocked: Signal<Vec<crate::blocks
         }) {
             { crate::avatar_chip::avatar_chip(b.username.as_str(), theme::ACCENT, 28.0) }
             text(style = StyleRules { flex_grow: Some(runtime_core::Tokenized::Literal(1.0)), font_size: Some(px(14.0)), color: Some(col(theme::TEXT_STRONG)), ..Default::default() }) { crate::auth::shown_name(&b.username) }
-            view(style = StyleRules {
-                height: Some(px(28.0)),
-                padding_left: Some(px(12.0)),
-                padding_right: Some(px(12.0)),
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
-                background: Some(col(theme::BUTTON_SECONDARY)),
-                ..rounded(4.0)
-            }) {
-                text(style = StyleRules { font_size: Some(px(13.0)), color: Some(col(theme::TEXT_STRONG)), ..Default::default() }) { "Unblock".to_string() }
-            }
-            .on_touch(move |ev| {
-                if ev.phase == TouchPhase::Ended {
-                    crate::blocks::set_blocked(user_id, false, blocked, live_rev, || {});
-                }
-                TouchResponse::CONSUMED
-            })
+            TextButton(
+                label = "Unblock",
+                kind = ButtonKind::Secondary,
+                size = ButtonSize::Small,
+                on_press = move || crate::blocks::set_blocked(user_id, false, blocked, live_rev, || {}),
+            )
         }
     }
 }
@@ -750,7 +719,6 @@ fn theme_card(name: theme::ThemeName, active: Signal<theme::ThemeName>, custom_a
         );
         crate::toast::copy(json, "Theme copied");
     });
-    let copy_chip = card_control("Copy", "theme-copy", &copy, false);
     // Customise: open the editor from a copy of this theme's palette.
     let customise: Rc<dyn Fn()> = {
         let label = name.label().to_string();
@@ -759,7 +727,6 @@ fn theme_card(name: theme::ThemeName, active: Signal<theme::ThemeName>, custom_a
             oe(label.clone(), crate::theme_io::builtin_base(name).to_string(), crate::theme_io::builtin_colors(name), false);
         })
     };
-    let customise_chip = card_control("Customise", "theme-customise", &customise, false);
     ui! {
         view(style = StyleRules {
             flex_direction: Some(FlexDirection::Column),
@@ -790,19 +757,12 @@ fn theme_card(name: theme::ThemeName, active: Signal<theme::ThemeName>, custom_a
             text(style = StyleRules { font_size: Some(px(14.0)), color: Some(col(theme::TEXT_NORMAL)), ..Default::default() }) {
                 name.label().to_string()
             }
-            // Copy and Customise only under the chosen theme: on every card they crowded the grid.
-            view(style = move || {
-                let on = active.get() == name && custom_active.get().is_none();
-                StyleRules {
-                    flex_direction: Some(FlexDirection::Row),
-                    gap: Some(px(6.0)),
-                    height: (!on).then(|| px(0.0)),
-                    overflow: Some(runtime_core::Overflow::Hidden),
-                    ..Default::default()
+            // Copy and Customise only under the chosen theme: on every card they crowd the grid.
+            if active.get() == name && custom_active.get().is_none() {
+                view(style = StyleRules { flex_direction: Some(FlexDirection::Row), gap: Some(px(6.0)), ..Default::default() }) {
+                    { card_control("Copy", "theme-copy", &copy, false) }
+                    { card_control("Customise", "theme-customise", &customise, false) }
                 }
-            }) {
-                { copy_chip }
-                { customise_chip }
             }
         }
         .on_touch(move |ev| {
@@ -1063,31 +1023,6 @@ fn custom_theme_card(
                 .iter()
                 .map(|i| swatch(picked.colors[*i].clone()))
                 .collect();
-            let control = |label: &str, tid: &'static str, action: &Rc<dyn Fn()>, danger: bool| {
-                let a = action.clone();
-                ui! {
-                    view(style = StyleRules {
-                        padding_top: Some(px(4.0)),
-                        padding_bottom: Some(px(4.0)),
-                        padding_left: Some(px(10.0)),
-                        padding_right: Some(px(10.0)),
-                        align_items: Some(AlignItems::Center),
-                        justify_content: Some(JustifyContent::Center),
-                        background: Some(col(if danger { theme::DANGER } else { theme::BUTTON_SECONDARY })),
-                        ..rounded(4.0)
-                    }, test_id = tid) {
-                        text(style = StyleRules { font_size: Some(px(12.0)), color: Some(col(theme::TEXT_STRONG)), ..Default::default() }) {
-                            label.to_string()
-                        }
-                    }
-                    .on_touch(move |ev| {
-                        if ev.phase == TouchPhase::Ended {
-                            a();
-                        }
-                        TouchResponse::CONSUMED
-                    })
-                }
-            };
             ui! {
                 view(style = StyleRules { flex_direction: Some(FlexDirection::Column), gap: Some(px(6.0)), ..Default::default() }) {
                     view(style = move || {
@@ -1120,10 +1055,10 @@ fn custom_theme_card(
                         name.clone()
                     }
                     ui! { view(style = StyleRules { flex_direction: Some(FlexDirection::Row), gap: Some(px(6.0)), ..Default::default() }) {
-                        { control("Copy", "theme-copy", &copy, false) }
-                        { control("Customise", "theme-customise", &cust, false) }
-                        { control("Rename", "custom-theme-rename", &open_r, false) }
-                        { control("Delete", "custom-theme-delete", &open_d, true) }
+                        { card_control("Copy", "theme-copy", &copy, false) }
+                        { card_control("Customise", "theme-customise", &cust, false) }
+                        { card_control("Rename", "custom-theme-rename", &open_r, false) }
+                        { card_control("Delete", "custom-theme-delete", &open_d, true) }
                     } }
                     { card_error_line(e) }
                 }

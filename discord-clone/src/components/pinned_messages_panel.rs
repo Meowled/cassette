@@ -35,15 +35,16 @@
 
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::theme;
-use icons_lucide::{PIN, PIN_OFF};
+use icons_lucide::PIN;
 use runtime_core::icon;
 use runtime_core::primitives::portal::ElementSide;
 use crate::pins::PinnedMessage;
 use crate::backend::{unpin_message};
 use crate::style_helpers::{col, px, pct, rounded};
+use crate::text_button::{ButtonKind, ButtonSize, TextButton};
 use runtime_core::{
     ui, AlignItems, Element, FlexDirection, FontWeight, JustifyContent, Overflow,
-    Position, Signal, StyleRules, TouchPhase, TouchResponse,
+    Position, Signal, StyleRules,
 };
 
 // Discord dark palette — kept local so the component is self-contained.
@@ -289,38 +290,7 @@ fn pin_row(
                     ..Default::default()
                 }) { content }
             }
-            view(style = StyleRules {
-                flex_direction: Some(FlexDirection::Row),
-                align_items: Some(AlignItems::Center),
-                gap: Some(px(6.0)),
-                padding_top: Some(px(6.0)),
-                padding_bottom: Some(px(6.0)),
-                padding_left: Some(px(10.0)),
-                padding_right: Some(px(10.0)),
-                background: Some(col(theme::BG_SECONDARY)),
-                border_top_width: Some(runtime_core::Tokenized::Literal(1.0)),
-                border_right_width: Some(runtime_core::Tokenized::Literal(1.0)),
-                border_bottom_width: Some(runtime_core::Tokenized::Literal(1.0)),
-                border_left_width: Some(runtime_core::Tokenized::Literal(1.0)),
-                border_top_color: Some(col(theme::DANGER)),
-                border_right_color: Some(col(theme::DANGER)),
-                border_bottom_color: Some(col(theme::DANGER)),
-                border_left_color: Some(col(theme::DANGER)),
-                ..rounded(8.0)
-            }) {
-                icon(PIN_OFF).color(|| theme::live(theme::DANGER)).size(14.0)
-                text(style = StyleRules {
-                    font_size: Some(px(12.0)),
-                    color: Some(col(theme::DANGER)),
-                    ..Default::default()
-                }) { "Unpin".to_string() }
-            }
-            .on_touch(move |ev| {
-                if ev.phase == TouchPhase::Ended {
-                    on_unpin();
-                }
-                TouchResponse::CONSUMED
-            })
+            TextButton(label = "Unpin", kind = ButtonKind::Destructive, size = ButtonSize::Small, on_press = on_unpin)
         }
     }
 }

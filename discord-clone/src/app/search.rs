@@ -4,6 +4,7 @@
 //! result jumps to the message.
 
 use crate::icon_button::{IconButton, IconButtonSize};
+use crate::text_button::{ButtonKind, ButtonSize, TextButton};
 use crate::theme;
 use discord_server::search::SearchResults;
 use super::*;
@@ -204,21 +205,13 @@ pub(super) fn search_box(server: Signal<Option<i64>>, server_name: String, on_ju
                 let label = if *searching { "Loading…".to_string() } else { "Load more".to_string() };
                 let next = hits.len() as i64;
                 ui! {
-                    view(style = StyleRules {
-                        height: Some(px(32.0)),
-                        align_items: Some(AlignItems::Center),
-                        justify_content: Some(JustifyContent::Center),
-                        background: Some(col(theme::BUTTON_SECONDARY)),
-                        ..rounded(4.0)
-                    }) {
-                        text(style = StyleRules { font_size: Some(px(13.0)), color: Some(col(theme::TEXT_STRONG)), ..Default::default() }) { label }
-                    }
-                    .on_touch(move |ev| {
-                        if ev.phase == TouchPhase::Ended && !busy.get() {
-                            run(next, al_more.clone());
-                        }
-                        TouchResponse::CONSUMED
-                    })
+                    TextButton(
+                        label = label,
+                        kind = ButtonKind::Secondary,
+                        size = ButtonSize::Small,
+                        disabled = *searching,
+                        on_press = move || run(next, al_more.clone()),
+                    )
                 }
             });
             ui! {
