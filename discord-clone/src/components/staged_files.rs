@@ -10,16 +10,27 @@ use crate::icon_button::{IconButton, IconButtonSize};
 use crate::styles::{StagedCard, StagedImage, StagedName, StagedPreview, StagedRemove, StagedRow};
 use crate::theme;
 
-/// One staged file: its key, its name, its type and its `data:` address.
-type Staged = (i64, String, String, Rc<str>);
+/// One file waiting to go with a message.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StagedFile {
+    /// Tells it from the other files, two of the same name included.
+    pub key: i64,
+    pub name: String,
+    pub mime: String,
+    /// What is in it, as a `data:` address. Shared, not copied: it can be
+    /// megabytes long, and a draft is stored on every keystroke.
+    pub data: Rc<str>,
+    /// A picture's size in pixels.
+    pub size: Option<(u32, u32)>,
+}
 
 #[component]
-pub fn StagedFiles(#[prop(required)] files: Signal<Vec<Staged>>) -> Element {
+pub fn StagedFiles(#[prop(required)] files: Signal<Vec<StagedFile>>) -> Element {
     ui! {
         if !files.get().is_empty() {
             scroll_view(horizontal = true, style = StagedRow()) {
-                for file in files, key = file.0 {
-                    StagedFile(file = file.clone(), files = files)
+                for file in files, key = file.key {
+                    StagedFileCard(file = file.clone(), files = files)
                 }
             }
         }
@@ -28,9 +39,9 @@ pub fn StagedFiles(#[prop(required)] files: Signal<Vec<Staged>>) -> Element {
 
 /// A picture shows itself; any other file shows a document icon.
 #[component]
-fn StagedFile(#[prop(required)] file: Staged, #[prop(required)] files: Signal<Vec<Staged>>) -> Element {
-    let (key, name, _, url) = file;
-    let picture = url.starts_with("data:image/").then(|| url.to_string());
+fn StagedFileCard(#[prop(required)] file: StagedFile, #[prop(required)] files: Signal<Vec<StagedFile>>) -> Element {
+    let StagedFile { key, name, data, .. } = file;
+    let picture = data.starts_with("data:image/").then(|| data.to_string());
     ui! {
         view(style = StagedCard(), test_id = "composer-staged") {
             view(style = StagedPreview()) {
@@ -47,7 +58,7 @@ fn StagedFile(#[prop(required)] file: Staged, #[prop(required)] files: Signal<Ve
                     label = "Remove Attachment",
                     glyph = icons_lucide::X,
                     size = IconButtonSize::Small,
-                    on_press = move || files.update(|staged| staged.iter().filter(|file| file.0 != key).cloned().collect()),
+                    on_press = move || files.update(|staged| staged.iter().filter(|file| file.key != key).cloned().collect()),
                 )
             }
         }

@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use runtime_core::Signal;
 
-use super::PendingImage;
+use crate::staged_files::StagedFile;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Draft {
@@ -16,7 +16,7 @@ pub(crate) struct Draft {
     /// The message this one answers: its id, and what the bar over the message
     /// box says of it (author, snippet).
     pub(crate) reply: Option<(i64, (String, String))>,
-    pub(crate) files: Vec<PendingImage>,
+    pub(crate) files: Vec<StagedFile>,
 }
 
 thread_local! {

@@ -62,6 +62,7 @@ use crate::timeout_duration_picker::TimeoutDurationPicker;
 use crate::verified_badge::VerifiedBadge;
 use crate::send_failed_indicator::SendFailedIndicator;
 use crate::message_scroller::{Follow, MessageScroller};
+use crate::staged_files::StagedFile;
 use crate::toast::Toasts;
 use crate::load_earlier_button::load_earlier_button;
 use crate::edited_label::EditedLabel;
@@ -148,12 +149,6 @@ const BADGE: &str = theme::DANGER;
 /// The user-profile section at the bottom of the sidebar sits a shade darker
 /// than the channel list above it.
 const USER_BAR: &str = theme::BG_USER_PANEL;
-/// One staged composer attachment: a unique staging key (for the thumbnail
-/// strip's `switch` so an 'x' removes exactly that entry), the file name
-/// (shown in the mock fallback line + carried to the wire frame), the MIME
-/// type, and the encoded `data:image/…;base64,` URL. The URL is shared, not
-/// copied: it can be megabytes long, and a draft is stored on every keystroke.
-type PendingImage = (i64, String, String, Rc<str>);
 
 /// Validate one file and stage it in the composer's pending list: the shared
 /// client-side limits (`ATTACHMENT_MAX_COUNT` per message, and the size check
@@ -163,7 +158,7 @@ type PendingImage = (i64, String, String, Rc<str>);
 /// robot `attach.stage` hook, so an E2E test stages exactly what the picker
 /// would.
 pub(crate) fn stage_attachment(
-    pending: Signal<Vec<PendingImage>>,
+    pending: Signal<Vec<StagedFile>>,
     next_key: Signal<i64>,
     err: Signal<String>,
     filename: String,
@@ -193,7 +188,8 @@ pub(crate) fn stage_attachment(
         let mut staged = staged.clone();
         full = staged.len() >= max;
         if !full {
-            staged.push((key, filename, mime, url.into()));
+            let size = crate::picture_size::picture_size(bytes);
+            staged.push(StagedFile { key, name: filename, mime, data: url.into(), size });
         }
         staged
     });
@@ -232,7 +228,7 @@ pub(crate) fn register_send_now_hook(on_send: Rc<dyn Fn()>) {
 }
 
 pub(crate) fn register_attach_stage_hook(
-    pending: runtime_core::Signal<Vec<PendingImage>>,
+    pending: runtime_core::Signal<Vec<StagedFile>>,
     next_key: runtime_core::Signal<i64>,
     err: runtime_core::Signal<String>,
 ) {
@@ -499,16 +495,10 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // smile button. Pure local UI state (no backend), toggled by the smile
     // icon and closed by picking an emoji or tapping elsewhere.
     let emoji_open: Signal<bool> = signal(false);
-    // Pending message-image attachments staged by the composer's attach
-    // button: each entry is `(staging_key, filename, mime, data_url)` where
-    // `data_url` is the encoded `data:image/…;base64,` URL, already filled by
-    // the file-picker callback BEFORE the entry is staged (staging happens
-    // when the async pick completes), so the string never mutates in place.
-    // The thumbnail strip above the composer reads this signal (keyed
-    // `for …, key =` loop); an 'x' on a thumbnail removes that entry; Send
-    // consumes the list alongside the composer text. Keys are unique via
-    // `attach_next_key`.
-    let pending_attachment: Signal<Vec<PendingImage>> = signal(Vec::new());
+    // The files staged by the composer's attach button. The cards over the
+    // message box show them (`StagedFiles`), an 'x' on a card removes one, and
+    // Send takes them all with the text. Keys come from `attach_next_key`.
+    let pending_attachment: Signal<Vec<StagedFile>> = signal(Vec::new());
     let attach_next_key: Signal<i64> = signal(0);
     // The attach flow's in-flight flag and visible rejection line (same
     // triple idiom as the profile screen's avatar upload).

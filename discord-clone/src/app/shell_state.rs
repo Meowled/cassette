@@ -91,7 +91,7 @@ pub(super) struct ShellState {
     pub(super) notif_level: Signal<u32>,
     pub(super) notif_mode: Signal<bool>,
     pub(super) on_dm_message: Rc<dyn Fn(i64)>,
-    pub(super) pending_attachment: Signal<Vec<PendingImage>>,
+    pub(super) pending_attachment: Signal<Vec<StagedFile>>,
     pub(super) picker: Signal<Option<MessageKey>>,
     pub(super) pinned_count: Signal<i64>,
     pub(super) pinned_error: Signal<String>,

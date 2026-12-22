@@ -150,10 +150,10 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
         // re-validates and persists them with the message row.
         let inputs: Vec<discord_server::server_settings::AttachmentInput> = attached
             .iter()
-            .map(|(_, filename, mime, url)| discord_server::server_settings::AttachmentInput {
-                filename: filename.clone(),
-                mime: mime.clone(),
-                data: url.to_string(),
+            .map(|file| discord_server::server_settings::AttachmentInput {
+                filename: file.name.clone(),
+                mime: file.mime.clone(),
+                data: file.data.to_string(),
             })
             .collect();
         // Live/real mode: send over the gateway socket to the live channel.
