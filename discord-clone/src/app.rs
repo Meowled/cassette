@@ -155,13 +155,13 @@ const USER_BAR: &str = theme::BG_USER_PANEL;
 /// copied: it can be megabytes long, and a draft is stored on every keystroke.
 type PendingImage = (i64, String, String, Rc<str>);
 
-/// Validate one image and stage it in the composer's pending list: the
-/// shared client-side limit gate (max 4 per message, and the type/size
-/// checks via `crate::profile_settings::validate_and_encode_attachment`,
-/// the same encode the avatar upload uses). Rejections land visibly in the
-/// `err` signal; accepted images append to `pending` with a fresh key from
-/// `next_key`. Reached by BOTH the file-picker callback and the robot
-/// `attach.stage` hook, so an E2E test stages exactly what the picker would.
+/// Validate one file and stage it in the composer's pending list: the shared
+/// client-side limits (`ATTACHMENT_MAX_COUNT` per message, and the size check
+/// in `crate::profile_settings::validate_and_encode_file`). Rejections land
+/// visibly in the `err` signal; accepted files append to `pending` with a
+/// fresh key from `next_key`. Reached by BOTH the file-picker callback and the
+/// robot `attach.stage` hook, so an E2E test stages exactly what the picker
+/// would.
 pub(crate) fn stage_attachment(
     pending: Signal<Vec<PendingImage>>,
     next_key: Signal<i64>,
@@ -170,22 +170,35 @@ pub(crate) fn stage_attachment(
     mime: String,
     bytes: &[u8],
 ) {
-    if pending.get().len() >= crate::profile_settings::ATTACHMENT_MAX_COUNT {
-        err.set(format!("Too many files (max {} per message)", crate::profile_settings::ATTACHMENT_MAX_COUNT));
-        return;
-    }
-    match crate::profile_settings::validate_and_encode_file(filename.as_str(), mime.as_str(), bytes) {
-        Ok(url) => {
-            let key = next_key.get();
-            next_key.set(key + 1);
-            // The mime the file will be stored under (sniffed or guessed), which the send path and the chip both read.
-            let mime = crate::profile_settings::attachment_mime(filename.as_str(), mime.as_str(), bytes);
-            let mut staged = pending.get();
-            staged.push((key, filename, mime, url.into()));
-            pending.set(staged);
-            err.set(String::new());
+    let url = match crate::profile_settings::validate_and_encode_file(filename.as_str(), mime.as_str(), bytes) {
+        Ok(url) => url,
+        Err(msg) => {
+            err.set(msg);
+            return;
         }
-        Err(msg) => err.set(msg),
+    };
+    // The mime the file will be stored under (sniffed or guessed), which the send path and the chip both read.
+    let mime = crate::profile_settings::attachment_mime(filename.as_str(), mime.as_str(), bytes);
+    // One pick stages several files in a row. `update` works on the list with
+    // the files before this one in it, where `get` still answers the list from
+    // before the pick.
+    let mut key = 0;
+    next_key.update(|next| {
+        key = *next;
+        next + 1
+    });
+    let max = crate::profile_settings::ATTACHMENT_MAX_COUNT;
+    let mut full = false;
+    pending.update(|staged| {
+        let mut staged = staged.clone();
+        full = staged.len() >= max;
+        if !full {
+            staged.push((key, filename, mime, url.into()));
+        }
+        staged
+    });
+    if full {
+        err.set(format!("Too many files (max {max} per message)"));
     }
 }
 

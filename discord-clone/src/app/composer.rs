@@ -610,8 +610,8 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
     // Attach flow: open the file picker (multi-image) and stage every picked
     // file through `stage_attachment` — the SAME validate + encode the
     // avatar-upload picker callback runs (`profile_settings`), against the
-    // message-attachment limits. Rejections (bad type / oversize / over
-    // count) land in the visible `attach_error` line below the composer.
+    // message-attachment limits. Rejections (empty / oversize / over count)
+    // land in the visible `attach_error` line below the composer.
     // Same busy/error/picker triple idiom as the profile screen's avatar
     // upload; the '+' button calls it from its `on_touch`.
     let do_attach = move || {
@@ -629,8 +629,8 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
             // there, and the '+' handler rebuilds the composer it is inside.
             &crate::app::shell_alive(),
             // The picker and each file read await in the future; every signal
-            // write happens in the callback. Per-file results keep their order
-            // so `err` ends up reflecting the last file's outcome, as before.
+            // write happens in the callback. Per-file results keep their
+            // order, and `err` keeps what was wrong with the last refused one.
             async move {
                 match FilePicker::new()
                     .pick(PickRequest::documents(Vec::<String>::new()).multiple())
