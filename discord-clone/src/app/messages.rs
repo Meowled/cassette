@@ -493,7 +493,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                         flex_direction: Some(FlexDirection::Column),
                         ..Default::default()
                     }) {
-                        for row in rows, key = row.key() {
+                        for row in rows, key = row_key(&row) {
                             { ctx.render(&row) }
                         }
                     }
@@ -745,18 +745,6 @@ struct MsgRow {
     reactions: Vec<super::reactions_ui::Reaction>,
     /// Bumped when names or roles change, so rows redraw them.
     names_rev: u64,
-}
-
-impl ListRow {
-    /// The keyed list's key: a hash of the whole row, so any change to what
-    /// it shows rebuilds it. Rows are unique (messages by id, days by date,
-    /// hidden runs by their ids, one top row).
-    fn key(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        format!("{self:?}").hash(&mut h);
-        h.finish()
-    }
 }
 
 /// The handles rows need for their actions.

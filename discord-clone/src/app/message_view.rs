@@ -1153,6 +1153,16 @@ pub(super) fn link_preview_props(body: &str) -> Option<(String, String)> {
 /// `None`).
 pub(crate) type AuthorPress = Rc<dyn Fn(&TouchEvent) -> TouchResponse>;
 
+/// The key of a row in a keyed message list: a hash of everything the row
+/// shows, so any change to it rebuilds that row and only that row. Rows must
+/// be unique (messages by id, days by date, hidden runs by their ids).
+pub(crate) fn row_key(row: &impl std::fmt::Debug) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    format!("{row:?}").hash(&mut h);
+    h.finish()
+}
+
 /// Vertical gap between two consecutive messages inside one author group
 /// (P3-10): the grouped box's own padding alone leaves the bodies touching.
 pub(crate) const GROUPED_ROW_GAP_PX: f32 = 3.0;
