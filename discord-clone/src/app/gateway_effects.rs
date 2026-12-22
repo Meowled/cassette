@@ -475,6 +475,10 @@ pub(super) fn build(s: &ShellState) -> Element {
                 presence_buf.borrow_mut().insert(user_id, status);
                 presence_rev.set(presence_rev.get() + 1);
             }
+            if let Some(discord_server::server_settings::WsServerMsg::WhoIsOnline { people, .. }) = frame {
+                *presence_buf.borrow_mut() = people.iter().cloned().collect();
+                presence_rev.set(presence_rev.get() + 1);
+            }
             // Read here, or on another of your devices.
             if let Some(discord_server::server_settings::WsServerMsg::ChannelRead { channel_id, .. }) = frame {
                 unread::told(&unread_live, unread_live_rev, on_screen.get(), vec![crate::backend::unread_in(*channel_id)]);

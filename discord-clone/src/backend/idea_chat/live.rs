@@ -185,6 +185,14 @@ pub(crate) fn unread_in(channel_id: i64) -> (i64, i64) {
     world.channels.get(&wire).map_or((0, 0), |channel| crate::backend::idea_chat::impl_messages::unread_in(&world, channel))
 }
 
+/// How many members of a server are around, from the live snapshot.
+pub(crate) fn online_in(server_id: i64) -> usize {
+    let wire = wire_of(server_id);
+    let world = state().lock().unwrap_or_else(move |p| p.into_inner());
+    let Some(space) = world.spaces.get(&wire) else { return 0 };
+    space.members.keys().filter(|member| world.presence_of(**member) != Presence::Offline).count()
+}
+
 /// The wire UUID behind an i64 the UI holds.
 pub(crate) fn wire_of(id: i64) -> Id {
     let raw = idmap::uuid_of(account(), id).unwrap_or_default();
@@ -407,6 +415,17 @@ pub(crate) fn profile_frame(user: User) -> WsServerMsg {
 
 pub(crate) fn status_choice(me: Me) -> WsServerMsg {
     WsServerMsg::StatusChoice { status: presence_word(me.status.presence), seq: next_frame_seq() }
+}
+
+pub(crate) fn who_is_online(world: &State) -> WsServerMsg {
+    let people = world
+        .users
+        .keys()
+        .map(|user| (*user, world.presence_of(*user)))
+        .filter(|(_, presence)| *presence != Presence::Offline)
+        .map(|(user, presence)| (see(user), presence_word(presence)))
+        .collect();
+    WsServerMsg::WhoIsOnline { people, seq: next_frame_seq() }
 }
 
 pub(crate) fn presence(user: Id, status: Presence) -> WsServerMsg {
@@ -1063,6 +1082,8 @@ async fn run_once(failures: u32, incoming: Signal<Option<WsServerMsg>>, status: 
                 match frame {
                     Down::Snapshot { seq, state } => {
                         take_snapshot(state.clone(), seq);
+                        // At once, so that a change of status right after the snapshot lands on top of it.
+                        incoming.set_always(Some(who_is_online(&state)));
                         // The screens watch ONE signal, and setting it twice in the same instant leaves only the
                         // last value for them to read: a new server's settings frame (which puts its tile in the
                         // rail and its name in the header) was overwritten by its roles frame. Spread the frames
@@ -1190,6 +1211,22 @@ mod tests {
         }
         assert_eq!(settings, vec![see(uid(1)), see(uid(2))]);
         assert_eq!(roles, vec![see(uid(1)), see(uid(2))]);
+    }
+
+    #[test]
+    fn a_new_connection_learns_who_is_around() {
+        let mut world = State::default();
+        for (n, handle) in [(1, "me"), (2, "busy_bo"), (3, "away_al")] {
+            world.users.insert(uid(n), person(n, handle));
+        }
+        world.me = Some(Me { user: person(1, "me"), email: String::new(), status: Status { presence: Presence::Online, text: None } });
+        world.presence.insert(uid(2), Status { presence: Presence::Busy, text: None });
+        match who_is_online(&world) {
+            WsServerMsg::WhoIsOnline { people, .. } => {
+                assert_eq!(people, vec![(see(uid(1)), "online".to_string()), (see(uid(2)), "dnd".to_string())]);
+            }
+            other => panic!("wrong frame for who is around: {:?}", other),
+        }
     }
 
     #[test]

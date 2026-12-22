@@ -53,7 +53,7 @@ fn members_button(members_pref: Signal<Option<bool>>, size: IconButtonSize) -> E
 }
 
 pub(super) fn build(s: &ShellState) -> MessagesParts {
-    let ShellState { active_live_channel, active_live_server, blocked_users, gateway, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_invite_mode, live_messages, live_servers, live_presence, live_presence_rev, live_revision, load_busy, member_panel_width, members_pref, picker, pinned_count, pinned_error, pinned_messages, pinned_panel_open, pinned_revision, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, user_popup, user_profile, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, blocked_users, gateway, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_invite_mode, live_messages, live_servers, live_presence_rev, live_revision, load_busy, member_panel_width, members_pref, picker, pinned_count, pinned_error, pinned_messages, pinned_panel_open, pinned_revision, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, user_popup, user_profile, .. } = s.clone();
     // --- main view -------------------------------------------------------
     let header_style = StyleRules {
         // At least as tall as the sidebar's header; the phone's two-line title
@@ -188,12 +188,11 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                 // Phones: Discord's mobile header. Back, the channel name over "N Online", and a search icon that swaps the
                 // title for the search box (and back).
                 if *phone {
-                    let presence = live_presence.clone();
                     let online = move || {
                         // From the presence the server streams, not the member list (which a phone loads only with the member
                         // panel): every status but "offline" counts as online, as the member list groups them.
                         live_presence_rev.get();
-                        presence.borrow().values().filter(|s| s.as_str() != "offline").count()
+                        active_live_server.get().map_or(0, crate::backend::online_in)
                     };
                     let searching = *searching;
                     let middle: Element = if searching {

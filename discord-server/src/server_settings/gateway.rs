@@ -272,6 +272,13 @@ pub enum WsServerMsg {
         #[serde(default)]
         seq: u64,
     },
+    /// Everybody who is around when a connection opens, as (user id, status).
+    /// Whoever it leaves out is offline; a `Presence` frame tells each change.
+    WhoIsOnline {
+        people: Vec<(i64, String)>,
+        #[serde(default)]
+        seq: u64,
+    },
     /// The full voice roster of one channel: who is connected to it right
     /// now, whole-list so one frame replaces the client's rows under the
     /// channel. Sent to everyone who can see the channel on every change

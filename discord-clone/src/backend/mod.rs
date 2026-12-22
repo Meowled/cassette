@@ -448,6 +448,11 @@ pub fn channel_name(channel_id: i64) -> Option<String> {
     idea_chat::live::channel_name(channel_id)
 }
 
+/// How many members of a server are around.
+pub fn online_in(server_id: i64) -> usize {
+    idea_chat::live::online_in(server_id)
+}
+
 /// What the server knows to be unread in a channel or a direct conversation.
 /// The count only says whether there is anything (0 or 1).
 pub fn unread_in(channel_id: i64) -> UnreadCount {

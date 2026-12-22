@@ -774,15 +774,15 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // the acting user is moderator+ (the per-row idiom `message_action_bar`
     // uses for message rows — a per-row `hovered` signal fed by `on_hover`).
     let live_chan_menu: Signal<Option<i64>> = signal(None);
-    // Live presence: `user_id -> status string`. The backend broadcasts
+    // Live presence: `user_id -> status string`. A new connection starts with
+    // `WsServerMsg::WhoIsOnline`, and the backend broadcasts
     // `WsServerMsg::Presence` ('online' on socket auth + activity, 'away' after
     // `PRESENCE_IDLE_SECS` of no inbound frames, 'offline' on the user's last
-    // socket disconnect) over the gateway, so the member panel can show a
-    // per-row status dot. Mutating the `Rc` does not trigger reactivity, so
+    // socket disconnect) over the gateway, so every avatar can show a status
+    // dot. Mutating the `Rc` does not trigger reactivity, so
     // `live_presence_rev` is bumped on every frame and folded into the member
-    // panel's `switch` key (the `live_revision` idiom). A
-    // member with no frame yet (just after the roster loads) reads as absent
-    // and is rendered as a grey "offline" dot.
+    // panel's `switch` key (the `live_revision` idiom). Somebody absent from it
+    // is offline.
     let live_presence: Rc<RefCell<HashMap<i64, String>>> =
         Rc::new(RefCell::new(HashMap::new()));
     let live_presence_rev: Signal<u32> = signal(0);

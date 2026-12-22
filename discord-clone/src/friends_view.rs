@@ -17,11 +17,9 @@
 //! `list_friends` and sets the same signal — the snapshot IS the rebuild key,
 //! so no extra revision counter is needed.
 //!
-//! Online tab: presence comes from the app_shell `live_presence` map
-//! (`Presence` frames). "Online" = accepted friends whose recorded status is
-//! NOT `offline`; a friend with no entry yet falls in, because presence frames
-//! only reach members of shared servers and friends need not share one — so
-//! Online is a subset of All that only ever hides known-offline rows.
+//! Online tab: presence comes from the app_shell `live_presence` map (the
+//! `WhoIsOnline` frame of a new connection, then `Presence` frames). "Online" =
+//! accepted friends with a recorded status that is NOT `offline`.
 //! `presence_rev` is folded into the `switch` key so a status change
 //! re-renders. (Report note: the app already tracks presence — Online is NOT
 //! just a copy of All.)
@@ -542,13 +540,7 @@ pub fn friends_screen(
                 for row in rows.iter() {
                     let keep =
                         match *tab {
-                            // Online: accepted, not known-offline
-                            0u8 =>
-                                row.0 == 2u8
-                                    && match pres.get(&row.1) {
-                                        Some(status) => status.as_str() != "offline",
-                                        None => true,
-                                    },
+                            0u8 => row.0 == 2u8 && pres.get(&row.1).is_some_and(|status| status != "offline"),
                             // All: every accepted friend
                             1u8 => row.0 == 2u8,
                             // Pending: incoming + outgoing
