@@ -87,14 +87,7 @@ pub fn notify_message(
     } else {
         author.to_string()
     };
-    let body_text: String = {
-        // A GIF message reads as "GIF" in the toast, not its media URL.
-        let mut b = crate::reply_reference_strip::excerpt_text(content);
-        if b.chars().count() > 80 {
-            b.truncate(80);
-        }
-        b
-    };
+    let body_text = toast_body(content);
 
     // In-app toast: always available (no permission needed), auto-dismisses.
     show_toast(&title_text, &body_text, visible, title, body);
@@ -109,6 +102,19 @@ pub fn notify_message(
             opts.body(&body_text);
             let _ = Notification::new_with_options(&title_text, &opts);
         }
+    }
+}
+
+/// How many characters of a message the toast shows.
+const TOAST_CHARS: usize = 80;
+
+/// The toast's line for a message: its excerpt (a GIF reads as "GIF", not its
+/// media URL), cut short between two characters.
+fn toast_body(content: &str) -> String {
+    let text = crate::reply_reference_strip::excerpt_text(content);
+    match text.char_indices().nth(TOAST_CHARS) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text,
     }
 }
 
@@ -241,6 +247,14 @@ mod tests {
 
     fn palette() -> Vec<String> {
         (0..30).map(|i| format!("#{:06x}", i)).collect()
+    }
+
+    #[test]
+    fn a_long_message_is_cut_between_two_characters() {
+        assert_eq!(toast_body("see you there"), "see you there");
+        // Every character after the first takes two bytes, so byte 80 is inside one.
+        let long = format!("a{}", "é".repeat(90));
+        assert_eq!(toast_body(&long), format!("a{}…", "é".repeat(79)));
     }
 
     #[test]
