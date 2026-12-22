@@ -6,8 +6,8 @@
 
 use runtime_core::stylesheet;
 use runtime_core::{
-    AlignItems, Color, Cursor, FlexDirection, FlexWrap, FontWeight, JustifyContent, Length, Overflow, PointerEvents,
-    Position, Shadow, Tokenized, Transform, UserSelect,
+    AlignItems, Color, Cursor, FlexDirection, FlexWrap, FontWeight, JustifyContent, Length, ObjectFit, Overflow,
+    PointerEvents, Position, Shadow, Tokenized, Transform, UserSelect,
 };
 
 use crate::style_helpers::col;
@@ -729,6 +729,90 @@ stylesheet! {
             border_color: col(theme::DIVIDER),
             background: col(theme::BG_PRIMARY),
             shadow: Shadow { x: 0.0, y: 2.0, blur: 8.0, color: col(theme::SHADOW) },
+        }
+    }
+}
+
+/// The space around the staged files' row, inside a card, and between a card's
+/// picture and its name; and the name's size.
+const STAGED_ROW_PAD: f32 = 16.0;
+const STAGED_GAP: f32 = 8.0;
+const STAGED_NAME_GAP: f32 = 6.0;
+const STAGED_NAME_PX: f32 = 12.0;
+
+stylesheet! {
+    /// The row of staged files over the message box.
+    pub StagedRow<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            gap: STAGED_GAP,
+            padding_horizontal: STAGED_ROW_PAD,
+            padding_vertical: STAGED_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    /// One staged file.
+    pub StagedCard<()> {
+        base(_t) {
+            position: Position::Relative,
+            flex_direction: FlexDirection::Column,
+            flex_shrink: 0.0,
+            width: 136.0,
+            gap: STAGED_NAME_GAP,
+            padding: STAGED_GAP,
+            border_radius: 8.0,
+            background: col(theme::BG_SECONDARY),
+        }
+    }
+}
+
+stylesheet! {
+    /// The upper part of a staged file's card: its picture, or an icon.
+    pub StagedPreview<()> {
+        base(_t) {
+            height: 80.0,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            overflow: Overflow::Hidden,
+            border_radius: 4.0,
+            background: col(theme::BG_TERTIARY),
+        }
+    }
+}
+
+stylesheet! {
+    pub StagedImage<()> {
+        base(_t) {
+            width: Length::pct(100.0),
+            height: Length::pct(100.0),
+            object_fit: ObjectFit::Contain,
+        }
+    }
+}
+
+stylesheet! {
+    pub StagedName<()> {
+        base(_t) {
+            font_size: STAGED_NAME_PX,
+            color: col(theme::TEXT_NORMAL),
+            max_lines: 1u32,
+        }
+    }
+}
+
+stylesheet! {
+    /// The plate under the ✕ in a card's corner, so that it reads over any
+    /// picture.
+    pub StagedRemove<()> {
+        base(_t) {
+            position: Position::Absolute,
+            top: 4.0,
+            right: 4.0,
+            border_radius: 6.0,
+            background: col(theme::BG_FLOATING),
         }
     }
 }

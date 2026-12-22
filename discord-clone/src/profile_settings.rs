@@ -33,7 +33,6 @@ use runtime_core::{
     Element,
     FlexDirection,
     JustifyContent,
-    ObjectFit,
     Overflow,
     StyleRules,
     Tokenized,
@@ -300,36 +299,6 @@ pub fn validate_and_encode_attachment(mime: &str, bytes: &[u8]) -> Result<String
         return Err("image too large (max 2 MB)".to_string());
     }
     Ok(url)
-}
-
-/// Thumbnail cell for the composer's pending-attachment strip: the image
-/// letterboxed into a `cell`-px square on a dark chip, so a strip of mixed
-/// aspect ratios stays even. The full-resolution image is only carried in
-/// the send frame, not rendered here.
-pub fn attachment_thumbnail(src: runtime_core::Reactive<String>, filename: String, cell: f32) -> Element {
-    ui! {
-        view(style = StyleRules {
-            width: Some(px(cell)),
-            height: Some(px(cell)),
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::Center),
-            background: Some(col(theme::BG_TERTIARY)),
-            overflow: Some(Overflow::Hidden),
-            flex_shrink: Some(grow(0.0)),
-            ..rounded(6.0)
-        }) {
-            image(
-                src = move || src.get().clone(),
-                alt = format!("attachment: {filename}"),
-                style = StyleRules {
-                    width: Some(px(cell)),
-                    height: Some(px(cell)),
-                    object_fit: Some(ObjectFit::Contain),
-                    ..Default::default()
-                },
-            )
-        }
-    }
 }
 
 // Robot test hook (`avatar.upload`): the picker callback's validate → encode

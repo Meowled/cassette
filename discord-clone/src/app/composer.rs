@@ -4,6 +4,7 @@
 use super::*;
 use crate::gif_picker::{GifPicker, gif_button};
 use crate::icon_button::{Glyph, IconButton, IconButtonSize};
+use crate::staged_files::StagedFiles;
 use crate::sticker_picker::{StickerPicker, StickerButton};
 use crate::emoji_autocomplete::EmojiSuggestion;
 
@@ -47,38 +48,6 @@ pub(crate) fn enter_action(ev: &KeyEvent) -> EnterAction {
         EnterAction::Newline
     } else {
         EnterAction::Send
-    }
-}
-
-/// One staged-attachment chip on the composer strip: the thumbnail and an
-/// ✕ that unstages just this entry. Keyed by the staged entry's id.
-fn attachment_chip_cell(k: i64, filename: String, url: Rc<str>, rm: Signal<Vec<PendingImage>>) -> Element {
-    // An image shows its thumbnail; any other file shows a file card with its name.
-    let thumb: Element = if url.starts_with("data:image/") {
-        crate::profile_settings::attachment_thumbnail(signal(crate::auth::media_url(url.to_string())).into(), filename.clone(), 56.0)
-    } else {
-        crate::profile_settings::file_chip(&filename, "", 150.0, 56.0)
-    };
-    ui! {
-        view(style = StyleRules {
-            flex_direction: Some(FlexDirection::Row),
-            align_items: Some(AlignItems::Center),
-            gap: Some(px(6.0)),
-            ..Default::default()
-        }) {
-            { thumb }
-            IconButton(
-                test_id = "composer-unstage",
-                label = "Remove Attachment",
-                glyph = icons_lucide::X,
-                size = IconButtonSize::Small,
-                on_press = move || {
-                    let mut staged = rm.get();
-                    staged.retain(|(entry_key, _, _, _)| *entry_key != k);
-                    rm.set(staged);
-                },
-            )
-        }
     }
 }
 
@@ -590,22 +559,10 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
         emoji_apply.clone(),
     );
 
-    // --- staged-attachment chip + emoji popover --------------------------
-    // Both are pure-local-UI affordances for the two composer icon buttons
-    // (`+` = stage/unstage a mock attachment, smile = toggle the emoji grid).
-    // They are positioned siblings of the composer inside the same
-    // `Position::Relative` ancestor that already holds `ac_el`, so both anchor
-    // correctly: the chip is a normal (in-flow) row just above the input and
-    // collapses to zero height when nothing is staged, while the emoji popover
-    // is `Position::Absolute` floating just above the composer.
-
-    // Staged-attachment strip: the composer's pending images, each a small
-    // thumbnail cell with an 'x' that removes just that entry (the send
-    // consumes the whole list). `switch` on the staged `Vec<PendingImage>`
-    // rebuilds on every stage/removal/send; empty renders zero height.
-    // `strip_pending` is a `Copy` handle on `pending_attachment`; the nested
-    // `on_touch` `move` closure gets a fresh per-render copy (`rm`) so it
-    // never moves the outer closure's handle (E0507 pattern from `chip_clear`).
+    // --- files and pickers -----------------------------------------------
+    // The staged files are a row over the input (`StagedFiles`), and the
+    // pickers float over it: both are siblings of the input inside the same
+    // `Position::Relative` ancestor that holds `ac_el`.
 
     // Attach flow: open the file picker (multi-image) and stage every picked
     // file through `stage_attachment` — the SAME validate + encode the
@@ -682,33 +639,6 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
     runtime_vocabulary::robot_only! {
         register_attach_stage_hook(pending_attachment.clone(), attach_next_key.clone(), attach_error.clone());
     };
-
-    let strip_pending = pending_attachment;
-    let attach_chip = switch(
-        move || pending_attachment.get(),
-        move |list: &Vec<PendingImage>| {
-            if list.is_empty() {
-                return ui! {
-                    view(style = StyleRules { height: Some(px(0.0)), ..Default::default() }) {}
-                };
-            }
-            ui! {
-                view(style = StyleRules {
-                    flex_direction: Some(FlexDirection::Column),
-                    margin_top: Some(px(8.0)),
-                    margin_bottom: Some(px(8.0)),
-                    margin_left: Some(px(16.0)),
-                    margin_right: Some(px(16.0)),
-                    gap: Some(px(8.0)),
-                    ..Default::default()
-                }) {
-                    for (entry, filename, _mime, url) in list.iter(), key = (*entry).clone() {
-                        { attachment_chip_cell(*entry, filename.clone(), url.clone(), strip_pending.clone()) }
-                    }
-                }
-            }
-        },
-    );
 
     // Emoji popover: `switch` on `emoji_open`. Closed = a zero-height spacer
     // (so it never occupies layout); open = a dark rounded panel floating just
@@ -918,7 +848,7 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
             // clears the same signal the bar reads. Zero-size (nothing
             // rendered) while no reply is active.
             reply_preview(reply_ctx, reply_target)
-            attach_chip
+            StagedFiles(files = pending_attachment)
             emoji_popover
             gif_popover
             sticker_popover

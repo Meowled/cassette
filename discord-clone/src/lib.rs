@@ -106,6 +106,8 @@ mod verified_badge;
 mod jump_to_bottom_button;
 #[path = "components/message_scroller.rs"]
 mod message_scroller;
+#[path = "components/staged_files.rs"]
+mod staged_files;
 #[path = "components/load_earlier_button.rs"]
 mod load_earlier_button;
 #[path = "components/message_action_bar.rs"]
