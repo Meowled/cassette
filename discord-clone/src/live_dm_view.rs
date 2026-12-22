@@ -90,21 +90,24 @@ fn current_user_id() -> i64 {
 
 // --- conversation list -------------------------------------------------------
 
-/// Open the DM with `user_id`, starting it if needed, and select it.
-/// `start_dm` is idempotent (an existing conversation comes back as-is); the
-/// history is then fetched into `msgs` the same way a list-row tap does.
+/// Open the DM with `user_id`, starting it if needed, and select it; `opened`
+/// runs once it is. `start_dm` is idempotent (an existing conversation comes
+/// back as-is); the history is then fetched into `msgs` the same way a list-row
+/// tap does.
 pub(crate) fn open_dm_with(
     user_id: i64,
     live_dms: Signal<Vec<Dm>>,
     active: Signal<Option<i64>>,
     msgs: Rc<RefCell<Vec<LiveDmMsg>>>,
     rev: Signal<u32>,
+    opened: impl FnOnce() + 'static,
 ) {
     // Called from popups that close, so the reply is anchored to the shell
     // (which owns the DM state).
     runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::start_dm(user_id), move |result| {
-        let Ok(dm) = result else {
-            return;
+        let dm = match result {
+            Ok(dm) => dm,
+            Err(e) => return crate::toast::failed(e),
         };
         let dm_id = dm.channel_id;
         if !live_dms.get().iter().any(|d| d.channel_id == dm_id) {
@@ -116,6 +119,7 @@ pub(crate) fn open_dm_with(
         crate::app::mobile::show(crate::app::mobile::Pane::Chat);
         crate::auth::save_last_view_dm(dm_id);
         crate::group_dm::load_history(dm_id, msgs, rev);
+        opened();
     });
 }
 
@@ -193,11 +197,10 @@ fn live_dm_result_row(
         }
         .on_touch(move |ev| {
             if ev.phase == TouchPhase::Ended {
-                open_dm_with(user_id, live_dms, active, msgs.clone(), rev);
                 // Starting a DM from search means the user wanted
                 // the conversation, so the Friends panel (if open)
                 // closes and the DM takes the main area.
-                friends_open.set(false);
+                open_dm_with(user_id, live_dms, active, msgs.clone(), rev, move || friends_open.set(false));
                 query.set(String::new());
             }
             TouchResponse::CONSUMED

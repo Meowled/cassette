@@ -1168,76 +1168,18 @@ fn app_shell(authed: Signal<bool>) -> Element {
         },
     );
     let live_dm_new_id: Signal<String> = signal(String::new());
-    // Friends panel's "Message" action: open/create the live DM with `uid`
-    // through the EXISTING DM functions (mirrors `live_dm_new_row`'s start:
-    // `start_dm` is idempotent, the returned channel id is selected, history
-    // is fetched + the revision bumped so the conversation pane renders, and
-    // `live_dm_mode` flips on so the panel is on screen). Owned here (app_shell
-    // scope) and handed to `friends_screen` via `on_message`; a `Rc<dyn Fn>` so
-    // each row's closure captures only a `Copy` uid + this shared handle.
-    let live_dm_msgs_rc = live_dm_messages.clone();
-    let friends_open_panel = friends_open.clone();
-    let on_dm_message: Rc<dyn Fn(i64)> = Rc::new(
-        move |uid: i64| {
-            let dms_sig = live_dms.clone();
-            let act = live_dm_active.clone();
-            let buf = live_dm_msgs_rc.clone();
-            let rev = live_dm_revision.clone();
-            let mode = live_dm_mode.clone();
-            runtime_core::spawn_then_in(
-                // Anchored on the app shell: the DM signals (list, active,
-                // history buffer, revision, mode) live there and this handler
-                // can rebuild the Friends panel. start_dm and the history
-                // fetch run in the future; the callback does the writes in the
-                // same order.
-                &crate::app::shell_alive(),
-                async move {
-                    let dm = crate::backend::start_dm(uid).await;
-                    let history = match &dm {
-                        Ok(d) => Some(crate::backend::list_dm_messages(d.channel_id, None).await),
-                        Err(_) => None,
-                    };
-                    (dm, history)
-                },
-                move |started| {
-                    let (dm, history) = started;
-                    match dm {
-                        Ok(dm) => {
-                            mode.set(true);
-                            // Message closes the Friends panel so the DM
-                            // conversation the panel opened becomes visible
-                            // (the panel shares the live-DM screen's main
-                            // area; leaving it open would bury the DM).
-                            friends_open_panel.set(false);
-                            let dm_id = dm.channel_id;
-                            if !dms_sig.get().iter().any(|d| d.channel_id == dm_id) {
-                                let mut list = dms_sig.get();
-                                list.insert(0, dm);
-                                dms_sig.set(list);
-                            }
-                            act.set(Some(dm_id));
-                            crate::auth::save_last_view_dm(dm_id);
-                            if let Some(Ok(msgs)) = history {
-                                buf.borrow_mut().clear();
-                                buf.borrow_mut()
-                                    .extend(msgs.into_iter().map(|msg| (
-                                        msg.author_username,
-                                        msg.content,
-                                        msg.created_at,
-                                        msg.edited_at,
-                                        msg.message_id,
-                                    )));
-                                rev.set(rev.get() + 1);
-                            }
-                        }
-                        Err(_) => {
-                            // A failed start leaves the selection untouched.
-                        }
-                    }
-                },
-            );
-        },
-    );
+    // "Message" on the friends page and on a profile card: the conversation
+    // with that person takes the main area.
+    let on_dm_message: Rc<dyn Fn(i64)> = {
+        let msgs = live_dm_messages.clone();
+        Rc::new(move |user_id| {
+            let show = move || {
+                friends_open.set(false);
+                live_dm_mode.set(true);
+            };
+            crate::live_dm_view::open_dm_with(user_id, live_dms, live_dm_active, msgs.clone(), live_dm_revision, show);
+        })
+    };
     // Refresh restore: when the persisted per-user last view is the DM form,
     // re-open the DM panel on THAT conversation — the same state a live-DM
     // row tap sets (`live_dm_active` + fetched history + revision bump), so

@@ -139,9 +139,9 @@ pub(super) struct UserPopupsParts {
 
 pub(super) fn build(s: &ShellState) -> UserPopupsParts {
     let ShellState {
-        active_live_server, composer, live_ban_confirm, live_dm_active, live_dm_messages,
-        live_dm_mode, live_dm_revision, live_dms, live_kick_confirm, live_members, live_timeout_confirm,
-        profile_mode, user_popup, user_profile, blocked_users, live_revision, live_presence, live_presence_rev, ..
+        active_live_server, composer, live_ban_confirm, live_kick_confirm, live_members, live_timeout_confirm,
+        on_dm_message: open_dm, profile_mode, user_popup, user_profile, blocked_users, live_revision, live_presence,
+        live_presence_rev, ..
     } = s.clone();
     let ctx = UserPopupCtx {
         popup: user_popup,
@@ -149,14 +149,6 @@ pub(super) fn build(s: &ShellState) -> UserPopupsParts {
         server: active_live_server,
         blocked: blocked_users,
         live_rev: live_revision,
-    };
-    // Open (or start) the DM with a user and show the DM screen.
-    let open_dm: Rc<dyn Fn(i64)> = {
-        let msgs = live_dm_messages.clone();
-        Rc::new(move |user_id: i64| {
-            crate::live_dm_view::open_dm_with(user_id, live_dms, live_dm_active, msgs.clone(), live_dm_revision);
-            live_dm_mode.set(true);
-        })
     };
     // Rebuilding a card starts its decoration and its effect over, so the key
     // holds what the popup shows and nothing that moves for other reasons (a
