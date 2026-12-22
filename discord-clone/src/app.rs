@@ -108,6 +108,7 @@ mod user_popups;
 mod popups;
 mod sidebar;
 mod messages;
+pub(crate) mod drafts;
 mod jump;
 mod unread;
 
@@ -150,8 +151,9 @@ const USER_BAR: &str = theme::BG_USER_PANEL;
 /// One staged composer attachment: a unique staging key (for the thumbnail
 /// strip's `switch` so an 'x' removes exactly that entry), the file name
 /// (shown in the mock fallback line + carried to the wire frame), the MIME
-/// type, and the encoded `data:image/…;base64,` URL.
-type PendingImage = (i64, String, String, String);
+/// type, and the encoded `data:image/…;base64,` URL. The URL is shared, not
+/// copied: it can be megabytes long, and a draft is stored on every keystroke.
+type PendingImage = (i64, String, String, Rc<str>);
 
 /// Validate one image and stage it in the composer's pending list: the
 /// shared client-side limit gate (max 4 per message, and the type/size
@@ -179,7 +181,7 @@ pub(crate) fn stage_attachment(
             // The mime the file will be stored under (sniffed or guessed), which the send path and the chip both read.
             let mime = crate::profile_settings::attachment_mime(filename.as_str(), mime.as_str(), bytes);
             let mut staged = pending.get();
-            staged.push((key, filename, mime, url));
+            staged.push((key, filename, mime, url.into()));
             pending.set(staged);
             err.set(String::new());
         }
@@ -465,6 +467,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     crate::notif_prefs::install();
     crate::notif_menu::install();
     crate::toast::install();
+    drafts::install();
     crate::avatar_crop::install();
     // [Feature 16] `active_server` is the *mock* selection signal: every pane
     // renders live (backend) content now, so it keeps a `0` default that no

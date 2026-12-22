@@ -39,7 +39,7 @@ use runtime_core::{
     signal, switch, ui,
 };
 
-use crate::app::{format_full_when, format_when, message_row, row_key, same_group};
+use crate::app::{drafts, format_full_when, format_when, message_row, row_key, same_group};
 use crate::dms::Dm;
 use crate::gif_picker::{GifPicker, gif_button};
 use crate::icon_button::{IconButton, IconButtonSize};
@@ -1052,6 +1052,11 @@ fn DmComposer(
     let text: Signal<String> = signal(String::new());
     let gif_open: Signal<bool> = signal(false);
     let sticker_open: Signal<bool> = signal(false);
+    drafts::keep(
+        active,
+        move || drafts::Draft { text: text.get(), ..Default::default() },
+        move |draft| text.set(draft.text),
+    );
     // Another conversation closes the pickers.
     runtime_core::effect!({
         let _ = active.get();

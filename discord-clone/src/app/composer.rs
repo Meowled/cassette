@@ -52,10 +52,10 @@ pub(crate) fn enter_action(ev: &KeyEvent) -> EnterAction {
 
 /// One staged-attachment chip on the composer strip: the thumbnail and an
 /// ✕ that unstages just this entry. Keyed by the staged entry's id.
-fn attachment_chip_cell(k: i64, filename: String, url: String, rm: runtime_core::Signal<Vec<(i64, String, String, String)>>) -> Element {
+fn attachment_chip_cell(k: i64, filename: String, url: Rc<str>, rm: Signal<Vec<PendingImage>>) -> Element {
     // An image shows its thumbnail; any other file shows a file card with its name.
     let thumb: Element = if url.starts_with("data:image/") {
-        crate::profile_settings::attachment_thumbnail(signal(crate::auth::media_url(url.clone())).into(), filename.clone(), 56.0)
+        crate::profile_settings::attachment_thumbnail(signal(crate::auth::media_url(url.to_string())).into(), filename.clone(), 56.0)
     } else {
         crate::profile_settings::file_chip(&filename, "", 150.0, 56.0)
     };
@@ -184,7 +184,7 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
             .map(|(_, filename, mime, url)| discord_server::server_settings::AttachmentInput {
                 filename: filename.clone(),
                 mime: mime.clone(),
-                data: url.clone(),
+                data: url.to_string(),
             })
             .collect();
         // Live/real mode: send over the gateway socket to the live channel.
@@ -316,6 +316,29 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
         emoji_sugg.set(list);
     });
     let emoji_recompute2 = emoji_recompute.clone();
+    // Each channel has its own draft. The lists that complete a word, and what
+    // was wrong with a file, belong to the draft that goes away.
+    let ac_drafts = ac.clone();
+    drafts::keep(
+        active_live_channel,
+        move || drafts::Draft {
+            text: composer.get(),
+            reply: reply_target.get().zip(reply_ctx.get()),
+            files: pending_attachment.get(),
+        },
+        move |draft| {
+            let (target, quoted) = draft.reply.unzip();
+            composer.set(draft.text);
+            reply_target.set(target);
+            reply_ctx.set(quoted);
+            pending_attachment.set(draft.files);
+            attach_error.set(String::new());
+            *ac_drafts.borrow_mut() = (String::new(), 0);
+            suggestions.set(Vec::new());
+            emoji_query.set(String::new());
+            emoji_sugg.set(Vec::new());
+        },
+    );
     // Throttle for the outbound Typing frame: channel_id -> epoch-millis of the
     // last Typing frame sent while typing in that channel. At most one per ~3 s
     // per channel, so a fast typer doesn't flood the gateway. Plain
