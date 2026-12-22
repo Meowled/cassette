@@ -142,7 +142,7 @@ pub(super) fn VoiceTile(
             color: Some(col(if mute_local.get() { theme::TEXT_FAINT } else { TEXT_MUTED })),
             max_lines: Some(1u32),
             ..Default::default()
-        }) { name }
+        }) { crate::auth::shown_name(&name) }
     };
     // The tile's menu: a context tap opens a popover anchored below the tile
     // with a per-person volume slider (0-200%, 100% = as sent) and a local
@@ -1105,7 +1105,7 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
                                                         max_lines: Some(1u32),
                                                         flex_shrink: Some(grow(1.0)),
                                                         ..Default::default()
-                                                    }) { name }
+                                                    }) { crate::auth::shown_name(&name) }
                                                     if live {
                                                         view(style = StyleRules {
                                                             padding_left: Some(px(4.0)),

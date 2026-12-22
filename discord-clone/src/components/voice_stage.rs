@@ -145,7 +145,7 @@ pub fn VoiceStage(
                         .into(),
                         None => crate::avatar_chip::avatar_chip(&u.username, theme::ACCENT, 84.0),
                     };
-                    let name = u.username.clone();
+                    let name = crate::auth::shown_name(&u.username);
                     let label = ui! {
                         view(style = StyleRules {
                             position: Some(Position::Absolute),

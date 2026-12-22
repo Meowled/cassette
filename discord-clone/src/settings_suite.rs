@@ -381,7 +381,7 @@ fn blocked_row(b: &crate::blocks::BlockedUser, blocked: Signal<Vec<crate::blocks
             ..Default::default()
         }) {
             { crate::avatar_chip::avatar_chip(b.username.as_str(), theme::ACCENT, 28.0) }
-            text(style = StyleRules { flex_grow: Some(runtime_core::Tokenized::Literal(1.0)), font_size: Some(px(14.0)), color: Some(col(theme::TEXT_STRONG)), ..Default::default() }) { b.username.clone() }
+            text(style = StyleRules { flex_grow: Some(runtime_core::Tokenized::Literal(1.0)), font_size: Some(px(14.0)), color: Some(col(theme::TEXT_STRONG)), ..Default::default() }) { crate::auth::shown_name(&b.username) }
             view(style = StyleRules {
                 height: Some(px(28.0)),
                 padding_left: Some(px(12.0)),
@@ -588,7 +588,11 @@ fn account_tab(blocked: Signal<Vec<crate::blocks::BlockedUser>>, live_rev: Signa
     };
     // The profile card at the top: the avatar, the display name and the @handle.
     let me = crate::auth::current_username();
-    let shown = crate::auth::shown_name(&me);
+    let named = me.clone();
+    let shown = move || {
+        crate::mentions::people_revision();
+        crate::auth::shown_name(&named)
+    };
     let profile_card = ui! {
         view(style = StyleRules {
             flex_direction: Some(FlexDirection::Row),
@@ -601,9 +605,9 @@ fn account_tab(blocked: Signal<Vec<crate::blocks::BlockedUser>>, live_rev: Signa
             background: Some(col(theme::BG_TERTIARY)),
             ..rounded(8.0)
         }, test_id = "account-profile-card") {
-            { crate::avatar_chip::avatar_chip(shown.as_str(), theme::ACCENT, 72.0) }
+            { crate::avatar_chip::avatar_chip(me.as_str(), theme::ACCENT, 72.0) }
             view(style = StyleRules { flex_direction: Some(FlexDirection::Column), gap: Some(px(2.0)), ..Default::default() }) {
-                text(style = StyleRules { font_size: Some(px(20.0)), font_weight: Some(runtime_core::FontWeight::Bold), color: Some(col(theme::TEXT_STRONG)), ..Default::default() }) { shown.clone() }
+                text(style = StyleRules { font_size: Some(px(20.0)), font_weight: Some(runtime_core::FontWeight::Bold), color: Some(col(theme::TEXT_STRONG)), ..Default::default() }) { move || shown() }
                 text(style = StyleRules { font_size: Some(px(14.0)), color: Some(col(theme::TEXT_MUTED)), ..Default::default() }) { format!("@{me}") }
             }
         }

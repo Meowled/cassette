@@ -74,13 +74,13 @@ fn toggle_fullscreen() {
     }
 }
 
-/// The sharers in the joined channel, as (user id, name), in roster order.
+/// The sharers in the joined channel, as (user id, display name), in roster order.
 fn active_shares(
     roster: &Rc<RefCell<HashMap<i64, Vec<discord_server::voice::VoiceUser>>>>,
     channel_id: i64,
 ) -> Vec<(i64, String)> {
     match roster.borrow().get(&channel_id) {
-        Some(users) => users.iter().filter(|u| u.screen_share).map(|u| (u.user_id, u.username.clone())).collect(),
+        Some(users) => users.iter().filter(|u| u.screen_share).map(|u| (u.user_id, crate::auth::shown_name(&u.username))).collect(),
         None => Vec::new(),
     }
 }
