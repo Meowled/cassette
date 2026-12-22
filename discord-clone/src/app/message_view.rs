@@ -1195,8 +1195,8 @@ pub(crate) fn message_row(
         // read as one author's block without losing their timestamps. Consecutive
         // grouped rows are separated by `GROUPED_ROW_GAP_PX` so the bodies do
         // not touch. The `hovered` signal is driven by this box's own `on_hover`; the
-        // gutter time anchors to the row's `Position::Relative` wrapper
-        // (`message_row_with_actions`), 16px inside its left edge.
+        // gutter time anchors to the view around it, 16px inside its left edge
+        // and level with the first line of the body.
         let hovered = signal(false);
         // Only the clock ("5:49 PM") fits the gutter.
         let mut parts = when.rsplitn(3, ' ');
@@ -1205,7 +1205,7 @@ pub(crate) fn message_row(
             _ => when.clone(),
         };
         return ui! {
-            view(style = StyleRules { margin_top: Some(px(GROUPED_ROW_GAP_PX)), ..Default::default() }) {
+            view(style = StyleRules { position: Some(Position::Relative), margin_top: Some(px(GROUPED_ROW_GAP_PX)), ..Default::default() }) {
                 view(style = crate::styles::MessageGroupedBox(), on_hover = move |on: bool| hovered.set(on)) {
                     { message_body(body) }
                     if edited { EditedLabel() }
@@ -1213,7 +1213,7 @@ pub(crate) fn message_row(
                         text(style = StyleRules {
                             position: Some(Position::Absolute),
                             left: Some(px(16.0)),
-                            top: Some(px(4.0)),
+                            top: Some(px(5.0)),
                             font_size: Some(px(11.0)),
                             color: Some(col(crate::theme::TEXT_FAINT)),
                             ..Default::default()
