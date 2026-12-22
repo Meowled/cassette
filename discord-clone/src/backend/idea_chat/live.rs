@@ -25,6 +25,7 @@ use crate::backend::idea_chat::model::{Down, Up, Window};
 use crate::backend::idea_chat::idmap;
 use crate::backend::idea_chat::client;
 use crate::backend::idea_chat::emoji;
+use crate::backend::idea_chat::impl_dms::dm_message_of;
 
 // --- the reducer's world ---------------------------------------------------
 
@@ -281,7 +282,7 @@ pub(crate) fn frames_for(event: Event) -> Vec<WsServerMsg> {
         Event::CategoriesChanged { space, .. } => out.push(settings_changed(space)),
         Event::SpaceOrder { spaces } => out.push(settings_changed(space_order_first(spaces.clone()))),
         Event::ChannelUpserted { channel } => out.push(channel_arrived(channel.clone())),
-        Event::MessageCreated { message } => out.push(message_row(message.clone(), true)),
+        Event::MessageCreated { message } => out.push(message_arrived(message.clone(), &snapshot())),
         Event::MessageEdited { message } => out.push(edited(message.clone())),
         Event::MessageDeleted { channel, message } => out.push(deleted(channel, message)),
         Event::ReactionChanged { channel, message, emoji, user, added } => out.push(
@@ -600,6 +601,29 @@ pub(crate) fn author_of(world: &State, author: Id) -> (String, Option<String>, O
     match world.users.get(&author) {
         Some(user) => (user.handle.clone(), user.avatar.clone(), user.avatar_decoration.clone()),
         None => (uuid_to_string(author), None, None),
+    }
+}
+
+/// A new message as the frame its screen listens for: a channel without a
+/// space is a direct conversation, which the DM screen draws.
+pub(crate) fn message_arrived(message: Message, world: &State) -> WsServerMsg {
+    match world.channels.get(&message.channel) {
+        Some(channel) if channel.space.is_none() => {
+            let row = dm_message_of(message, world);
+            WsServerMsg::DmMessage {
+                message_id: row.message_id,
+                dm_id: row.channel_id,
+                author_id: row.author_id,
+                author_username: row.author_username,
+                author_avatar: row.author_avatar,
+                author_decoration: row.author_decoration,
+                content: row.content,
+                created_at: row.created_at,
+                sticker: row.sticker,
+                seq: next_frame_seq(),
+            }
+        }
+        _ => message_row(message, true),
     }
 }
 
@@ -1657,6 +1681,48 @@ mod tests {
                 }
             },
         }
+    }
+
+    #[test]
+    fn a_message_in_a_direct_conversation_answers_the_dm_screens_frame() {
+        let channel = |id: u128, kind: ChannelKind, space: Option<Id>| Channel {
+            id: uid(id),
+            kind,
+            space,
+            name: String::new(),
+            topic: String::new(),
+            category: None,
+            position: 0,
+            parent: None,
+            starter: None,
+            view: 0,
+            post: 0,
+            members: Vec::new(),
+            archived: false,
+            overwrites: std::collections::BTreeMap::new(),
+            last_message: None,
+            message_count: 0,
+            created_by: uid(7),
+            created_at: 0,
+        };
+        let message = |channel: u128| Message {
+            id: uid(100), channel: uid(channel), author: uid(7),
+            kind: MessageKind::Text, body: "hello there".to_string(),
+            attachments: Vec::new(), reply_to: None, reactions: Vec::new(),
+            thread: None, mentions: Vec::new(), mentions_everyone: false, sticker: None,
+            mention_roles: Vec::new(),
+            at: 1_700_000_000_000, edited_at: None,
+        };
+        let mut world = State::default();
+        world.channels.insert(uid(10), channel(10, ChannelKind::Text, Some(uid(1))));
+        world.channels.insert(uid(11), channel(11, ChannelKind::Direct, None));
+        match message_arrived(message(11), &world) {
+            WsServerMsg::DmMessage { dm_id, author_id, content, .. } => {
+                assert_eq!((dm_id, author_id, content.as_str()), (see(uid(11)), see(uid(7)), "hello there"));
+            }
+            _ => panic!("a direct message answered a channel's frame"),
+        }
+        assert!(matches!(message_arrived(message(10), &world), WsServerMsg::Message { new: true, .. }));
     }
 
     #[test]

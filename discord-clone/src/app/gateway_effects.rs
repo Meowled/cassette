@@ -10,7 +10,7 @@ pub(super) struct GatewayEffectsParts {
 }
 
 pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
-    let ShellState { active_live_channel, active_live_server, friends_snap, gateway, joined_voice, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_servers, live_typing, live_typing_rev, live_unread, live_unread_rev, unread_channel_server, live_voice_roster, live_voice_rev, load_busy, notif_level, notif_toast_body, notif_toast_title, notif_toast_visible, reaction_rev, reactions, send_failed, user_status, authed, user_popup, user_profile, blocked_users, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, friends_open, friends_snap, gateway, joined_voice, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_dm_active, live_dm_mode, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_servers, live_typing, live_typing_rev, live_unread, live_unread_rev, unread_channel_server, live_voice_roster, live_voice_rev, load_busy, notif_level, notif_toast_body, notif_toast_title, notif_toast_visible, reaction_rev, reactions, send_failed, user_status, authed, user_popup, user_profile, blocked_users, .. } = s.clone();
     let popup_ctx = user_popups::UserPopupCtx {
         popup: user_popup,
         profile: user_profile,
@@ -305,6 +305,33 @@ pub(super) fn build(s: &ShellState) -> GatewayEffectsParts {
                         m.remove(&key);
                     }
                     reacted = true;
+                }
+            }
+            // A direct message (the DM screen draws it, see `dm_incoming_effect`)
+            // notifies at every level but "Nothing", unless you wrote it or have
+            // the conversation in front of you.
+            if let Some(discord_server::server_settings::WsServerMsg::DmMessage {
+                dm_id, author_id, author_username, content, sticker, message_id, ..
+            }) = frame
+            {
+                let reading = live_dm_mode.get()
+                    && !friends_open.get()
+                    && !mobile::hidden(mobile::Pane::Chat)
+                    && live_dm_active.get() == Some(*dm_id);
+                if *author_id != my_id && !reading {
+                    let level = match crate::notif_prefs::mode_for(0, *dm_id, notif_level_sig.get()) {
+                        crate::notify::NOTHING => crate::notify::NOTHING,
+                        _ => crate::notify::ALL_MESSAGES,
+                    };
+                    crate::notify::notify_message(
+                        author_username,
+                        &crate::sticker_msgs::dm_body(*message_id, sticker.as_ref(), content),
+                        false,
+                        level,
+                        notif_toast_sig,
+                        notif_toast_title_sig,
+                        notif_toast_body_sig,
+                    );
                 }
             }
             if landed {
