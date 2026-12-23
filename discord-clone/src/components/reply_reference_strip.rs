@@ -56,12 +56,17 @@ pub fn reply_reference_strip(author: String, snippet: String) -> Element {
             }) {}
             // Spacer: the message row's 16px padding + 40px avatar + 10px
             // gap, so the quote line starts at the 66px text column.
-            view(style = StyleRules { width: Some(px(66.0)), ..Default::default() }) {}
+            view(style = StyleRules {
+                width: Some(px(66.0)),
+                flex_shrink: Some(Tokenized::Literal(0.0)),
+                ..Default::default()
+            }) {}
             // The quote line: 16px round chip, semibold muted-white name,
-            // one muted line of the original.
+            // one muted line of the original, cut off where the row ends.
             view(style = StyleRules {
                 flex_direction: Some(FlexDirection::Row),
                 align_items: Some(AlignItems::Center),
+                min_width: Some(px(0.0)),
                 gap: Some(px(6.0)),
                 ..Default::default()
             }) {

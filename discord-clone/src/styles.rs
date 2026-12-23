@@ -264,11 +264,13 @@ stylesheet! {
 }
 
 stylesheet! {
-    /// The column beside the avatar: header line, body, extras.
+    /// The column beside the avatar: header line, body, extras. No wider than
+    /// the row, so that a word longer than the line breaks.
     pub MessageStack<()> {
         base(_t) {
             flex_direction: FlexDirection::Column,
             flex_grow: 1.0,
+            min_width: 0.0,
             gap: 2.0,
         }
     }
@@ -336,9 +338,10 @@ stylesheet! {
 
 stylesheet! {
     /// One run of body text; emoji runs are bigger, and bigger still when
-    /// the message is nothing but emoji.
+    /// the message is nothing but emoji. A word longer than the line breaks.
     pub BodyText<()> {
         base(_t) {
+            min_width: 0.0,
             font_size: 15.0,
             color: col(theme::TEXT_STRONG),
         }
