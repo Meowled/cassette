@@ -234,6 +234,13 @@ pub(crate) fn unread_in(channel_id: i64) -> (i64, i64) {
     world.channels.get(&wire).map_or((0, 0), |channel| crate::backend::idea_chat::impl_messages::unread_in(&world, channel))
 }
 
+/// The unread messages of a channel, from the live snapshot.
+pub(crate) fn unread_span(channel_id: i64) -> Option<crate::backend::UnreadSpan> {
+    let wire = wire_of(channel_id);
+    let world = state().lock().unwrap_or_else(move |p| p.into_inner());
+    world.channels.get(&wire).and_then(|channel| crate::backend::UnreadSpan::of(&world, channel))
+}
+
 /// What you may do with the messages of a channel, from the live snapshot (see `perms::message_rights`).
 pub(crate) fn message_rights(channel_id: i64) -> crate::backend::MessageRights {
     let wire = wire_of(channel_id);

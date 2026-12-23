@@ -498,6 +498,13 @@ pub fn unread_in(channel_id: i64) -> UnreadCount {
     UnreadCount { channel_id, count, unread_mentions }
 }
 
+pub use idea_chat::impl_messages::UnreadSpan;
+
+/// The messages of a channel that you have not read, if there are any.
+pub fn unread_span(channel_id: i64) -> Option<UnreadSpan> {
+    idea_chat::live::unread_span(channel_id)
+}
+
 /// Seed the idea-chat client's schema config (the open question in wire doc
 /// §7: the `x-srv-schema` header is sent only when a value has been
 /// configured).

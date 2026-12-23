@@ -32,9 +32,7 @@ pub(super) struct MessagesParts {
 #[derive(Clone, Copy, PartialEq)]
 struct Unread {
     channel: i64,
-    count: i64,
-    /// The last of them: when it was sent, and its id.
-    last: (i64, i64),
+    span: crate::backend::UnreadSpan,
 }
 
 thread_local! {
@@ -44,18 +42,24 @@ thread_local! {
 
 /// The bar shows when a channel opens with more unread messages than fit
 /// on a screen.
-const UNREAD_BAR_MIN: i64 = 10;
+const UNREAD_BAR_MIN: usize = 10;
 
 /// The header bar's height with its bottom line, the same as the sidebar's
 /// header beside it, and the space above and below what it holds.
 const HEADER_PX: f32 = 49.0;
 const HEADER_PAD_Y: f32 = 8.0;
 
-/// `channel` was opened with `count` unread messages, the newest of `messages`.
-pub(super) fn note_unread_on_open(channel: i64, count: i64, messages: &[LiveMsg]) {
+/// `channel` was opened, with the messages of `span` unread.
+pub(super) fn note_unread_on_open(channel: i64, span: Option<crate::backend::UnreadSpan>) {
     if let Some(bar) = UNREAD_BAR.with(|b| b.get()) {
-        let last = messages.last().filter(|_| count >= UNREAD_BAR_MIN);
-        bar.set(last.map(|m| Unread { channel, count, last: (m.4, m.0) }));
+        bar.set(span.map(|span| Unread { channel, span }));
+    }
+}
+
+/// The reader is at the first of them.
+pub(super) fn drop_unread_bar() {
+    if let Some(bar) = UNREAD_BAR.with(|b| b.get()).filter(|bar| bar.is_alive()) {
+        bar.set(None);
     }
 }
 
@@ -93,10 +97,10 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
     // mock header below, byte-for-byte unchanged.
     // Opening a search result: switch to its channel the way the sidebar
     // does, then let `jump` page back until the message is loaded.
-    let on_jump: Rc<dyn Fn(i64, i64)> = Rc::new({
+    let on_goal: Rc<dyn Fn(i64, super::jump::Goal)> = Rc::new({
         let live_messages = live_messages.clone();
         let gw = gateway;
-        move |channel_id: i64, message_id: i64| {
+        move |channel_id: i64, goal: super::jump::Goal| {
             if active_live_channel.get() != Some(channel_id) {
                 active_live_channel.set(Some(channel_id));
                 if let Some(sid) = active_live_server.get() {
@@ -104,16 +108,19 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                 }
                 gw.request_history(channel_id, None);
             }
-            super::jump::start(super::jump::Jump {
+            let jump = super::jump::Jump {
                 channel_id,
-                message_id,
                 live_messages: live_messages.clone(),
                 live_revision,
                 load: Rc::new(move |before| gw.request_history(channel_id, before)),
-            });
+            };
+            super::jump::start(jump, goal);
         }
     });
-    let on_jump_bar = on_jump.clone();
+    let on_jump: Rc<dyn Fn(i64, i64)> = Rc::new({
+        let on_goal = on_goal.clone();
+        move |channel_id: i64, message_id: i64| on_goal(channel_id, super::jump::Goal::Message(message_id))
+    });
     let shell = s.clone();
     let header = switch(
         move || {
@@ -469,32 +476,35 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
     UNREAD_BAR.with(|b| b.set(Some(unread_bar_sig)));
     let unread_bar = {
         let live_messages = live_messages.clone();
-        let on_jump = on_jump_bar;
         switch(
             move || (unread_bar_sig.get(), active_live_channel.get(), live_revision.get()),
             move |(bar, open, _rev): &(Option<Unread>, Option<i64>, u32)| {
                 let none = || ui! { view(style = StyleRules { height: Some(px(0.0)), ..Default::default() }) {} };
-                let Some(Unread { channel: cid, count, last }) = *bar else { return none() };
-                if *open != Some(cid) {
+                let Some(Unread { channel: cid, span }) = *bar else { return none() };
+                let pages = pages::of(cid);
+                if *open != Some(cid) || !pages.here {
                     return none();
                 }
-                let (first_id, since, last_id, all_loaded) = {
+                let (count, since, last_id, earlier) = {
                     let msgs = live_messages.borrow();
-                    let Some(list) = msgs.get(&cid).filter(|l| !l.is_empty()) else { return none() };
-                    // What came in since the channel was opened is after them.
-                    let end = list.partition_point(|m| (m.4, m.0) <= last);
-                    let first = &list[end.saturating_sub(count as usize)];
-                    (first.0, first.4 / 1000, list[list.len() - 1].0, end >= count as usize)
+                    let Some(list) = msgs.get(&cid) else { return none() };
+                    let unread: Vec<&LiveMsg> = list.iter().filter(|m| span.has(m.0)).collect();
+                    if unread.len() < UNREAD_BAR_MIN {
+                        return none();
+                    }
+                    // Unread ones may be on the pages before, too.
+                    let earlier = pages.more && unread[0].0 == list[0].0;
+                    (unread.len(), unread[0].4 / 1000, list[list.len() - 1].0, earlier)
                 };
-                let label = if all_loaded {
-                    format!("{count} new messages since {}", super::time_fmt::format_when(since, crate::data::now_secs()))
+                let label = if earlier {
+                    format!("{count}+ new messages")
                 } else {
-                    format!("{count} new messages")
+                    format!("{count} new messages since {}", super::time_fmt::format_when(since, crate::data::now_secs()))
                 };
-                let jump = on_jump.clone();
+                // The bar goes when the jump is there. Until then it counts on.
+                let jump = on_goal.clone();
                 let to_first = pressable(vec![ui! { text(style = UnreadBarText()) { label } }], move || {
-                    unread_bar_sig.set(None);
-                    jump(cid, first_id);
+                    jump(cid, super::jump::Goal::FirstUnread(span));
                 })
                 .with_style(UnreadBarAction().reach(UnreadBarActionReach::Rest))
                 .test_id("unread-bar-jump")

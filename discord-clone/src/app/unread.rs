@@ -54,7 +54,7 @@ fn tell() {
 /// Keep the read state in step with the screen (once, from `app_shell`): what
 /// comes up is read, and what goes away is told to the server at once.
 pub(super) fn follow_screen(s: &ShellState) {
-    let ShellState { active_live_channel, live_mention_rev, live_mentioned, live_messages, live_unread, live_unread_rev, on_screen, .. } = s.clone();
+    let ShellState { active_live_channel, live_mention_rev, live_mentioned, live_unread, live_unread_rev, on_screen, .. } = s.clone();
     let last_channel: Cell<Option<i64>> = Cell::new(None);
     runtime_core::effect!({
         let shown = on_screen.get();
@@ -64,10 +64,10 @@ pub(super) fn follow_screen(s: &ShellState) {
             if active_live_channel.get() == Some(shown) {
                 // Many unread messages: offer the jump-to-first-unread bar. It
                 // stays while the channel is only covered for a moment.
-                let unread = live_unread.borrow().get(&shown).map_or(0, |u| u.0);
-                if last_channel.replace(Some(shown)) != Some(shown) || unread > 0 {
-                    let messages = live_messages.borrow();
-                    super::messages::note_unread_on_open(shown, unread, messages.get(&shown).map_or(&[], Vec::as_slice));
+                let unread = live_unread.borrow().get(&shown).is_some_and(|u| u.0 > 0);
+                if last_channel.replace(Some(shown)) != Some(shown) || unread {
+                    let span = crate::backend::unread_span(shown).filter(|_| unread);
+                    super::messages::note_unread_on_open(shown, span);
                 }
             }
             mark_channel_read(&live_unread, live_unread_rev, &live_mentioned, live_mention_rev, shown);

@@ -1,7 +1,7 @@
-//! Jumping to a message (from search results): open its channel, page older
-//! history until the message is loaded, then scroll to it and highlight it
-//! for a moment. The row of the target message binds [`row_ref`] and draws
-//! the highlight while [`target`] names it.
+//! Jumping to a message (from search results, or to the first unread one):
+//! open its channel, page older history until the message is loaded, then
+//! scroll to it and highlight it for a moment. The row of the target message
+//! binds [`row_ref`] and draws the highlight while [`target`] names it.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -11,11 +11,34 @@ use runtime_core::{after_ms_detached, on_scope_drop, Ref, Signal, ViewHandle};
 
 use super::message_view::LiveMsg;
 use super::pages;
+use crate::backend::UnreadSpan;
 use crate::message_scroller::Follow;
 
+/// What a jump goes to.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Goal {
+    Message(i64),
+    /// The first of the unread messages, whichever that is.
+    FirstUnread(UnreadSpan),
+}
+
+impl Goal {
+    /// The message it is, once it is known to be among the `messages` that are
+    /// here, oldest first. There may be `more` before them.
+    fn among(self, messages: &[LiveMsg], more: bool) -> Option<i64> {
+        match self {
+            Goal::Message(id) => messages.iter().any(|m| m.0 == id).then_some(id),
+            Goal::FirstUnread(span) => {
+                let first = messages.iter().position(|m| span.has(m.0))?;
+                (first > 0 || !more).then(|| messages[first].0)
+            }
+        }
+    }
+}
+
 thread_local! {
-    /// The channel and the message of the jump under way.
-    static TARGET: Cell<Option<(i64, i64)>> = const { Cell::new(None) };
+    /// The channel of the jump under way, and what it goes to there.
+    static TARGET: Cell<Option<(i64, Goal)>> = const { Cell::new(None) };
     static ROW: Cell<Option<Ref<ViewHandle>>> = const { Cell::new(None) };
     static LIST: RefCell<Option<Follow>> = const { RefCell::new(None) };
 }
@@ -41,9 +64,12 @@ pub(super) fn to_newest() {
     });
 }
 
-/// The message being jumped to, if any.
+/// The message being jumped to, if any, as soon as it is known.
 pub(super) fn target() -> Option<i64> {
-    TARGET.with(Cell::get).map(|(_, message)| message)
+    match TARGET.with(Cell::get) {
+        Some((_, Goal::Message(id))) => Some(id),
+        _ => None,
+    }
 }
 
 /// Another channel was opened. Whether a jump goes to it, and so finds the
@@ -80,7 +106,6 @@ fn scroll_to_target() -> bool {
 /// What a jump needs from the app shell.
 pub(super) struct Jump {
     pub(super) channel_id: i64,
-    pub(super) message_id: i64,
     pub(super) live_messages: Rc<RefCell<HashMap<i64, Vec<LiveMsg>>>>,
     pub(super) live_revision: Signal<u32>,
     /// Asks for the newest page of history, or for the one before a message.
@@ -100,35 +125,42 @@ impl Jump {
 }
 
 /// Start jumping; the caller has already opened the channel.
-pub(super) fn start(jump: Jump) {
-    TARGET.with(|t| t.set(Some((jump.channel_id, jump.message_id))));
-    step(Rc::new(jump), 0);
+pub(super) fn start(jump: Jump, goal: Goal) {
+    let to = Some((jump.channel_id, goal));
+    // The first unread message is on its way already.
+    if TARGET.with(|t| t.replace(to)) == to && target().is_none() {
+        return;
+    }
+    step(Rc::new(jump), goal, 0);
 }
 
 /// One poll: done when the message is loaded, else ask for what is missing
 /// (one page at a time) and look again shortly. Gives up after ~15 s, or when
-/// a page does not come.
-fn step(jump: Rc<Jump>, attempt: u32) {
-    if target() != Some(jump.message_id) {
+/// a page does not come: then the oldest unread message that is here has to do
+/// for the first one.
+fn step(jump: Rc<Jump>, goal: Goal, attempt: u32) {
+    if TARGET.with(Cell::get) != Some((jump.channel_id, goal)) {
         return;
     }
     let page = pages::of(jump.channel_id);
-    let (loaded, oldest) = {
+    // A page that did not come before the jump is asked for once more.
+    let over = attempt >= 75 || (page.lost && attempt > 0);
+    let (found, oldest) = {
         let map = jump.live_messages.borrow();
-        let msgs = map.get(&jump.channel_id);
-        (
-            msgs.is_some_and(|v| v.iter().any(|m| m.0 == jump.message_id)),
-            msgs.and_then(|v| v.first().map(|m| m.0)),
-        )
+        let messages = map.get(&jump.channel_id).map_or(&[][..], Vec::as_slice);
+        (goal.among(messages, page.more && !over), messages.first().map(|m| m.0))
     };
     // Without the newest page no row shows.
-    if loaded && page.here {
+    if let Some(message) = found.filter(|_| page.here) {
+        TARGET.with(|t| t.set(Some((jump.channel_id, Goal::Message(message)))));
+        if goal != Goal::Message(message) {
+            super::messages::drop_unread_bar();
+        }
         jump.redraw();
-        scroll_when_drawn(jump, 0);
+        scroll_when_drawn(jump, message, 0);
         return;
     }
-    // A page that did not come before the jump is asked for once more.
-    if attempt >= 75 || (page.lost && attempt > 0) {
+    if over {
         jump.end();
         return;
     }
@@ -136,22 +168,22 @@ fn step(jump: Rc<Jump>, attempt: u32) {
     if (page.lost || attempt > 0) && !page.coming && (page.more || !page.here) {
         (jump.load)(oldest.filter(|_| page.here));
     }
-    after_ms_detached(200, move || step(jump, attempt + 1));
+    after_ms_detached(200, move || step(jump, goal, attempt + 1));
 }
 
-fn scroll_when_drawn(jump: Rc<Jump>, attempt: u32) {
-    if target() != Some(jump.message_id) {
+fn scroll_when_drawn(jump: Rc<Jump>, message: i64, attempt: u32) {
+    if target() != Some(message) {
         return;
     }
     if scroll_to_target() {
         // Fade the highlight after a moment.
         after_ms_detached(2_500, move || {
-            if target() == Some(jump.message_id) {
+            if target() == Some(message) {
                 jump.end();
             }
         });
     } else if attempt < 20 {
-        after_ms_detached(100, move || scroll_when_drawn(jump, attempt + 1));
+        after_ms_detached(100, move || scroll_when_drawn(jump, message, attempt + 1));
     } else {
         jump.end();
     }

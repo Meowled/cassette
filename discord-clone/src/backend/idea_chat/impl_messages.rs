@@ -127,19 +127,39 @@ pub(crate) fn last_read_of(world: chat_model::live::State, channel: chat_model::
 
 // --- the state view unread counts read ------------------------------------
 
-/// What is unread in one channel, as `(count, mentions)`: the reducer tracks
-/// how far the viewer read (`ReadState.last_read`) against the channel's newest
-/// id, so a difference is one unread row. The count is 0 or 1 — the state keeps
-/// unread-ness plus a mention tally, not a row count. The server leaves the
-/// tally standing when a message is deleted before it was read, so mentions
-/// count only while there is something unread.
+/// The messages that are unread in a channel at one moment: those after the last
+/// one the viewer read (`ReadState.last_read`), up to the channel's newest.
+#[derive(Clone, Copy, PartialEq)]
+pub struct UnreadSpan {
+    read: Option<chat_model::Id>,
+    newest: chat_model::Id,
+}
+
+impl UnreadSpan {
+    /// `None` if the viewer has read all there is.
+    pub(crate) fn of(world: &chat_model::live::State, channel: &chat_model::Channel) -> Option<Self> {
+        let read = world.reads.get(&channel.id).and_then(|r| r.last_read);
+        channel.last_message.filter(|last| read.is_none_or(|read| *last > read)).map(|newest| Self { read, newest })
+    }
+
+    fn holds(self, message: chat_model::Id) -> bool {
+        self.read.is_none_or(|read| message > read) && message <= self.newest
+    }
+
+    /// Whether a message of the channel is one of them.
+    pub fn has(self, message_id: i64) -> bool {
+        self.holds(live::wire_of(message_id))
+    }
+}
+
+/// What is unread in one channel, as `(count, mentions)`. The count is 0 or 1 —
+/// the state keeps unread-ness plus a mention tally, not a row count. The server
+/// leaves the tally standing when a message is deleted before it was read, so
+/// mentions count only while there is something unread.
 pub(crate) fn unread_in(world: &chat_model::live::State, channel: &chat_model::Channel) -> (i64, i64) {
-    let reads = world.reads.get(&channel.id);
-    let read = reads.and_then(|r| r.last_read);
-    if channel.last_message.is_some_and(|last| read.is_none_or(|read| last > read)) {
-        (1, reads.map_or(0, |r| i64::from(r.mentions)))
-    } else {
-        (0, 0)
+    match UnreadSpan::of(world, channel) {
+        Some(_) => (1, world.reads.get(&channel.id).map_or(0, |r| i64::from(r.mentions))),
+        None => (0, 0),
     }
 }
 
@@ -349,8 +369,11 @@ mod tests {
         let read_to = |message, mentions| ReadState { last_read: Some(uid(message)), mentions };
         world.reads.insert(uid(10), read_to(99, 2));
         assert_eq!(unread_in(&world, &channel), (1, 2));
+        let unread = UnreadSpan::of(&world, &channel).expect("the newest one is unread");
+        assert_eq!([98, 99, 100, 101].map(|n| unread.holds(uid(n))), [false, false, true, false]);
         world.reads.insert(uid(10), read_to(100, 2));
         assert_eq!(unread_in(&world, &channel), (0, 0));
+        assert!(UnreadSpan::of(&world, &channel).is_none());
     }
 
     #[test]
