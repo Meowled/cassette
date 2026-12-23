@@ -77,6 +77,13 @@ fn for_the_caller(why: &str) -> Option<&'static str> {
     }
 }
 
+/// Whether a dial failed on the noise suppression model. Everything else fails
+/// the same way without it, and takes as long to.
+#[cfg(any(target_arch = "wasm32", target_os = "android", test))]
+pub(crate) fn is_about_the_model(why: &str) -> bool {
+    ["DeepFilterNet", "the model at", "noise suppression"].iter().any(|said| why.contains(said))
+}
+
 /// Why the camera did not start, for the person who pressed its button.
 pub(crate) fn camera_trouble(why: &str) -> String {
     if why.contains("permission denied") {
@@ -423,6 +430,20 @@ mod tests {
             "https://relay.example:9000/ did not open: closed",
         ] {
             assert_eq!(said(why), "The call's server could not be reached.");
+        }
+    }
+
+    #[test]
+    fn only_a_model_that_is_missing_is_worth_a_second_dial() {
+        for why in [
+            "could not fetch the DeepFilterNet model: offline",
+            "the model at /assets/DeepFilterNet3_onnx.tar.gz is only 2530 bytes — run tools/fetch-model.sh and rebuild",
+            "noise suppression is not loaded yet",
+        ] {
+            assert!(is_about_the_model(why), "{why}");
+        }
+        for why in ["microphone: no audio device", "https://relay.example:9000/ did not answer within 5000 ms — is the relay running?"] {
+            assert!(!is_about_the_model(why), "{why}");
         }
     }
 

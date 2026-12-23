@@ -273,7 +273,7 @@ pub(crate) async fn connect(channel_id: i64, relay: String, grant: String) -> Re
     };
     let joined = call_session::join(&relay, &relay_cert_hash(), access(), session_settings(suppression), hear).await;
     let call = match joined {
-        Err(e) if suppression == Suppression::Neural && is_latest(dial) => {
+        Err(e) if impl_voice::is_about_the_model(&e) && is_latest(dial) => {
             log(&format!("[voice] noise suppression model unavailable ({e}); joining with the built-in suppressor"));
             call_session::join(&relay, &relay_cert_hash(), access(), session_settings(Suppression::Browser), hear).await?
         }
