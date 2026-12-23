@@ -242,6 +242,9 @@ pub trait AccountApi {
     async fn set_avatar_decoration(decoration: Option<String>) -> Result<Option<String>, ServerError>;
     /// Put a catalog effect on the profile card (`None` takes it off); returns what is now set.
     async fn set_profile_effect(effect: Option<String>) -> Result<Option<String>, ServerError>;
+    /// Put a banner at the top of the profile card: a catalog id, or a picture as a `data:` URL (`None` takes it off); returns what
+    /// is now set, for a picture the address it is stored at.
+    async fn set_profile_banner(banner: Option<String>) -> Result<Option<String>, ServerError>;
 }
 
 /// Notification preferences: the user's whole settings table, and saving
@@ -953,6 +956,11 @@ pub async fn set_avatar_decoration(decoration: Option<String>) -> Result<Option<
 
 pub async fn set_profile_effect(effect: Option<String>) -> Result<Option<String>, String> {
     IdeaChatBackend::set_profile_effect(effect).await
+        .map_err(|e| crate::errors::friendly(&e))
+}
+
+pub async fn set_profile_banner(banner: Option<String>) -> Result<Option<String>, String> {
+    IdeaChatBackend::set_profile_banner(banner).await
         .map_err(|e| crate::errors::friendly(&e))
 }
 

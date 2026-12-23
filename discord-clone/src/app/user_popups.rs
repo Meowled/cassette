@@ -267,6 +267,7 @@ fn profile_card(
     presence_role: PresenceRole,
 ) -> Element {
     let effect = signal(profile.as_ref().and_then(|p| p.profile_effect.clone()));
+    let banner = signal(profile.as_ref().and_then(|p| p.profile_banner.clone()));
     // Roles, a bio and shared servers each make a card taller, so where it
     // goes follows the height it really has.
     let height = signal(CARD_FIRST_H);
@@ -356,7 +357,7 @@ fn profile_card(
     ui! {
         view(style = frame) {
             scroll_view(style = CardScroll()) {
-                CardHead(name = name.clone()) {
+                CardHead(name = name.clone(), banner = banner) {
                     PresenceDot(size = DotSize::Card, role = rx!(presence_role(user_id)), ring = theme::BG_USER_PANEL)
                 }
                 view(style = CardBody()) {

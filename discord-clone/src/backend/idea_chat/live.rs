@@ -914,8 +914,8 @@ pub(crate) fn reason(e: ServerError) -> String {
 /// The upload triplet (`docs/idea-chat-wire.md` §3): `begin_upload` → PUT the
 /// bytes → `finish_upload`. `data_url` is RWND's inline `data:<mime>;base64,`
 /// attachment form; on this server the bytes go through the presigned slot
-/// instead. Answers the upload id the `send` / `set_avatar` / `set_space_icon`
-/// calls take.
+/// instead. Answers the upload id the `send` / `set_avatar` /
+/// `set_banner_picture` / `set_space_icon` calls take.
 pub(crate) async fn upload_data_url(name: String, data_url: String, purpose: model::Purpose) -> Result<Id, ServerError> {
     if !data_url.starts_with("data:") {
         return Err(ServerError::failed("only inline image data uploads on this server"));
@@ -1511,7 +1511,7 @@ mod tests {
     #[test]
     fn relation_events_word_themselves_in_the_rwnd_vocab() {
         let changed = Event::RelationChanged {
-            user: User { id: uid(7), handle: "al".to_string(), display_name: "Al".to_string(), avatar: None, bio: "".to_string() , avatar_decoration: None, profile_effect: None},
+            user: User { id: uid(7), handle: "al".to_string(), display_name: "Al".to_string(), avatar: None, bio: "".to_string() , avatar_decoration: None, profile_effect: None, profile_banner: None},
             relation: Some(Relation::Friend),
         };
         let frames = frames_for(changed);
@@ -1530,12 +1530,12 @@ mod tests {
     fn profile_frame_carries_the_users_decoration() {
         // The decoration the server holds on the user lands in the frame
         // everyone else's client reads; a user without one answers None.
-        let decorated = User { id: uid(7), handle: "al".to_string(), display_name: "Al".to_string(), avatar: None, bio: "".to_string(), avatar_decoration: Some("halo".to_string()), profile_effect: None };
+        let decorated = User { id: uid(7), handle: "al".to_string(), display_name: "Al".to_string(), avatar: None, bio: "".to_string(), avatar_decoration: Some("halo".to_string()), profile_effect: None, profile_banner: None };
         match profile_frame(decorated) {
             WsServerMsg::ProfileChanged { avatar_decoration, .. } => assert_eq!(avatar_decoration, Some("halo".to_string())),
             other => panic!("wrong frame from profile_frame: {:?}", other),
         }
-        let plain = User { id: uid(8), handle: "bo".to_string(), display_name: "Bo".to_string(), avatar: None, bio: "".to_string(), avatar_decoration: None, profile_effect: None };
+        let plain = User { id: uid(8), handle: "bo".to_string(), display_name: "Bo".to_string(), avatar: None, bio: "".to_string(), avatar_decoration: None, profile_effect: None, profile_banner: None };
         match profile_frame(plain) {
             WsServerMsg::ProfileChanged { avatar_decoration, .. } => assert_eq!(avatar_decoration, None),
             other => panic!("wrong frame from profile_frame: {:?}", other),
@@ -1605,6 +1605,7 @@ mod tests {
             bio: String::new(),
             avatar_decoration: Some("halo".to_string()),
             profile_effect: None,
+            profile_banner: None,
         }
     }
 
@@ -1650,8 +1651,8 @@ mod tests {
     #[test]
     fn a_message_author_carries_their_avatar_and_decoration() {
         let mut world = State::default();
-        world.users.insert(uid(7), User { id: uid(7), handle: "al".to_string(), display_name: "Al".to_string(), avatar: Some("/media/al.png".to_string()), bio: "".to_string(), avatar_decoration: Some("halo".to_string()), profile_effect: None });
-        world.users.insert(uid(8), User { id: uid(8), handle: "bo".to_string(), display_name: "Bo".to_string(), avatar: None, bio: "".to_string(), avatar_decoration: None, profile_effect: None });
+        world.users.insert(uid(7), User { id: uid(7), handle: "al".to_string(), display_name: "Al".to_string(), avatar: Some("/media/al.png".to_string()), bio: "".to_string(), avatar_decoration: Some("halo".to_string()), profile_effect: None, profile_banner: None });
+        world.users.insert(uid(8), User { id: uid(8), handle: "bo".to_string(), display_name: "Bo".to_string(), avatar: None, bio: "".to_string(), avatar_decoration: None, profile_effect: None, profile_banner: None });
         assert_eq!(author_of(&world, uid(7)), ("al".to_string(), Some("/media/al.png".to_string()), Some("halo".to_string())));
         // Someone with no picture and no decoration stays without.
         assert_eq!(author_of(&world, uid(8)), ("bo".to_string(), None, None));
@@ -1669,8 +1670,8 @@ mod tests {
         // the state's users. A channel nobody is in answers an empty list,
         // and a caller the state has no user record for is named by their id.
         let mut world = State::default();
-        world.users.insert(uid(7), User { id: uid(7), handle: "al".to_string(), display_name: "Al".to_string(), avatar: None, bio: "".to_string(), avatar_decoration: None, profile_effect: None });
-        world.users.insert(uid(8), User { id: uid(8), handle: "bo".to_string(), display_name: "Bo".to_string(), avatar: Some("/media/bo.png".to_string()), bio: "".to_string(), avatar_decoration: None, profile_effect: None });
+        world.users.insert(uid(7), User { id: uid(7), handle: "al".to_string(), display_name: "Al".to_string(), avatar: None, bio: "".to_string(), avatar_decoration: None, profile_effect: None, profile_banner: None });
+        world.users.insert(uid(8), User { id: uid(8), handle: "bo".to_string(), display_name: "Bo".to_string(), avatar: Some("/media/bo.png".to_string()), bio: "".to_string(), avatar_decoration: None, profile_effect: None, profile_banner: None });
         world.voice.insert(uid(10), std::collections::BTreeMap::from([
             (uid(8), chat_model::VoiceState { user: uid(8), channel: uid(10), muted: false, deafened: true, camera: false, screen: true, joined_at: 2000 }),
             (uid(7), chat_model::VoiceState { user: uid(7), channel: uid(10), muted: true, deafened: false, camera: true, screen: false, joined_at: 1000 }),
@@ -1792,7 +1793,7 @@ mod tests {
     fn a_status_choice_lands_as_the_viewers_frame() {
         let updated = Event::MeUpdated {
             me: Me {
-                user: User { id: uid(7), handle: "al".to_string(), display_name: "Al".to_string(), avatar: None, bio: "".to_string() , avatar_decoration: None, profile_effect: None},
+                user: User { id: uid(7), handle: "al".to_string(), display_name: "Al".to_string(), avatar: None, bio: "".to_string() , avatar_decoration: None, profile_effect: None, profile_banner: None},
                 email: "al@example.com".to_string(),
                 status: Status { presence: Presence::Idle, text: None },
             }

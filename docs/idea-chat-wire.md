@@ -135,9 +135,9 @@ stored data goes through the API so it can have a reply.
 begin_upload(name, size, content_type, purpose) → Slot{id, put_url, content_type}
 PUT <put_url>                                    (presigned, ~10 min, send Content-Type)
 finish_upload(id, width?, height?)               → Attachment{url, …}
-send(..., attachments=[id])                      or set_avatar(id) / set_space_icon(space, id)
+send(..., attachments=[id])                      or set_avatar(id) / set_banner_picture(id) / set_space_icon(space, id)
 ```
-`purpose` is `message|avatar|icon`. Files are fetched at `Attachment.url`
+`purpose` is `message|avatar|banner|icon|emoji|sticker`. Files are fetched at `Attachment.url`
 (`/f/<key>` → short-lived signed redirect; the key is the capability).
 Maxes: `MAX_UPLOAD`, `MAX_IMAGE` (`srv.rs`); 60 uploads/min.
 

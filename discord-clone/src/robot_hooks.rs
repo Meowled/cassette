@@ -163,6 +163,16 @@ async fn upload_server_icon(mime: String, data_b64: String) -> Result<String, St
     }
 }
 
+/// Upload a profile banner for the signed-in account the way its tile on the
+/// Profile Effects page does, minus the native file picker and the dialog that
+/// positions a still picture. Answers the picture's address.
+#[runtime_core::robot_fn(name = "cassette.upload_profile_banner")]
+async fn upload_profile_banner(mime: String, data_b64: String) -> Result<String, String> {
+    let bytes = crate::profile_settings::b64_decode(&data_b64)?;
+    let url = crate::profile_settings::encode_small_image(&mime, &bytes)?;
+    crate::backend::set_profile_banner(Some(url)).await.map(Option::unwrap_or_default)
+}
+
 /// Upload a custom emoji for the active live server the way the Emoji
 /// settings section's Upload Image button does, minus the native file
 /// picker. Answers the emoji's `/media/…` image path.
@@ -260,6 +270,7 @@ pub(crate) fn register() {
     runtime_vocabulary::robot_fn::register(md_runs::robot());
     runtime_vocabulary::robot_fn::register(custom_emoji_names::robot());
     runtime_vocabulary::robot_fn::register(upload_server_icon::robot());
+    runtime_vocabulary::robot_fn::register(upload_profile_banner::robot());
     runtime_vocabulary::robot_fn::register(upload_server_emoji::robot());
     runtime_vocabulary::robot_fn::register(upload_server_sticker::robot());
     runtime_vocabulary::robot_fn::register(call_audio::robot());

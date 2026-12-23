@@ -253,7 +253,7 @@ fn fields_of(display_name: Option<String>, about: String) -> (String, String) {
 pub fn ProfileSettings() -> Element {
     let form = Form::new();
     let (name, about) = (signal(String::new()), signal(String::new()));
-    let effect = signal(None);
+    let (banner, effect) = (signal(None), signal(None));
     // What the server has, once it is known.
     let saved: Signal<Option<(String, String)>> = signal(None);
     let changed = memo(move || saved.get().is_some_and(|saved| saved != (name.get(), about.get())));
@@ -272,6 +272,7 @@ pub fn ProfileSettings() -> Element {
             name.set(fields.0.clone());
             about.set(fields.1.clone());
             saved.set(Some(fields));
+            banner.set(profile.profile_banner);
             effect.set(profile.profile_effect);
         });
     });
@@ -368,7 +369,7 @@ pub fn ProfileSettings() -> Element {
                 view(style = ProfileForm()) {
                     { settings_card(String::new(), vec![name_part, avatar_part, about_part]) }
                 }
-                ProfilePreview(name = name, about = about, effect = effect)
+                ProfilePreview(name = name, about = about, banner = banner, effect = effect)
             }
             if changed.get() {
                 UnsavedBar(error = form.error, busy = form.busy, on_reset = reset, on_save = save.clone())

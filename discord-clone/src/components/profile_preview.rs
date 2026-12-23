@@ -10,7 +10,12 @@ use crate::styles::{CardBody, PreviewBox, PreviewCard};
 
 /// `name` is the display name; the username stands in for an empty one.
 #[component]
-pub(crate) fn ProfilePreview(name: String, about: String, #[prop(required)] effect: Signal<Option<String>>) -> Element {
+pub(crate) fn ProfilePreview(
+    name: String,
+    about: String,
+    #[prop(required)] banner: Signal<Option<String>>,
+    #[prop(required)] effect: Signal<Option<String>>,
+) -> Element {
     let username = crate::auth::current_username();
     let shown = {
         let username = username.clone();
@@ -23,7 +28,7 @@ pub(crate) fn ProfilePreview(name: String, about: String, #[prop(required)] effe
         view(style = PreviewBox()) {
             text(style = section_label()) { "Preview" }
             view(style = PreviewCard(), test_id = "profile-preview") {
-                CardHead(name = username.clone())
+                CardHead(name = username.clone(), banner = banner)
                 view(style = CardBody()) {
                     CardNames(shown = shown, username = username)
                     CardPart(title = "About me", says = about)

@@ -2812,6 +2812,45 @@ fn cosmetics_decoration_set_by_one_is_drawn_for_the_other(_app: &mut App) {
 }
 
 #[robot_test(suites = idea_chat)]
+fn cosmetics_banner_is_on_the_card_others_open(_app: &mut App) {
+    // A picks the Night drive banner in User Settings > Profile Effects: her
+    // preview draws it at once, the chat database has it, and it is at the top
+    // of the card B opens from the member list. So is a picture of her own.
+    let (a, _b) = crew();
+    let (mut browser_a, mut browser_b) = duo();
+    let server = fresh_name("Cosmetics Ban ");
+    create_server(&mut browser_a.app, &server);
+    join_by_code(&mut browser_b.app, &mint_invite(&mut browser_a.app));
+
+    browser_a.app.test_id("user-settings").click();
+    browser_a.app.text("USER SETTINGS").assert_visible();
+    browser_a.app.test_id("settings-nav-profile-effects").click();
+    assert_eq!(browser_a.app.test_id("profile-banner").count(), 0, "a fresh account already has a banner");
+    browser_a.app.test_id("profile-banner-night-drive").click();
+    browser_a.app.test_id("profile-banner").assert_visible();
+    let stored = || db_row(&format!("select coalesce(profile_banner, '') from users where handle = {}", q(&a.handle)));
+    assert!(eventually(20, || stored() == "night_drive"), "the banner is not on the chat database");
+    shot(&mut browser_a.app, "chat-cosmetics-banner-picked");
+
+    browser_b.app.text(&a.handle).click();
+    browser_b.app.text("Member since").assert_visible();
+    browser_b.app.test_id("profile-banner").assert_visible();
+    shot(&mut browser_b.app, "chat-cosmetics-banner-card-b");
+
+    // Taken off, the preview goes back to the plain strip.
+    browser_a.app.test_id("profile-banner-none").click();
+    assert!(eventually(20, || stored().is_empty()), "the banner is still on the chat database");
+    assert_eq!(browser_a.app.test_id("profile-banner").count(), 0, "the preview still draws the banner");
+    assert!(eventually(20, || browser_b.app.test_id("profile-banner").count() == 0), "B's card still draws the banner");
+
+    // The hook uploads the way the tile "Your own" does, minus the file dialog.
+    const DOT: &str = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    browser_a.app.call_function("cassette.upload_profile_banner", json!({"mime": "image/gif", "data_b64": DOT}));
+    assert!(eventually(20, || stored().starts_with("/f/")), "the picture is not on the chat database");
+    browser_b.app.test_id("profile-banner").assert_visible();
+}
+
+#[robot_test(suites = idea_chat)]
 fn cosmetics_profile_effect_choice_is_remembered(_app: &mut App) {
     // A picks Starfield, reloads, and the reopened section shows the stored
     // choice: the preview paints its art (mounted only when an effect is set)

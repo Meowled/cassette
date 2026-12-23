@@ -191,6 +191,7 @@ impl AccountApi for IdeaChatBackend {
             avatar_url: user.avatar.clone(),
             avatar_decoration: user.avatar_decoration.clone(),
             profile_effect: user.profile_effect.clone(),
+            profile_banner: user.profile_banner.clone(),
             created_at: 0,
             server_role: role,
             joined_server_at: joined,
@@ -236,6 +237,20 @@ impl AccountApi for IdeaChatBackend {
             Err(e) => Err(e),
             Ok(user) => Ok(user.profile_effect),
         }
+    }
+
+    // `set_profile_banner(id?)`: a catalog id sets, unset clears. A picture
+    // goes through the upload triplet first, and `set_banner_picture` takes the
+    // upload.
+    async fn set_profile_banner(banner: Option<String>) -> Result<Option<String>, ServerError> {
+        let user = match banner {
+            Some(picture) if picture.starts_with("data:") => {
+                let upload = live::upload_data_url("banner".to_string(), picture, model::Purpose::Banner).await?;
+                client::call_as::<User>("set_banner_picture", vec![client::arg(upload)]).await?
+            }
+            banner => client::call_as::<User>("set_profile_banner", vec![client::arg(banner)]).await?,
+        };
+        Ok(user.profile_banner)
     }
 }
 
@@ -504,7 +519,7 @@ mod tests {
             display_name: "nick".to_string(),
             avatar: None,
             bio: "".to_string(),
-            avatar_decoration: None, profile_effect: None,
+            avatar_decoration: None, profile_effect: None, profile_banner: None,
         }), None);
         assert_eq!(shown_or_none(User {
             id: Id::from_u128(1),
@@ -512,7 +527,7 @@ mod tests {
             display_name: "Nick Jr".to_string(),
             avatar: None,
             bio: "".to_string(),
-            avatar_decoration: None, profile_effect: None,
+            avatar_decoration: None, profile_effect: None, profile_banner: None,
         }), Some("Nick Jr".to_string()));
     }
 

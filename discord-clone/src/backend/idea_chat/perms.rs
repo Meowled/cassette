@@ -297,7 +297,7 @@ mod tests {
         world.spaces.insert(uid(3), space);
         world.channels.insert(uid(11), Channel { space: Some(uid(3)), ..channel_placeholder(uid(11)) });
         let mut rights_of = |user| {
-            let user = chat_model::User { id: uid(user), handle: "me".to_string(), display_name: "Me".to_string(), avatar: None, bio: "".to_string(), avatar_decoration: None, profile_effect: None };
+            let user = chat_model::User { id: uid(user), handle: "me".to_string(), display_name: "Me".to_string(), avatar: None, bio: "".to_string(), avatar_decoration: None, profile_effect: None, profile_banner: None };
             world.me = Some(chat_model::Me { user, email: "".to_string(), status: chat_model::Status::default() });
             message_rights(&world, uid(11))
         };

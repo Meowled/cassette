@@ -997,7 +997,7 @@ dependencies = [
 [[package]]
 name = "chat-keys"
 version = "0.1.0"
-source = "git+https://github.com/MimTiller/idea-chat?rev=2ff56bc1706ebabfad935d660ce6c6e21e408700#2ff56bc1706ebabfad935d660ce6c6e21e408700"
+source = "git+https://github.com/MimTiller/idea-chat?rev=f719458c7245aeb23447a599d62bfb6cc19625f5#f719458c7245aeb23447a599d62bfb6cc19625f5"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305",
@@ -1010,7 +1010,7 @@ dependencies = [
 [[package]]
 name = "chat-model"
 version = "0.1.0"
-source = "git+https://github.com/MimTiller/idea-chat?rev=2ff56bc1706ebabfad935d660ce6c6e21e408700#2ff56bc1706ebabfad935d660ce6c6e21e408700"
+source = "git+https://github.com/MimTiller/idea-chat?rev=f719458c7245aeb23447a599d62bfb6cc19625f5#f719458c7245aeb23447a599d62bfb6cc19625f5"
 dependencies = [
  "idea-state",
  "serde",
@@ -2722,7 +2722,7 @@ dependencies = [
 [[package]]
 name = "idea-state"
 version = "0.1.0"
-source = "git+https://github.com/MimTiller/idea-chat?rev=2ff56bc1706ebabfad935d660ce6c6e21e408700#2ff56bc1706ebabfad935d660ce6c6e21e408700"
+source = "git+https://github.com/MimTiller/idea-chat?rev=f719458c7245aeb23447a599d62bfb6cc19625f5#f719458c7245aeb23447a599d62bfb6cc19625f5"
 dependencies = [
  "serde",
  "tokio",

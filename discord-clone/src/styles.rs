@@ -4876,9 +4876,11 @@ stylesheet! {
     }
 }
 
-/// The strip at the top of a profile card. The picture on its lower edge has a
-/// ring in the card's own fill around it.
+/// The strip at the top of a profile card, and how tall it is with a banner in
+/// it. The picture on its lower edge has a ring in the card's own fill around
+/// it.
 pub const CARD_STRIP_PX: f32 = 60.0;
+pub const CARD_BANNER_PX: f32 = 120.0;
 pub const CARD_FACE_PX: f32 = 80.0;
 const CARD_RING_PX: f32 = 4.0;
 const CARD_RING_BOX: f32 = CARD_FACE_PX + 2.0 * CARD_RING_PX;
@@ -4915,6 +4917,9 @@ stylesheet! {
 /// 1.4 times as wide as the avatar it sits on.
 const PICTURE_PX: f32 = 56.0;
 const PICTURE_AVATAR_PX: f32 = 40.0;
+/// The picture of a banner, in the banner's own shape.
+const PICTURE_WIDE_PX: f32 = 135.0;
+const PICTURE_WIDE_H: f32 = 54.0;
 const PICTURE_NAME_PX: f32 = 12.0;
 
 stylesheet! {
@@ -4936,6 +4941,11 @@ stylesheet! {
             lit(_t) { background: col(theme::BG_HOVER) }
             chosen(_t) { background: col(theme::BG_SELECTED) }
         }
+        variant wide {
+            #[default]
+            off(_t) {}
+            on(_t) { width: 150.0 }
+        }
         transitions {
             background: 120ms EaseOut,
         }
@@ -4950,7 +4960,16 @@ stylesheet! {
             height: PICTURE_PX,
             align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,
+            border_radius: 6.0,
             overflow: Overflow::Hidden,
+        }
+        variant wide {
+            #[default]
+            off(_t) {}
+            on(_t) {
+                width: PICTURE_WIDE_PX,
+                height: PICTURE_WIDE_H,
+            }
         }
     }
 }
@@ -4964,9 +4983,8 @@ stylesheet! {
         variant shape {
             #[default]
             card(_t) {
-                width: PICTURE_PX,
-                height: PICTURE_PX,
-                border_radius: 6.0,
+                width: Length::pct(100.0),
+                height: Length::pct(100.0),
             }
             avatar(_t) {
                 width: PICTURE_AVATAR_PX,

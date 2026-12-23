@@ -73,6 +73,7 @@ impl SearchScope {
 pub enum Purpose {
     Message,
     Avatar,
+    Banner,
     Icon,
     Emoji,
     Sticker,

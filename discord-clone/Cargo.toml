@@ -153,21 +153,21 @@ credentials = { version = "=1.5.3", registry = "idealyst" }
 # directly; the rest of the crate stays free of them. The pinned rev's repo
 # is a workspace whose members live in `crates/<name>` — cargo resolves
 # each member by name from the git URL, so no subdirectory key is needed.
-chat-model = { git = "https://github.com/MimTiller/idea-chat", rev = "2ff56bc1706ebabfad935d660ce6c6e21e408700", optional = true }
+chat-model = { git = "https://github.com/MimTiller/idea-chat", rev = "f719458c7245aeb23447a599d62bfb6cc19625f5", optional = true }
 # Device keys (the same pinned workspace member): the browser's X25519 half,
 # so `register_device` and the live ticket can name a device. Its base64,
 # zeroize and rand-core-family deps are the same instances the app already
 # locks, so no duplicate crate is pulled.
-chat-keys = { git = "https://github.com/MimTiller/idea-chat", rev = "2ff56bc1706ebabfad935d660ce6c6e21e408700", optional = true }
+chat-keys = { git = "https://github.com/MimTiller/idea-chat", rev = "f719458c7245aeb23447a599d62bfb6cc19625f5", optional = true }
 # 32 bytes for a fresh device key: already in the lock (0.2.17, the only
 # version pulled) with its `js` feature for the wasm target.
 getrandom = { version = "0.2", features = ["js"], optional = true }
 # The reducer's frame enums (`Down`/`Up`/`Cursor`) that chat-model re-exports as
 # its `idea_state` dep — pulled at the SAME pinned rev, so it is the identical
 # crate instance chat-model already links (shared git cache; no new download).
-# The rev is the fork's `cosmetics` branch: the roles-defaults work plus the
-# two cosmetic fields (`avatar_decoration`, `profile_effect`) on `User`.
-idea-state = { git = "https://github.com/MimTiller/idea-chat", rev = "2ff56bc1706ebabfad935d660ce6c6e21e408700", optional = true }
+# The rev carries the cosmetic fields on `User`: `avatar_decoration`,
+# `profile_effect` and `profile_banner`.
+idea-state = { git = "https://github.com/MimTiller/idea-chat", rev = "f719458c7245aeb23447a599d62bfb6cc19625f5", optional = true }
 serde_json = { version = "1", optional = true }
 # Restate-a-few chat-api wire types (`Window`, `Session`, …) need serde derives
 # in this crate, and serde comes along only transitively otherwise — pull it

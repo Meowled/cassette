@@ -1,14 +1,16 @@
 //! `PicturePart`: the part of a form that holds a picture, such as the
 //! account's avatar or the server's icon. The platform's own file dialog picks
-//! it. On the web a still one is then positioned in a circle (`avatar_crop`),
-//! which also makes it small enough to be stored. One that moves is stored as it
-//! was picked, since drawing it anew would leave it a single frame.
+//! it. On the web a still one is then positioned in the frame it will fill
+//! (`avatar_crop`), which also makes it small enough to be stored. One that
+//! moves is stored as it was picked, since drawing it anew would leave it a
+//! single frame. The profile's banner is picked the same way ([`ask_picture`]).
 
 use std::rc::Rc;
 
 use file_picker::{FilePicker, MediaKind, PickOutcome, PickRequest};
 use runtime_core::{component, rx, ui, Element, ScopeAlive};
 
+use crate::avatar_crop::Frame;
 use crate::dialog::DialogPart;
 use crate::form::Form;
 use crate::profile_settings::encode_small_image;
@@ -24,10 +26,12 @@ enum Picked {
     Ready(String),
 }
 
+/// What can be picked.
 #[cfg(target_arch = "wasm32")]
-const NOTE: &str = "PNG, JPEG or WebP, up to 20 MB. You can position it in the circle after picking. A GIF can have up to 8 MB and keeps moving.";
+pub(crate) const NOTE: &str =
+    "PNG, JPEG or WebP, up to 20 MB. You can position it after picking. A GIF can have up to 8 MB and keeps moving.";
 #[cfg(not(target_arch = "wasm32"))]
-const NOTE: &str = "PNG, JPEG or WebP, up to 256 KB, or a GIF, up to 8 MB.";
+pub(crate) const NOTE: &str = "PNG, JPEG or WebP, up to 256 KB, or a GIF, up to 8 MB.";
 
 /// Let the user pick a picture: its kind as the platform names it, and its
 /// bytes. `None` when they closed the file dialog.
@@ -39,8 +43,9 @@ pub(crate) async fn pick_file() -> Result<Option<(String, Vec<u8>)>, String> {
     Ok(Some((file.mime().to_string(), bytes)))
 }
 
-/// Let the user pick a picture for the part.
-async fn pick() -> Result<Option<Picked>, String> {
+/// Let the user pick a picture that will fill `frame`.
+#[cfg_attr(not(target_arch = "wasm32"), expect(unused_variables))]
+async fn pick(frame: Frame) -> Result<Option<Picked>, String> {
     let Some((mime, bytes)) = pick_file().await? else { return Ok(None) };
     #[cfg(target_arch = "wasm32")]
     if !crate::emoji_upload::animated(&bytes) {
@@ -49,9 +54,27 @@ async fn pick() -> Result<Option<Picked>, String> {
         if bytes.len() > crate::avatar_crop::MAX_SOURCE_BYTES {
             return Err("That picture is over 20 MB.".to_string());
         }
-        return Ok(Some(Picked::Still(crate::avatar_crop::load(bytes, mime).await?)));
+        return Ok(Some(Picked::Still(crate::avatar_crop::load(bytes, mime, frame).await?)));
     }
     Ok(Some(Picked::Ready(encode_small_image(&mime, &bytes)?)))
+}
+
+/// Let the user pick a picture, and position it in `frame` if it is a still
+/// one on the web. `done` gets the `data:` URL to store, `failed` why there is
+/// none. Nothing comes of it when `page` was closed meanwhile.
+pub(crate) fn ask_picture(
+    page: &ScopeAlive,
+    frame: Frame,
+    failed: impl Fn(String) + 'static,
+    done: impl Fn(String) + 'static,
+) {
+    runtime_core::spawn_then_in(page, pick(frame), move |picked| match picked {
+        #[cfg(target_arch = "wasm32")]
+        Ok(Some(Picked::Still(picture))) => crate::avatar_crop::open(picture, done),
+        Ok(Some(Picked::Ready(url))) => done(url),
+        Ok(None) => {}
+        Err(why) => failed(why),
+    });
 }
 
 /// The part called `label`: `children` show the picture, and buttons `change`
@@ -77,14 +100,7 @@ pub(crate) fn PicturePart(
         }
         error.set(String::new());
         let store = store.clone();
-        // Nothing comes of the picture when the page was closed meanwhile.
-        runtime_core::spawn_then_in(&page, pick(), move |picked| match picked {
-            #[cfg(target_arch = "wasm32")]
-            Ok(Some(Picked::Still(picture))) => crate::avatar_crop::open(picture, move |url| store(Some(url))),
-            Ok(Some(Picked::Ready(url))) => store(Some(url)),
-            Ok(None) => {}
-            Err(why) => error.set(why),
-        });
+        ask_picture(&page, Frame::Circle, move |why| error.set(why), move |url| store(Some(url)));
     };
     ui! {
         DialogPart(label = label, error = error) {

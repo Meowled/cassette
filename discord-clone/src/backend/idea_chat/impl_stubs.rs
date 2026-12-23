@@ -210,7 +210,7 @@ mod tests {
         // The mapping is pure over the row and the state: a `<@uuid>` body
         // comes back as `@handle`; a token the state cannot name stays raw.
         let mut world = State::default();
-        world.users.insert(uid(7), User { id: uid(7), handle: "al".to_string(), display_name: "Al".to_string(), avatar: None, bio: "".to_string(), avatar_decoration: None, profile_effect: None });
+        world.users.insert(uid(7), User { id: uid(7), handle: "al".to_string(), display_name: "Al".to_string(), avatar: None, bio: "".to_string(), avatar_decoration: None, profile_effect: None, profile_banner: None });
         let message = Message {
             id: uid(100),
             channel: uid(10),

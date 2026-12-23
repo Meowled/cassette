@@ -232,7 +232,7 @@ mod tests {
         // The mapping is pure over the message and the state: a `<@uuid>` body
         // comes back as `@handle`; a token the state cannot name stays raw.
         let mut world = State::default();
-        world.users.insert(uid(7), chat_model::User { id: uid(7), handle: "al".to_string(), display_name: "Al".to_string(), avatar: None, bio: "".to_string(), avatar_decoration: None, profile_effect: None });
+        world.users.insert(uid(7), chat_model::User { id: uid(7), handle: "al".to_string(), display_name: "Al".to_string(), avatar: None, bio: "".to_string(), avatar_decoration: None, profile_effect: None, profile_banner: None });
         let message = Message {
             id: uid(100),
             channel: uid(11),
@@ -267,7 +267,7 @@ mod tests {
         // `leave_group` post may name; a member who is not the viewer is not.
         let mut world = State::default();
         world.me = Some(chat_model::Me {
-            user: chat_model::User { id: uid(7), handle: "me".to_string(), display_name: "Me".to_string(), avatar: None, bio: "".to_string(), avatar_decoration: None, profile_effect: None },
+            user: chat_model::User { id: uid(7), handle: "me".to_string(), display_name: "Me".to_string(), avatar: None, bio: "".to_string(), avatar_decoration: None, profile_effect: None, profile_banner: None },
             email: "".to_string(),
             status: chat_model::Status::default(),
         });
