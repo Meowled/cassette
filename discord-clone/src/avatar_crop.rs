@@ -2,8 +2,8 @@
 //! the circle and zoom, then the browser crops what the circle shows to a
 //! 512 px square and re-encodes it small enough for the upload cap. So a
 //! full-size phone photo works, and the circle shows exactly the part the
-//! person chose. Web only: elsewhere `profile_settings` uploads the picked
-//! file as it is.
+//! person chose. Web only: elsewhere `picture_part` hands on the picked file as
+//! it is.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -33,14 +33,30 @@ pub(crate) const MAX_SOURCE_BYTES: usize = 20 * 1024 * 1024;
 const PREVIEW_MAX: f32 = 1200.0;
 
 /// The picture being positioned: a downscaled copy to show (`image()` takes
-/// http and data URLs, not `blob:`), the object URL the full-size original
-/// was decoded from, and the original's size.
+/// http and data URLs, not `blob:`), the full-size original and its size.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Picked {
     url: String,
-    blob: String,
+    #[cfg(target_arch = "wasm32")]
+    original: Rc<Original>,
     w: f32,
     h: f32,
+}
+
+/// A picture as it was picked. Its object URL keeps the file in the browser's
+/// memory until it is revoked.
+#[cfg(target_arch = "wasm32")]
+#[derive(Debug, PartialEq)]
+struct Original {
+    img: web_sys::HtmlImageElement,
+    blob: String,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Drop for Original {
+    fn drop(&mut self) {
+        let _ = web_sys::Url::revoke_object_url(&self.blob);
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -54,8 +70,6 @@ struct State {
 thread_local! {
     static STATE: Cell<Option<State>> = const { Cell::new(None) };
     static ON_APPLY: RefCell<Option<Rc<dyn Fn(String)>>> = const { RefCell::new(None) };
-    #[cfg(target_arch = "wasm32")]
-    static IMG: RefCell<Option<web_sys::HtmlImageElement>> = const { RefCell::new(None) };
 }
 
 /// Set up the dialog's state (once, from `app_shell`).
@@ -88,48 +102,31 @@ pub(crate) fn open(picked: Picked, on_apply: impl Fn(String) + 'static) {
 /// Read picked image bytes. `Err` when the browser can't show them.
 #[cfg(target_arch = "wasm32")]
 pub(crate) async fn load(bytes: Vec<u8>, mime: &str) -> Result<Picked, String> {
-    use wasm_bindgen::JsCast;
     let parts = js_sys::Array::of1(&js_sys::Uint8Array::from(&bytes[..]));
     let opts = web_sys::BlobPropertyBag::new();
     opts.set_type(mime);
     let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &opts)
         .map_err(|_| "could not read the picture".to_string())?;
-    let url = web_sys::Url::create_object_url_with_blob(&blob).map_err(|_| "could not read the picture".to_string())?;
     let img = web_sys::HtmlImageElement::new().map_err(|_| "could not read the picture".to_string())?;
-    img.set_src(&url);
+    let blob = web_sys::Url::create_object_url_with_blob(&blob).map_err(|_| "could not read the picture".to_string())?;
+    let original = Original { img, blob };
+    let img = &original.img;
+    img.set_src(&original.blob);
     if wasm_bindgen_futures::JsFuture::from(img.decode()).await.is_err() {
-        let _ = web_sys::Url::revoke_object_url(&url);
         return Err("This browser can't open that picture. Try a PNG or JPEG.".to_string());
     }
     let (w, h) = (img.natural_width() as f32, img.natural_height() as f32);
     if w < 1.0 || h < 1.0 {
-        let _ = web_sys::Url::revoke_object_url(&url);
         return Err("That picture is empty".to_string());
     }
     let fit = (PREVIEW_MAX / w.max(h)).min(1.0);
-    let preview = match draw(&img, (0.0, 0.0, w, h), ((w * fit).round() as u32, (h * fit).round() as u32), 0.85) {
-        Ok(p) => p,
-        Err(e) => {
-            let _ = web_sys::Url::revoke_object_url(&url);
-            return Err(e);
-        }
-    };
-    IMG.with(|i| *i.borrow_mut() = Some(img.unchecked_into()));
-    Ok(Picked { url: preview, blob: url, w, h })
+    let url = draw(img, (0.0, 0.0, w, h), ((w * fit).round() as u32, (h * fit).round() as u32), 0.85)?;
+    Ok(Picked { url, original: Rc::new(original), w, h })
 }
 
 pub(crate) fn close() {
-    let st = state();
-    if let Some(p) = st.open.get() {
-        #[cfg(target_arch = "wasm32")]
-        let _ = web_sys::Url::revoke_object_url(&p.blob);
-        #[cfg(not(target_arch = "wasm32"))]
-        let _ = p;
-    }
-    #[cfg(target_arch = "wasm32")]
-    IMG.with(|i| *i.borrow_mut() = None);
     ON_APPLY.with(|a| *a.borrow_mut() = None);
-    st.open.set(None);
+    state().open.set(None);
 }
 
 /// Screen pixels per picture pixel: at zoom 1 the shorter side fills the circle.
@@ -200,10 +197,9 @@ fn draw(img: &web_sys::HtmlImageElement, (sx, sy, sw, sh): (f32, f32, f32, f32),
 /// The chosen square as a `data:` URL under the avatar cap, stepping size
 /// and quality down until it fits.
 #[cfg(target_arch = "wasm32")]
-fn encode((sx, sy, side): (f32, f32, f32)) -> Result<String, String> {
-    let img = IMG.with(|i| i.borrow().clone()).ok_or("the picture is gone; pick it again")?;
+fn encode(picked: &Picked, (sx, sy, side): (f32, f32, f32)) -> Result<String, String> {
     for (size, quality) in [(512u32, 0.9), (512, 0.75), (384, 0.75), (256, 0.7)] {
-        let url = draw(&img, (sx, sy, side, side), (size, size), quality)?;
+        let url = draw(&picked.original.img, (sx, sy, side, side), (size, size), quality)?;
         if url.len() <= crate::profile_settings::AVATAR_URL_MAX_BYTES {
             return Ok(url);
         }
@@ -212,14 +208,14 @@ fn encode((sx, sy, side): (f32, f32, f32)) -> Result<String, String> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn encode(_rect: (f32, f32, f32)) -> Result<String, String> {
+fn encode(_picked: &Picked, _rect: (f32, f32, f32)) -> Result<String, String> {
     Err("positioning a picture needs the web app".to_string())
 }
 
 fn apply() {
     let st = state();
     let Some(p) = st.open.get() else { return };
-    match encode(crop_rect(&p, st.zoom.get(), st.off.get())) {
+    match encode(&p, crop_rect(&p, st.zoom.get(), st.off.get())) {
         Ok(url) => {
             let cb = ON_APPLY.with(|a| a.borrow().clone());
             close();
@@ -396,7 +392,7 @@ mod tests {
     use super::*;
 
     fn photo() -> Picked {
-        Picked { url: String::new(), blob: String::new(), w: 4000.0, h: 3000.0 }
+        Picked { url: String::new(), w: 4000.0, h: 3000.0 }
     }
 
     #[test]
