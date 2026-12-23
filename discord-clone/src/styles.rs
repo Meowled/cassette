@@ -7,7 +7,7 @@
 use runtime_core::stylesheet;
 use runtime_core::{
     AlignItems, Color, Cursor, FlexDirection, FlexWrap, FontWeight, JustifyContent, Length, ObjectFit, Overflow,
-    PointerEvents, Position, Shadow, TextTransform, Tokenized, Transform, UserSelect,
+    PointerEvents, Position, Shadow, TextAlign, TextTransform, Tokenized, Transform, UserSelect,
 };
 
 use crate::style_helpers::col;
@@ -1612,6 +1612,87 @@ stylesheet! {
         base(_t) {
             font_size: CHOICE_ABOUT_PX,
             color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
+/// The picture of a choice, and an avatar's circle inside it: a decoration is
+/// 1.4 times as wide as the avatar it sits on.
+const PICTURE_PX: f32 = 56.0;
+const PICTURE_AVATAR_PX: f32 = 40.0;
+const PICTURE_NAME_PX: f32 = 12.0;
+
+stylesheet! {
+    /// A choice shown by its picture, with its name under it.
+    pub PictureChoice<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            gap: 6.0,
+            width: 88.0,
+            padding_vertical: 8.0,
+            border_radius: 6.0,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        variant fill {
+            #[default]
+            rest(_t) {}
+            lit(_t) { background: col(theme::BG_HOVER) }
+            chosen(_t) { background: col(theme::BG_SELECTED) }
+        }
+        transitions {
+            background: 120ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    pub PictureFrame<()> {
+        base(_t) {
+            position: Position::Relative,
+            width: PICTURE_PX,
+            height: PICTURE_PX,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            overflow: Overflow::Hidden,
+        }
+    }
+}
+
+stylesheet! {
+    /// What the art lies on: a little card, or an avatar.
+    pub PictureGround<()> {
+        base(_t) {
+            background: col(theme::BG_USER_PANEL),
+        }
+        variant shape {
+            #[default]
+            card(_t) {
+                width: PICTURE_PX,
+                height: PICTURE_PX,
+                border_radius: 6.0,
+            }
+            avatar(_t) {
+                width: PICTURE_AVATAR_PX,
+                height: PICTURE_AVATAR_PX,
+                border_radius: 20.0,
+            }
+        }
+    }
+}
+
+stylesheet! {
+    pub PictureName<()> {
+        base(_t) {
+            font_size: PICTURE_NAME_PX,
+            text_align: TextAlign::Center,
+            color: col(theme::TEXT_MUTED),
+        }
+        variant tone {
+            #[default]
+            rest(_t) {}
+            chosen(_t) { color: col(theme::TEXT_STRONG) }
         }
     }
 }

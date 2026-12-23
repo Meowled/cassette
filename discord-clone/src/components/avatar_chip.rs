@@ -135,7 +135,7 @@ pub(crate) fn decoration_svg(id: &str) -> Option<&'static str> {
 /// `svg` as a mountable URL: moving on a loop while `hovered`, playing once
 /// after a press, otherwise still. Each press gets its own URL, because a new
 /// URL is what restarts the motion.
-fn decoration_url(svg: &str, hovered: bool, presses: u32) -> String {
+pub(crate) fn decoration_url(svg: &str, hovered: bool, presses: u32) -> String {
     let motion = if hovered {
         "moving"
     } else if presses > 0 {

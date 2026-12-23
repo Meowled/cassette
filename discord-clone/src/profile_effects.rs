@@ -4,15 +4,19 @@
 //! draws its effect with.
 
 use crate::app_icon::svg_data_url;
-use crate::avatar_chip::{avatar_chip, decoration_svg};
-use crate::style_helpers::{col, pct, px, rounded, selected_fill};
-use crate::theme;
-use runtime_core::{
-    component, signal, ui, AlignItems, Cursor, Element, FlexDirection, FlexWrap, FontWeight,
-    JustifyContent, ObjectFit, Overflow, PointerEvents, Position, Signal, StyleRules, TextAlign, TouchPhase,
-    TouchResponse,
+use crate::avatar_chip::{avatar_chip, decoration_svg, decoration_url};
+use crate::icon_button::Press;
+use crate::style_helpers::{col, pct, px, rounded};
+use crate::styles::{
+    PictureChoice, PictureChoiceFill, PictureFrame, PictureGround, PictureGroundShape, PictureName, PictureNameTone,
 };
-use std::rc::Rc;
+use crate::theme;
+use runtime_core::accessibility::{AccessibilityTraits, Role};
+use runtime_core::{
+    component, pressable, rx, signal, ui, AlignItems, Element, FlexDirection, FlexWrap, FontWeight, IntoElement,
+    JustifyContent, ObjectFit, Overflow, PointerEvents, Position, Signal, StyleRules,
+};
+use std::future::Future;
 
 /// What the decoration picker offers: test id, label, catalog id.
 static DECORATION_CHOICES: [(&str, &str, Option<&str>); 6] = [
@@ -34,10 +38,6 @@ static EFFECT_CHOICES: [(&str, &str, Option<&str>); 4] = [
 
 /// The preview card's width.
 const PREVIEW_W: f32 = 300.0;
-/// A picker tile's thumbnail box, and the avatar circle inside a decoration's
-/// (the art is 1.4 times the avatar it sits on).
-const THUMB_PX: f32 = 56.0;
-const THUMB_AVATAR_PX: f32 = 40.0;
 
 /// The art for a catalog id (`discord_server::profiles::PROFILE_EFFECTS`), or
 /// `None` for an id this build doesn't know.
@@ -84,117 +84,120 @@ pub(crate) fn EffectOverlay(#[prop(static)] effect: Signal<Option<String>>, #[pr
     }
 }
 
-/// One choice in a picker: a thumbnail of its art over its label, filled while
-/// `picked` holds its `value`. A `round` thumbnail shows a decoration on an
-/// avatar circle; the others show an effect on a little card.
+/// One choice in a picker: a thumbnail of its art over its label, lit while it
+/// is the one worn. A `round` thumbnail shows a decoration on an avatar's
+/// circle, moving while the pointer is on the tile; the others show an effect
+/// on a little card.
 #[component]
 fn ChoiceTile(
     #[prop(static)] test_id: &'static str,
     #[prop(static)] label: &'static str,
     #[prop(static)] art: Option<&'static str>,
     #[prop(static)] round: bool,
-    #[prop(static)] value: Option<&'static str>,
-    #[prop(static)] picked: Signal<Option<String>>,
-    #[prop(static)] on_pick: Option<Rc<dyn Fn(Option<String>)>>,
+    chosen: bool,
+    #[prop(static)] on_press: Press,
 ) -> Element {
-    let backdrop = if round { THUMB_AVATAR_PX } else { THUMB_PX };
-    ui! {
-        view(style = move || StyleRules {
-            flex_direction: Some(FlexDirection::Column),
-            align_items: Some(AlignItems::Center),
-            gap: Some(px(6.0)),
-            width: Some(px(88.0)),
-            padding_top: Some(px(8.0)),
-            padding_bottom: Some(px(8.0)),
-            cursor: Some(Cursor::Pointer),
-            background: Some(selected_fill(picked.get().as_deref() == value, false)),
-            ..rounded(6.0)
-        }, test_id = test_id) {
-            view(style = StyleRules {
-                position: Some(Position::Relative),
-                width: Some(px(THUMB_PX)),
-                height: Some(px(THUMB_PX)),
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
-                overflow: Some(Overflow::Hidden),
-                ..Default::default()
-            }) {
-                view(style = StyleRules {
-                    width: Some(px(backdrop)),
-                    height: Some(px(backdrop)),
-                    background: Some(col(theme::BG_USER_PANEL)),
-                    ..rounded(if round { backdrop / 2.0 } else { 6.0 })
-                }) {}
+    let hovered = signal(false);
+    let fill = {
+        let chosen = chosen.clone();
+        rx!(match (chosen.get(), hovered.get()) {
+            (true, _) => PictureChoiceFill::Chosen,
+            (false, true) => PictureChoiceFill::Lit,
+            (false, false) => PictureChoiceFill::Rest,
+        })
+    };
+    let tone = {
+        let chosen = chosen.clone();
+        rx!(if chosen.get() { PictureNameTone::Chosen } else { PictureNameTone::Rest })
+    };
+    let shape = if round { PictureGroundShape::Avatar } else { PictureGroundShape::Card };
+    let picture = move |svg: &str| if round { decoration_url(svg, hovered.get(), 0) } else { svg_data_url(svg) };
+    let content = vec![
+        ui! {
+            view(style = PictureFrame()) {
+                view(style = PictureGround().shape(shape)) {}
                 if let Some(svg) = art {
                     image(
-                        src = svg_data_url(svg),
+                        src = move || picture(svg),
                         alt = "",
                         style = StyleRules {
                             position: Some(Position::Absolute),
                             left: Some(px(0.0)),
                             top: Some(px(0.0)),
-                            width: Some(px(THUMB_PX)),
-                            height: Some(px(THUMB_PX)),
+                            width: Some(pct(100.0)),
+                            height: Some(pct(100.0)),
                             object_fit: Some(ObjectFit::Fill),
                             ..Default::default()
                         },
                     )
                 }
             }
-            text(style = move || StyleRules {
-                font_size: Some(px(12.0)),
-                text_align: Some(TextAlign::Center),
-                color: Some(col(if picked.get().as_deref() == value { theme::TEXT_STRONG } else { theme::TEXT_MUTED })),
-                ..Default::default()
-            }) { label.to_string() }
-        }
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
-                if let Some(pick) = &on_pick {
-                    pick(value.map(str::to_string));
-                }
+        },
+        ui! { text(style = PictureName().tone(tone)) { label } },
+    ];
+    pressable(content, move || on_press.run())
+        .on_hover(move |over| hovered.set(over))
+        .with_style(PictureChoice().fill(fill))
+        .test_id(test_id)
+        .a11y_role(Role::RadioButton)
+        .a11y_state(move || if chosen.get() { AccessibilityTraits::CHECKED } else { AccessibilityTraits::empty() })
+        .into_element()
+}
+
+/// What this account wears, as the page shows it.
+#[derive(Clone, Copy)]
+struct Worn {
+    decoration: Signal<Option<String>>,
+    effect: Signal<Option<String>>,
+}
+
+impl Worn {
+    /// Take over what the server has.
+    fn load(self) {
+        let me = crate::auth::CURRENT_USER_ID.load(std::sync::atomic::Ordering::SeqCst);
+        runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::get_user_profile(me, None), move |result| {
+            let Ok(p) = result else { return };
+            crate::auth::remember_avatar_decoration(&p.username, p.avatar_decoration.clone());
+            if self.effect.is_alive() {
+                self.decoration.set(p.avatar_decoration);
+                self.effect.set(p.profile_effect);
             }
-            TouchResponse::CONSUMED
-        })
+        });
+    }
+
+    fn wear_decoration(self, choice: Option<&'static str>) {
+        self.decoration.set(choice.map(str::to_string));
+        crate::auth::remember_avatar_decoration(&crate::auth::current_username(), choice.map(str::to_string));
+        self.save(crate::backend::set_avatar_decoration(choice.map(str::to_string)));
+    }
+
+    fn wear_effect(self, choice: Option<&'static str>) {
+        self.effect.set(choice.map(str::to_string));
+        self.save(crate::backend::set_profile_effect(choice.map(str::to_string)));
+    }
+
+    /// A choice shows before the server has it. When it is refused, what the
+    /// server has comes back.
+    fn save(self, saving: impl Future<Output = Result<Option<String>, String>> + 'static) {
+        runtime_core::spawn_then_in(&crate::app::shell_alive(), saving, move |result| {
+            if let Err(why) = result {
+                crate::toast::failed(why);
+                self.load();
+            }
+        });
     }
 }
 
 #[component]
 pub fn ProfileEffects() -> Element {
     let username = crate::auth::current_username();
-    let decoration = signal(crate::auth::avatar_decoration_for(&username));
-    let effect = signal(None::<String>);
-    let error = signal(String::new());
-    {
-        let me = crate::auth::CURRENT_USER_ID.load(std::sync::atomic::Ordering::SeqCst);
-        runtime_core::spawn_then_in(&runtime_core::ScopeAlive::current(), crate::backend::get_user_profile(me, None), move |result| {
-            if let Ok(p) = result {
-                decoration.set(p.avatar_decoration);
-                effect.set(p.profile_effect);
-            }
-        });
-    }
-    let pick_decoration: Rc<dyn Fn(Option<String>)> = Rc::new(move |choice| {
-        error.set(String::new());
-        runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::set_avatar_decoration(choice), move |result| {
-            match result {
-                Ok(saved) => {
-                    crate::auth::remember_avatar_decoration(&crate::auth::current_username(), saved.clone());
-                    decoration.set(saved);
-                }
-                Err(e) => error.set(e),
-            }
-        });
-    });
-    let pick_effect: Rc<dyn Fn(Option<String>)> = Rc::new(move |choice| {
-        error.set(String::new());
-        runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::set_profile_effect(choice), move |result| {
-            match result {
-                Ok(saved) => effect.set(saved),
-                Err(e) => error.set(e),
-            }
-        });
-    });
+    let worn = Worn {
+        decoration: signal(crate::auth::avatar_decoration_for(&username)),
+        effect: signal(None),
+    };
+    worn.load();
+    let Worn { decoration, effect } = worn;
+    let is = |choice: Option<&'static str>, slot: Signal<Option<String>>| rx!(slot.get().as_deref() == choice);
     let tile_row = StyleRules {
         flex_direction: Some(FlexDirection::Row),
         flex_wrap: Some(FlexWrap::Wrap),
@@ -258,9 +261,8 @@ pub fn ProfileEffects() -> Element {
                                 label = choice.1,
                                 art = choice.2.and_then(decoration_svg),
                                 round = true,
-                                value = choice.2,
-                                picked = decoration,
-                                on_pick = Some(pick_decoration.clone()),
+                                chosen = is(choice.2, decoration),
+                                on_press = move || worn.wear_decoration(choice.2),
                             )
                         }
                     }
@@ -275,21 +277,13 @@ pub fn ProfileEffects() -> Element {
                                 label = choice.1,
                                 art = choice.2.and_then(effect_svg),
                                 round = false,
-                                value = choice.2,
-                                picked = effect,
-                                on_pick = Some(pick_effect.clone()),
+                                chosen = is(choice.2, effect),
+                                on_press = move || worn.wear_effect(choice.2),
                             )
                         }
                     }
                 }
             ]) }
-            if !error.get().is_empty() {
-                text(style = StyleRules {
-                    font_size: Some(px(12.0)),
-                    color: Some(col(theme::DANGER)),
-                    ..Default::default()
-                }) { move || error.get().clone() }
-            }
         }
     }
 }
