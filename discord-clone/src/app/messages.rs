@@ -28,9 +28,18 @@ pub(super) struct MessagesParts {
     pub(super) unread_bar: Element,
 }
 
+/// The messages that were unread when their channel was opened.
+#[derive(Clone, Copy, PartialEq)]
+struct Unread {
+    channel: i64,
+    count: i64,
+    /// The last of them: when it was sent, and its id.
+    last: (i64, i64),
+}
+
 thread_local! {
-    /// The jump-to-first-unread bar: `(channel, unread count)` while shown.
-    static UNREAD_BAR: Cell<Option<Signal<Option<(i64, i64)>>>> = const { Cell::new(None) };
+    /// What the jump-to-first-unread bar tells of, while it shows.
+    static UNREAD_BAR: Cell<Option<Signal<Option<Unread>>>> = const { Cell::new(None) };
 }
 
 /// The bar shows when a channel opens with more unread messages than fit
@@ -42,10 +51,11 @@ const UNREAD_BAR_MIN: i64 = 10;
 const HEADER_PX: f32 = 49.0;
 const HEADER_PAD_Y: f32 = 8.0;
 
-/// A channel was opened with `count` unread messages.
-pub(super) fn note_unread_on_open(channel_id: i64, count: i64) {
+/// `channel` was opened with `count` unread messages, the newest of `messages`.
+pub(super) fn note_unread_on_open(channel: i64, count: i64, messages: &[LiveMsg]) {
     if let Some(bar) = UNREAD_BAR.with(|b| b.get()) {
-        bar.set((count >= UNREAD_BAR_MIN).then_some((channel_id, count)));
+        let last = messages.last().filter(|_| count >= UNREAD_BAR_MIN);
+        bar.set(last.map(|m| Unread { channel, count, last: (m.4, m.0) }));
     }
 }
 
@@ -452,24 +462,26 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
 
     // "N new messages since …": a tap jumps to the first unread message
     // (paging older history in if needed); Mark As Read dismisses it.
-    let unread_bar_sig: Signal<Option<(i64, i64)>> = signal(None);
+    let unread_bar_sig: Signal<Option<Unread>> = signal(None);
     UNREAD_BAR.with(|b| b.set(Some(unread_bar_sig)));
     let unread_bar = {
         let live_messages = live_messages.clone();
         let on_jump = on_jump_bar;
         switch(
             move || (unread_bar_sig.get(), active_live_channel.get(), live_revision.get()),
-            move |(bar, open, _rev): &(Option<(i64, i64)>, Option<i64>, u32)| {
+            move |(bar, open, _rev): &(Option<Unread>, Option<i64>, u32)| {
                 let none = || ui! { view(style = StyleRules { height: Some(px(0.0)), ..Default::default() }) {} };
-                let Some((cid, count)) = *bar else { return none() };
+                let Some(Unread { channel: cid, count, last }) = *bar else { return none() };
                 if *open != Some(cid) {
                     return none();
                 }
                 let (first_id, since, last_id, all_loaded) = {
                     let msgs = live_messages.borrow();
                     let Some(list) = msgs.get(&cid).filter(|l| !l.is_empty()) else { return none() };
-                    let first = &list[list.len().saturating_sub(count as usize)];
-                    (first.0, first.4 / 1000, list[list.len() - 1].0, list.len() >= count as usize)
+                    // What came in since the channel was opened is after them.
+                    let end = list.partition_point(|m| (m.4, m.0) <= last);
+                    let first = &list[end.saturating_sub(count as usize)];
+                    (first.0, first.4 / 1000, list[list.len() - 1].0, end >= count as usize)
                 };
                 let label = if all_loaded {
                     format!("{count} new messages since {}", super::time_fmt::format_when(since, crate::data::now_secs()))
