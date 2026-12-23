@@ -47,7 +47,7 @@ use runtime_core::primitives::portal::{AnchorTarget, ElementAlign, ElementSide};
 // picked file through `stage_attachment` (the same encode as avatars).
 use file_picker::{FilePicker, PickRequest, PickOutcome};
 use icons_lucide::{
-    CHEVRON_DOWN, CHEVRON_RIGHT, HASH, HEADPHONES,
+    CHEVRON_DOWN, HASH, HEADPHONES,
     MIC, MIC_OFF, PIN, PLUS, SETTINGS, SMILE_PLUS,
     USER_PLUS, USERS, VOLUME_2, LOCK, BELL_OFF,
     VIDEO, SCREEN_SHARE,
@@ -108,6 +108,7 @@ mod modals;
 mod share_dialog;
 mod user_popups;
 mod popups;
+mod channel_list;
 mod sidebar;
 mod start;
 mod voice_call;
@@ -151,8 +152,6 @@ const TEXT_CHANNEL: &str = theme::TEXT_NORMAL;
 const BORDER: &str = theme::BG_TERTIARY;
 const COMPOSER: &str = theme::BG_INPUT;
 const BUTTON: &str = theme::ACCENT;
-/// Active-server indicator pill on the rail (Discord's white sliver).
-const PILL: &str = theme::TEXT_STRONG;
 /// Discord's unread badge red (the pill on channels + the rail count).
 const BADGE: &str = theme::DANGER;
 /// The user-profile section at the bottom of the sidebar sits a shade darker
@@ -605,18 +604,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // "are you sure?" (None = none). One step, mirroring the composer's
     // "simple confirm" ask — no two-step kick-style confirm.
     let live_delete_confirm: Signal<Option<i64>> = signal(None);
-    // Channel-category collapse state: one signal per category id, all
-    // starting expanded (false). Held in an Rc<HashMap> so both the sidebar
-    // `switch` key and its render loop can reach it. The key reads every
-    // category's collapsed value (see below), so when the CategoryHeader
-    // toggles its signal the key changes and the (non-reactive, plain-Rust)
-    // row loop re-runs, re-gating each category's rows on its collapsed flag.
-    // The map lives in `app_shell` scope, so state survives `switch` rebuilds
-    // across server/channel/voice changes.
-    let collapsed: Rc<RefCell<HashMap<u32, Signal<bool>>>> = Rc::new(RefCell::new(HashMap::new()));
-    // The live sidebar's collapsed categories (channel ids). Plain data in one
-    // app_shell-owned signal: a per-category signal created inside the
-    // sidebar's render would be freed on the next rebuild.
+    // The categories whose channels the sidebar hides, by id.
     let live_collapsed: Signal<Vec<i64>> = signal(Vec::new());
     // The open profile card / user context menu and the profile it shows
     // (see `user_popups`); the async profile fetch writes here.
@@ -989,7 +977,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         cc_kind: cc_kind.clone(),
         cc_name: cc_name.clone(),
         cc_open: cc_open.clone(),
-        collapsed: collapsed.clone(),
         composer: composer.clone(),
         dc_busy: dc_busy.clone(),
         dc_cid: dc_cid.clone(),

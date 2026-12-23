@@ -203,8 +203,8 @@ fn VoiceMark(
 }
 
 /// The video somebody sends, small: their camera, or in a wider box their
-/// whole `screen`. The ring is on while they are heard; a right click opens
-/// their volume.
+/// whole `screen`. The ring is on while they are heard. A press opens or closes
+/// the stage, and a right press their volume.
 #[component]
 fn VoiceTile(
     #[prop(required)] shell: ShellState,
@@ -212,7 +212,7 @@ fn VoiceTile(
     #[prop(static)] handle: String,
     #[prop(static)] screen: bool,
 ) -> Element {
-    let ShellState { voice_tile_menu: menu, share_viewer_open, share_watch, .. } = shell;
+    let ShellState { voice_tile_menu: menu, share_viewer_open, share_watch, voice_stage, .. } = shell;
     let anchor: Ref<ViewHandle> = Ref::new();
     let shape = if screen { VoiceTileBoxShape::Screen } else { VoiceTileBoxShape::Camera };
     let face = crate::avatar_chip::avatar_chip(&handle, theme::ACCENT, if screen { SCREEN_FACE_PX } else { CAMERA_FACE_PX });
@@ -267,10 +267,11 @@ fn VoiceTile(
             }
         }
         .on_touch(move |ev| {
-            if !is_user_menu_press(ev) {
-                return TouchResponse::IGNORED;
+            if is_user_menu_press(ev) {
+                menu.set(if menu.get() == Some(who.user) { None } else { Some(who.user) });
+            } else if ev.phase == TouchPhase::Ended {
+                voice_stage.set(if voice_stage.get() == Some(who.channel) { None } else { Some(who.channel) });
             }
-            menu.set(if menu.get() == Some(who.user) { None } else { Some(who.user) });
             TouchResponse::CONSUMED
         })
         .bind(anchor)

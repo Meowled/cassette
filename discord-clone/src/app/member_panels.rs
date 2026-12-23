@@ -73,17 +73,21 @@ fn chan_menu_anchor(row: Ref<ViewHandle>) -> AnchorTarget {
     AnchorTarget::from_fn(move || usable_menu_rect(inner.rect()))
 }
 
+/// One entry of [`action_menu`]: its label, whether it takes something away,
+/// and its handler.
+pub(super) type MenuEntry = (&'static str, bool, Rc<dyn Fn()>);
+
 /// A small popup menu under the row it belongs to (a channel's, a category's).
 /// The open one is named by a SHARED `Signal<Option<i64>>`: the row's handler
 /// sets it to `Some(key)`, so one menu shows at a time. There is no backdrop,
 /// so the rest of the screen stays in use; the click-outside layer closes it.
-/// `rows` are (label, takes something away, handler); a press on one runs its
-/// handler and closes the menu.
+/// `entries` are asked for when it opens; a press on one runs its handler and
+/// closes the menu.
 pub(super) fn action_menu(
     open: Signal<Option<i64>>,
     key: i64,
     anchor: Ref<ViewHandle>,
-    rows: Vec<(String, bool, Rc<dyn Fn()>)>,
+    entries: impl Fn() -> Vec<MenuEntry> + 'static,
 ) -> Element {
     ui! {
         if open.get() == Some(key) {
@@ -95,7 +99,7 @@ pub(super) fn action_menu(
                 backdrop = BackdropMode::None,
             ) {
                 view(style = StyleRules { width: Some(px(200.0)), ..crate::style_helpers::menu_panel() }) {
-                    for (label, danger, run) in rows.clone().into_iter() {
+                    for (label, danger, run) in entries().into_iter() {
                         MenuItem(
                             label = label,
                             danger = danger,

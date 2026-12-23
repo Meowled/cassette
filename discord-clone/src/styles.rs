@@ -2233,10 +2233,189 @@ stylesheet! {
     }
 }
 
+/// A channel's row in the sidebar: how far it stays from the sidebar's edge,
+/// and what stands before the channel's name.
+const CHANNEL_EDGE: f32 = 8.0;
+const CHANNEL_PAD: f32 = 12.0;
+pub const CHANNEL_GLYPH_PX: f32 = 18.0;
+const CHANNEL_GAP: f32 = 6.0;
+const CHANNEL_NAME_PX: f32 = 15.0;
+const CATEGORY_NAME_PX: f32 = 12.0;
+
+stylesheet! {
+    /// The channels of a server, below each other.
+    pub ChannelRows<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            flex_shrink: 0.0,
+            padding_vertical: CHANNEL_EDGE,
+        }
+    }
+}
+
+stylesheet! {
+    pub ChannelRow<()> {
+        base(_t) {
+            position: Position::Relative,
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            gap: CHANNEL_GAP,
+            height: 34.0,
+            margin_horizontal: CHANNEL_EDGE,
+            padding_left: CHANNEL_PAD,
+            padding_right: CHANNEL_GAP,
+            border_radius: 8.0,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        variant fill {
+            #[default]
+            rest(_t) {}
+            lit(_t) { background: col(theme::BG_HOVER) }
+            open(_t) { background: col(theme::BG_SELECTED) }
+        }
+        // For a thumb.
+        variant tall {
+            #[default]
+            no(_t) {}
+            yes(_t) { height: 44.0 }
+        }
+        state pressed(_t) {
+            background: col(theme::BG_SELECTED),
+        }
+        transitions {
+            background: 120ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    /// A channel's name. A long one ends in "…" before what follows it.
+    pub ChannelName<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            min_width: 0.0,
+            max_lines: 1u32,
+            font_size: CHANNEL_NAME_PX,
+            color: col(theme::TEXT_MUTED),
+        }
+        variant ink {
+            #[default]
+            rest(_t) {}
+            faint(_t) { color: col(theme::TEXT_FAINT) }
+            lit(_t) { color: col(theme::TEXT_NORMAL) }
+            strong(_t) { color: col(theme::TEXT_STRONG), font_weight: FontWeight::SemiBold }
+        }
+        transitions {
+            color: 120ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    /// Where a row's unread mark stands: at the sidebar's edge, in the row's
+    /// middle.
+    pub UnreadEdge<()> {
+        base(_t) {
+            position: Position::Absolute,
+            left: -CHANNEL_EDGE,
+            top: 0.0,
+            bottom: 0.0,
+            justify_content: JustifyContent::Center,
+            pointer_events: PointerEvents::None,
+        }
+    }
+}
+
+stylesheet! {
+    pub UnreadMark<()> {
+        base(_t) {
+            width: 4.0,
+            height: 8.0,
+            border_radius: 2.0,
+            background: col(theme::TEXT_STRONG),
+        }
+    }
+}
+
+stylesheet! {
+    /// A category's line over its channels.
+    pub CategoryRow<()> {
+        base(_t) {
+            position: Position::Relative,
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            gap: 2.0,
+            padding_top: 16.0,
+            padding_bottom: 4.0,
+            padding_left: CHANNEL_EDGE,
+            padding_right: 2.0 * CHANNEL_EDGE,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+    }
+}
+
+stylesheet! {
+    /// The arrow before a category's name. It points at the name while its
+    /// channels are hidden.
+    pub CategoryChevron<()> {
+        base(_t) {
+            flex_shrink: 0.0,
+        }
+        variant shut {
+            #[default]
+            no(_t) {}
+            yes(_t) { transform: vec![Transform::Rotate(-90.0)] }
+        }
+        transitions {
+            transform: 120ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    pub CategoryName<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            min_width: 0.0,
+            max_lines: 1u32,
+            font_size: CATEGORY_NAME_PX,
+            font_weight: FontWeight::SemiBold,
+            letter_spacing: 0.3,
+            text_transform: TextTransform::Uppercase,
+            color: col(theme::TEXT_MUTED),
+        }
+        variant lit {
+            #[default]
+            no(_t) {}
+            yes(_t) { color: col(theme::TEXT_NORMAL) }
+        }
+        transitions {
+            color: 120ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    /// The button over the end of a category's line. It is higher than the
+    /// line, so it takes no room there: its coming would move the channels.
+    pub CategoryGear<()> {
+        base(_t) {
+            position: Position::Absolute,
+            top: 12.0,
+            right: CHANNEL_EDGE + CHANNEL_GAP,
+        }
+    }
+}
+
 /// The people of a voice channel in the channel list. Their pictures stand
-/// under the channel's name: past its row's margin, padding, icon and gap,
-/// less the padding of their own rows.
-const VOICE_LIST_INDENT: f32 = 8.0 + 12.0 + 18.0 + 6.0 - VOICE_ROW_PAD;
+/// under the channel's name, less the padding of their own rows.
+const VOICE_LIST_INDENT: f32 = CHANNEL_EDGE + CHANNEL_PAD + CHANNEL_GLYPH_PX + CHANNEL_GAP - VOICE_ROW_PAD;
 const VOICE_LIST_END: f32 = 8.0;
 const VOICE_ROW_GAP: f32 = 8.0;
 const VOICE_ROW_PAD: f32 = 4.0;
@@ -2249,11 +2428,11 @@ const SPEAKING_RING_BOX: f32 = 24.0 + 2.0 * SPEAKING_RING_PX;
 
 stylesheet! {
     /// A voice channel in the channel list: its own line, then the people in
-    /// it. A press on any of it is a press on the channel.
+    /// it.
     pub VoiceChannel<()> {
         base(_t) {
             flex_direction: FlexDirection::Column,
-            cursor: Cursor::Pointer,
+            flex_shrink: 0.0,
             user_select: UserSelect::None,
         }
     }
@@ -2488,6 +2667,7 @@ stylesheet! {
             border_width: 2.0,
             border_color: col(theme::DIVIDER),
             background: col(theme::BG_TERTIARY),
+            cursor: Cursor::Pointer,
         }
         variant heard {
             #[default]

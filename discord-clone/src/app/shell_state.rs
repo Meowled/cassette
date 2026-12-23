@@ -17,7 +17,6 @@ pub(super) struct ShellState {
     pub(super) cc_kind: Signal<String>,
     pub(super) cc_name: Signal<String>,
     pub(super) cc_open: Signal<bool>,
-    pub(super) collapsed: Rc<RefCell<HashMap<u32, Signal<bool>>>>,
     pub(super) composer: Signal<String>,
     pub(super) dc_busy: Signal<bool>,
     pub(super) dc_cid: Signal<Option<i64>>,
@@ -275,6 +274,28 @@ impl ShellState {
         self.cc_busy.set(false);
         self.cc_err.set(String::new());
         self.cc_open.set(true);
+    }
+
+    /// Open the dialog that renames the channel `id`, or with `category` the
+    /// category.
+    pub(super) fn ask_rename(&self, id: i64, name: &str, category: bool) {
+        self.rc_cid.set(Some(id));
+        self.rc_is_category.set(category);
+        self.rc_name.set(name.to_string());
+        self.rc_busy.set(false);
+        self.rc_err.set(String::new());
+        self.rc_open.set(true);
+    }
+
+    /// Open the dialog that asks before the channel `id`, or with `category`
+    /// the category, is deleted.
+    pub(super) fn ask_delete(&self, id: i64, name: &str, category: bool) {
+        self.dc_cid.set(Some(id));
+        self.dc_is_category.set(category);
+        self.dc_name.set(name.to_string());
+        self.dc_busy.set(false);
+        self.dc_err.set(String::new());
+        self.dc_open.set(true);
     }
 
     /// See [`PresenceRole`].

@@ -99,11 +99,6 @@ pub(crate) fn set_search(on: bool) {
     }
 }
 
-/// The height of a channel or voice row: taller on a phone, for a thumb.
-pub(crate) fn row_height() -> f32 {
-    if is_phone() { 44.0 } else { 34.0 }
-}
-
 /// True on a phone-width window. Reads `viewport_size()`, so a reactive
 /// style closure that calls this re-runs on resize.
 pub(crate) fn is_phone() -> bool {
