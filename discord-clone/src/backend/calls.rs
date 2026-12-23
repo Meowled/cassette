@@ -40,7 +40,7 @@ use std::cell::RefCell;
 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
 use std::collections::BTreeMap;
 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
 use std::rc::Rc;
 
@@ -93,12 +93,37 @@ thread_local! {
     /// or a level the receive loop just updated), on `epoch_millis`.
     static HEARD: RefCell<HashMap<u32, i64>> = RefCell::new(HashMap::new());
     /// Each remote's volume as THIS tab has it: slider position (0.0 silent,
-    /// 1.0 as sent, 2.0 double), keyed by RWND user id as text. LOCAL ONLY:
+    /// 1.0 as sent, 2.0 double), keyed by RWND user id. LOCAL ONLY:
     /// the gain rides this tab's own `Call`, nothing is sent to the room.
-    static VOLUMES: RefCell<HashMap<String, f32>> = RefCell::new(HashMap::new());
+    static VOLUMES: RefCell<HashMap<i64, f32>> = RefCell::new(HashMap::new());
     /// Which remotes this tab has locally muted (mute keeps the volume:
     /// unmuting restores the position above). LOCAL ONLY.
-    static MUTED: RefCell<HashMap<String, bool>> = RefCell::new(HashMap::new());
+    static MUTED: RefCell<HashMap<i64, bool>> = RefCell::new(HashMap::new());
+}
+
+/// `user_id` as the relay names them: by the UUID that is in their grant.
+#[cfg(any(target_arch = "wasm32", target_os = "android"))]
+fn relay_name(user_id: i64) -> String {
+    crate::backend::idea_chat::live::wire_of(user_id).simple().to_string()
+}
+
+/// What this tab plays `user_id` at: nothing while it is deafened or has them
+/// muted, else their slider's position, through `taper`.
+#[cfg(any(target_arch = "wasm32", target_os = "android"))]
+fn gain_of(user_id: i64) -> f32 {
+    if DEAFENED.with(Cell::get) || MUTED.with(|m| m.borrow().get(&user_id).copied().unwrap_or(false)) {
+        return 0.0;
+    }
+    taper(VOLUMES.with(|v| v.borrow().get(&user_id).copied().unwrap_or(1.0)))
+}
+
+/// The gains of everybody whose volume was changed, or who was muted, in this
+/// tab, by their relay name. The call's gain for everybody else leaves them out.
+#[cfg(any(target_arch = "wasm32", target_os = "android"))]
+fn own_gains() -> HashMap<String, f32> {
+    let mut users: HashSet<i64> = VOLUMES.with(|v| v.borrow().keys().copied().collect());
+    MUTED.with(|m| users.extend(m.borrow().keys()));
+    users.into_iter().map(|user| (relay_name(user), gain_of(user))).collect()
 }
 
 /// A handle to the live call for the `call-session` functions that take one
@@ -198,25 +223,10 @@ pub(crate) fn session_settings(suppression: Suppression) -> Settings {
         model: ModelSettings::default(),
         // DeepFilterNet 3's weights (8 MB), fetched at the first join that wants them; the deploy puts them here.
         model_path: MODEL_PATH,
-        // This tab's remembered per-person positions survive a hang-up:
-        // the first words a muted or dialed remote says after a rejoin are
-        // already at their level. Muted wins over the position (which stays
-        // saved for unmute); a position's gain goes through `taper` exactly
-        // as the live seam path sends it, so 1.0 remains exactly as sent.
-        gains: VOLUMES.with(|v| {
-            let saved = v.borrow().clone();
-            let mutes = MUTED.with(|m| m.borrow().clone());
-            saved.iter()
-                .map(move |(user, position)| (
-                    user.clone(),
-                    if mutes.get(user).copied().unwrap_or(false) {
-                        0.0
-                    } else {
-                        taper(*position)
-                    },
-                ))
-                .collect::<HashMap<String, f32>>()
-        }),
+        // What this tab remembers of people survives a hang-up: the first
+        // words a muted or dialed remote says after a rejoin are already at
+        // their level.
+        gains: own_gains(),
         default_gain: if DEAFENED.with(|d| d.get()) { 0.0 } else { 1.0 },
     }
 }
@@ -376,7 +386,12 @@ pub(crate) fn hush(mic_off: bool, deafened: bool) {
         set_muted(&live(), mic_off);
     }
     DEAFENED.with(|d| d.set(deafened));
-    with_call(|c| c.set_default_volume(if deafened { 0.0 } else { 1.0 }));
+    with_call(|c| {
+        c.set_default_volume(if deafened { 0.0 } else { 1.0 });
+        for (user, gain) in own_gains() {
+            c.set_user_volume(&user, gain);
+        }
+    });
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
@@ -398,8 +413,7 @@ pub(crate) fn mic_state() -> String {
     "no call".to_string()
 }
 
-/// LOCAL ONLY: our volume on one remote's audio, keyed by their RWND user id
-/// as text (the grant's user field, the roster's other end). `position` is
+/// LOCAL ONLY: our volume on one remote's audio. `position` is
 /// the slider's own scale — 1.0 is exactly as sent — and rides through
 /// `voice_dsp::taper` into `set_user_volume`, which applies it to every
 /// relay number that user holds and to any they open later. The position is
@@ -408,12 +422,8 @@ pub(crate) fn mic_state() -> String {
 /// tab's own `Call`.
 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
 pub(crate) fn set_user_volume(_channel_id: i64, user_id: i64, position: f32) {
-    let user = user_id.to_string();
-    VOLUMES.with(|v| v.borrow_mut().insert(user.clone(), position));
-    // Mute wins over the position: dialing while muted saves the level for
-    // when the tab unmutes, but leaves the gain at zero now.
-    let muted = MUTED.with(|m| m.borrow().get(&user).copied().unwrap_or(false));
-    with_call(move |c| c.set_user_volume(user.as_str(), if muted { 0.0 } else { taper(position) }));
+    VOLUMES.with(|v| v.borrow_mut().insert(user_id, position));
+    with_call(|c| c.set_user_volume(&relay_name(user_id), gain_of(user_id)));
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
@@ -423,10 +433,8 @@ pub(crate) fn set_user_volume(_channel_id: i64, _user_id: i64, _position: f32) {
 /// above, so unmuting restores it.
 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
 pub(crate) fn set_user_mute(_channel_id: i64, user_id: i64, on: bool) {
-    let user = user_id.to_string();
-    MUTED.with(|m| m.borrow_mut().insert(user.clone(), on));
-    let position = VOLUMES.with(|v| v.borrow().get(&user).copied().unwrap_or(1.0));
-    with_call(move |c| c.set_user_volume(user.as_str(), if on { 0.0 } else { taper(position) }));
+    MUTED.with(|m| m.borrow_mut().insert(user_id, on));
+    with_call(|c| c.set_user_volume(&relay_name(user_id), gain_of(user_id)));
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
@@ -435,7 +443,7 @@ pub(crate) fn set_user_mute(_channel_id: i64, _user_id: i64, _on: bool) {}
 /// This tab's remembered slider position for `user_id` (1.0 = as sent).
 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
 pub(crate) fn get_user_volume(_channel_id: i64, user_id: i64) -> f32 {
-    VOLUMES.with(|v| v.borrow().get(&user_id.to_string()).copied().unwrap_or(1.0))
+    VOLUMES.with(|v| v.borrow().get(&user_id).copied().unwrap_or(1.0))
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
@@ -446,7 +454,7 @@ pub(crate) fn get_user_volume(_channel_id: i64, _user_id: i64) -> f32 {
 /// Whether this tab has `user_id` locally muted.
 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
 pub(crate) fn get_user_muted(_channel_id: i64, user_id: i64) -> bool {
-    MUTED.with(|m| m.borrow().get(&user_id.to_string()).copied().unwrap_or(false))
+    MUTED.with(|m| m.borrow().get(&user_id).copied().unwrap_or(false))
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
@@ -458,7 +466,7 @@ pub(crate) fn get_user_muted(_channel_id: i64, _user_id: i64) -> bool {
 /// hook: `<user id>=<position>,<muted>` ("''" position defaults 1.0).
 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
 pub(crate) fn volume_state() -> String {
-    let mutes: HashMap<String, bool> = MUTED.with(|m| m.borrow().clone());
+    let mutes: HashMap<i64, bool> = MUTED.with(|m| m.borrow().clone());
     VOLUMES.with(|v| {
         v.borrow()
             .iter()
