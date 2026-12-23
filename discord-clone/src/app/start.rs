@@ -64,14 +64,13 @@ pub(super) fn told_servers(s: &ShellState, servers: Vec<ServerSummary>) {
         crate::toast::done(format!("You are no longer in {}.", server.name));
     }
     if gone.iter().any(|server| s.active_live_server.get() == Some(server.id)) {
-        // Its settings and the dialogs about it would go on with the server
-        // that opens now.
-        s.ss_open.set(false);
-        s.new_channel.set(None);
-        s.renaming.set(None);
-        s.invite_to.set(None);
         // Whoever has a direct conversation in front stays there.
         if !s.live_dm_mode.get() {
+            // Its settings and what is open about it would go on with the
+            // server that opens now. The user's own settings stay.
+            if !s.notif_mode.get() && !s.profile_mode.get() {
+                popups::leave_place(s);
+            }
             mobile::show(mobile::Pane::List);
         }
         let ids: Vec<i64> = servers.iter().map(|server| server.id).collect();

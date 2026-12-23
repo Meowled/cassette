@@ -120,11 +120,23 @@ fn popups(s: &ShellState) -> Rc<Vec<Entry>> {
 
 /// Dialogs and full-screen panes Escape closes when no popup is open.
 fn dialogs(s: &ShellState) -> Rc<Vec<Entry>> {
-    let ShellState {
-        create_open, friend_picker, invite_to, join_open, new_channel,
-        notif_mode, profile_mode, renaming, share_dialog_open, share_viewer_open, ss_open, ..
-    } = s.clone();
-    Rc::new(vec![
+    let ShellState { create_open, friend_picker, join_open, notif_mode, profile_mode, share_dialog_open, share_viewer_open, .. } = s.clone();
+    let others = [
+        flag(create_open),
+        flag(join_open),
+        opt(friend_picker),
+        flag(share_dialog_open),
+        flag(share_viewer_open),
+        flag(profile_mode),
+        settings(notif_mode),
+    ];
+    Rc::new(about_place(s).into_iter().chain(others).collect())
+}
+
+/// The dialogs about the place in front, a server or a conversation.
+fn about_place(s: &ShellState) -> Vec<Entry> {
+    let ShellState { invite_to, new_channel, renaming, ss_open, .. } = s.clone();
+    vec![
         // These two are asked over any of the others.
         opt(crate::confirm::open_signal()),
         opt(crate::moderation::open_signal()),
@@ -132,26 +144,30 @@ fn dialogs(s: &ShellState) -> Rc<Vec<Entry>> {
         opt(new_channel),
         opt(renaming),
         settings(ss_open),
-        flag(create_open),
-        flag(join_open),
-        opt(friend_picker),
         opt(invite_to),
-        flag(share_dialog_open),
-        flag(share_viewer_open),
-        flag(profile_mode),
-        settings(notif_mode),
         opt(crate::channel_permissions::open_signal()),
         opt(crate::notif_menu::open_signal()),
-    ])
+    ]
+}
+
+/// Close those of `entries` that are open.
+fn close(entries: &[Entry]) {
+    for entry in entries.iter().filter(|entry| (entry.open)()) {
+        (entry.close)();
+    }
 }
 
 /// Close the open popup, if there is one. `false` while a dialog or a
 /// full-screen pane is open.
 pub(super) fn make_way(s: &ShellState) -> bool {
-    for popup in popups(s).iter().filter(|popup| (popup.open)()) {
-        (popup.close)();
-    }
+    close(&popups(s));
     !dialogs(s).iter().any(|dialog| (dialog.open)())
+}
+
+/// The place in front is gone: close the popup over it and the dialogs about it.
+pub(super) fn leave_place(s: &ShellState) {
+    close(&popups(s));
+    close(&about_place(s));
 }
 
 /// The field that changes a message, while that message's channel is on the
@@ -255,11 +271,7 @@ pub(super) fn build(s: &ShellState) -> PopupsParts {
                 }) {}
                 .on_touch(move |ev| {
                     if ev.phase == TouchPhase::Began {
-                        for e in dropdowns.iter() {
-                            if (e.open)() {
-                                (e.close)();
-                            }
-                        }
+                        close(&dropdowns);
                     }
                     // The close above is a signal write; the press itself
                     // passes through to whatever is underneath. Consuming
