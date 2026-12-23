@@ -1,8 +1,37 @@
 //! `app_shell` section, split out of `app.rs`. Reads the shared state
 //! through `ShellState`; returns the elements the final layout places.
 
+use std::collections::HashSet;
+
+use super::message_view::LiveMsg;
 use super::shell_state::{open_channel, open_direct};
 use super::*;
+
+/// The list's copy of a channel message, `None` for any other frame.
+fn live_msg(frame: &discord_server::server_settings::WsServerMsg) -> Option<LiveMsg> {
+    match frame {
+        discord_server::server_settings::WsServerMsg::Message {
+            message_id,
+            author_id,
+            author_username,
+            content,
+            created_at,
+            edited_at,
+            reply_to_message_id,
+            sticker,
+            ..
+        } => Some((
+            *message_id,
+            *author_id,
+            author_username.clone(),
+            crate::sticker_msgs::channel_body(*message_id, sticker.as_ref(), content),
+            *created_at,
+            edited_at.map(|ms| ms / 1000),
+            *reply_to_message_id,
+        )),
+        _ => None,
+    }
+}
 
 pub(super) fn build(s: &ShellState) -> Element {
     let ShellState { active_live_channel, active_live_server, friends_snap, gateway, live_attachments, live_dm_active, live_dm_messages, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_unread, live_unread_rev, unread_channel_server, notif_level, on_screen, reaction_rev, reactions, user_status, authed, user_popup, blocked_users, .. } = s.clone();
@@ -76,22 +105,21 @@ pub(super) fn build(s: &ShellState) -> Element {
             // A page of history is one frame that holds its rows; a live message
             // is a frame of its own. Either way the list redraws once.
             let (mut landed, mut reacted) = (false, false);
+            // The messages of a page that were not here before it.
+            let mut added = HashSet::new();
             let page = match frame {
                 Some(discord_server::server_settings::WsServerMsg::History { channel_id, has_more, messages, .. }) => {
-                    let first = messages.iter().find_map(|m| match m {
-                        discord_server::server_settings::WsServerMsg::Message { message_id, created_at, .. } => {
-                            Some((*created_at, *message_id))
-                        }
-                        _ => None,
-                    });
-                    let more = pages::fit(
-                        live_buf.borrow_mut().entry(*channel_id).or_default(),
-                        pages::of(*channel_id),
-                        first,
-                        *has_more,
-                        |m| (m.4, m.0),
-                    );
+                    let mut all = live_buf.borrow_mut();
+                    let rows = all.entry(*channel_id).or_default();
+                    let before: HashSet<i64> = rows.iter().map(|m| m.0).collect();
+                    let page = messages.iter().filter_map(live_msg).collect();
+                    let more = pages::put(rows, pages::of(*channel_id), page, *has_more, |m| (m.4, m.0));
+                    let after: HashSet<i64> = rows.iter().map(|m| m.0).collect();
                     pages::came(*channel_id, more);
+                    if live_editing.get().is_some_and(|id| before.contains(&id) && !after.contains(&id)) {
+                        live_editing.set(None);
+                    }
+                    added = &after - &before;
                     landed = true;
                     messages.as_slice()
                 }
@@ -106,10 +134,8 @@ pub(super) fn build(s: &ShellState) -> Element {
                     author_username,
                     content,
                     created_at,
-                    edited_at,
                     new,
                     mentioned_user_ids,
-                    reply_to_message_id,
                     reactions,
                     attachments,
                     embeds,
@@ -125,44 +151,17 @@ pub(super) fn build(s: &ShellState) -> Element {
                 crate::embeds::set(*message_id, embeds.clone());
                 let me = crate::auth::CURRENT_USER_ID.load(std::sync::atomic::Ordering::SeqCst);
                 crate::mentions::mark_message(*message_id, me != 0 && mentioned_user_ids.contains(&me));
-                // The server resolved the author's username for the frame
-                // (`WsServerMsg::Message.author_username`), so the row shows a
-                // real name instead of an id. `author_id` still rides along for
-                // the "@me / self" checks below.
-                let label = author_username.clone();
-                // Push the full 6-tuple: the wire `message_id` + the optional
-                // `edited_at` (epoch millis -> secs, like `created_at`) ride
-                // along so the row's edit affordance and "(edited)" marker can
-                // find the message later. History frames (`new: false`) may
-                // carry a non-None `edited_at` for messages already edited
-                // before this session, so store it as-is.
-                //
-                // Sorted-insert (not a blind `.push`): the buffer is kept
-                // (created_at, message_id) ascending so a scrollback page —
-                // strictly older than the loaded tail — stacks in at the front,
-                // while a live frame (the newest) sorts to the end, all through
-                // the same write path. Duplicate `message_id`s are skipped.
-                let changed: bool; // set exactly once by the block below
-                {
-                    let mut buf = live_buf.borrow_mut();
-                    let v = buf.entry(*channel_id).or_default();
-                    changed = insert_live_msg(
-                        v,
-                        (
-                            *message_id,
-                            *author_id,
-                            label,
-                            content.clone(),
-                            *created_at,
-                            edited_at.map(|ms| ms / 1000),
-                            *reply_to_message_id,
-                        ),
-                    );
-                }
+                // The messages of a page are in the list by now, a live one goes
+                // in here.
+                let changed = match live_msg(frame).filter(|_| *new) {
+                    Some(message) => insert_live_msg(live_buf.borrow_mut().entry(*channel_id).or_default(), message),
+                    None => added.contains(message_id),
+                };
                 // Bump the revision only when a message actually landed — a pure
                 // dedup (re-delivery) is a no-op that must not force a rebuild.
                 landed |= changed;
                 if *new {
+                    pages::heard(*message_id);
                     typing::stopped(*channel_id, *author_id);
                 }
                 if changed && *author_id == me {
@@ -253,27 +252,20 @@ pub(super) fn build(s: &ShellState) -> Element {
                     );
                 }
                 // Cold-load persistence: a history frame (`new: false`) carries
-                // the message's persisted reactions, so restore them into the
-                // live pill map keyed by the wire `message_id` (`reacted_by_me`
-                // came relative to the socket's own user, resolved server-side
-                // from the verified token). Fresh-post echoes (`new: true`) are
-                // empty — their later reaction changes ride the frames below.
-                if !*new && !reactions.is_empty() {
+                // the message's persisted reactions, which take the place of the
+                // ones in the live pill map keyed by the wire `message_id`
+                // (`reacted_by_me` came relative to the socket's own user,
+                // resolved server-side from the verified token). Fresh-post
+                // echoes (`new: true`) are empty — their later reaction changes
+                // ride the frames below.
+                if !*new {
                     let key = MessageKey::Live { id: *message_id };
-                    let map_h = reactions_map.clone();
-                    let mut m = map_h.borrow_mut();
-                    let inner = m.entry(key).or_default();
-                    for (emoji, count, reacted) in reactions {
-                        if let Some(p) = inner.iter().position(|(e, _, _)| e == emoji) {
-                            inner[p] = (emoji.clone(), *count, *reacted);
-                        } else {
-                            inner.push((emoji.clone(), *count, *reacted));
-                        }
-                    }
-                    if m.get(&key).map_or(false, |v| v.is_empty()) {
-                        m.remove(&key);
-                    }
-                    reacted = true;
+                    let mut pills = reactions_map.borrow_mut();
+                    let before = match reactions.is_empty() {
+                        true => pills.remove(&key),
+                        false => pills.insert(key, reactions.clone()),
+                    };
+                    reacted |= before.unwrap_or_default() != *reactions;
                 }
             }
             // A direct message (the DM screen draws it, see `dm_incoming_effect`)
@@ -286,6 +278,7 @@ pub(super) fn build(s: &ShellState) -> Element {
                 // A sticker message has no text: its row shows the sticker.
                 let body = crate::sticker_msgs::dm_body(*message_id, sticker.as_ref(), content);
                 let message = (author_username.clone(), body.clone(), *created_at, None, *message_id);
+                pages::heard(*message_id);
                 directs::take_in(&shell, *dm_id, message);
                 typing::stopped(*dm_id, *author_id);
                 if *author_id == crate::auth::CURRENT_USER_ID.load(std::sync::atomic::Ordering::SeqCst) {

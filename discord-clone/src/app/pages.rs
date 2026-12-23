@@ -3,8 +3,8 @@
 //! whether a page is on its way or did not come. Channels and direct
 //! conversations share one id space, so both are in it.
 
-use std::cell::Cell;
-use std::collections::HashMap;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 
 use runtime_core::{signal, Signal};
 
@@ -45,11 +45,24 @@ type Book = Signal<HashMap<i64, Pages>>;
 
 thread_local! {
     static BOOK: Cell<Option<Book>> = const { Cell::new(None) };
+    static FRESH: RefCell<HashSet<i64>> = RefCell::default();
 }
 
 /// Start with nothing here (once, from `app_shell`).
 pub(super) fn install() {
     BOOK.with(|b| b.set(Some(signal(HashMap::new()))));
+    FRESH.with(|fresh| fresh.borrow_mut().clear());
+}
+
+/// `message` came in or was edited over the present connection. All that
+/// happens to it comes in too, so what is here of it is as new as any page.
+pub(super) fn heard(message: i64) {
+    FRESH.with(|fresh| fresh.borrow_mut().insert(message));
+}
+
+/// Whether `message` was [`heard`] of.
+pub(crate) fn is_fresh(message: i64) -> bool {
+    FRESH.with(|fresh| fresh.borrow().contains(&message))
 }
 
 fn book() -> Option<Book> {
@@ -91,6 +104,7 @@ pub(crate) fn lost(conversation: i64, earlier: bool) {
 /// The `open` ones are brought up to date at once. The others start over when
 /// they are opened.
 pub(super) fn start_over(open: &[Option<i64>]) {
+    FRESH.with(|fresh| fresh.borrow_mut().clear());
     if let Some(book) = book() {
         book.update(|all| all.iter().filter(|(id, _)| open.contains(&Some(**id))).map(|(id, pages)| (*id, *pages)).collect());
     }
@@ -108,7 +122,7 @@ pub(super) fn forget(conversation: i64) {
 /// page. Answers whether the conversation has more messages than it then has
 /// here, where `more` is what the server says of the page. `at` is a row's
 /// place in time.
-pub(crate) fn fit<T>(rows: &mut Vec<T>, now: Pages, first: Option<(i64, i64)>, more: bool, at: impl Fn(&T) -> (i64, i64)) -> bool {
+fn fit<T>(rows: &mut Vec<T>, now: Pages, first: Option<(i64, i64)>, more: bool, at: impl Fn(&T) -> (i64, i64)) -> bool {
     let before = first.map_or(0, |first| rows.partition_point(|row| at(row) < first));
     if more && now.here && before > 0 && rows.get(before).map(&at) == first {
         return now.more;
@@ -117,9 +131,32 @@ pub(crate) fn fit<T>(rows: &mut Vec<T>, now: Pages, first: Option<(i64, i64)>, m
     more
 }
 
+/// Put a `page` into the `rows` of its conversation, both oldest first. It has
+/// the newer version of the messages that are in both, and one that it lacks
+/// was deleted, except for the fresh ones. Older messages than the ones here
+/// say nothing of them. Answers like [`fit`], which it begins with.
+pub(crate) fn put<T>(rows: &mut Vec<T>, now: Pages, page: Vec<T>, more: bool, at: impl Fn(&T) -> (i64, i64)) -> bool {
+    let first = page.first().map(&at);
+    let more = fit(rows, now, first, more, &at);
+    let earlier = now.here
+        && match (page.last(), rows.first()) {
+            (Some(last), Some(oldest)) => at(last) < at(oldest),
+            _ => now.coming,
+        };
+    let told: HashSet<i64> = page.iter().map(|row| at(row).1).collect();
+    rows.retain(|row| {
+        let (_, id) = at(row);
+        is_fresh(id) || (!told.contains(&id) && (earlier || first.is_some_and(|first| at(row) < first)))
+    });
+    let kept: HashSet<i64> = rows.iter().map(|row| at(row).1).collect();
+    rows.extend(page.into_iter().filter(|row| !kept.contains(&at(row).1)));
+    rows.sort_by_key(&at);
+    more
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{fit, Pages};
+    use super::{fit, heard, put, Pages};
 
     const HERE: Pages = Pages { here: true, more: false, coming: false, lost: false };
 
@@ -128,6 +165,42 @@ mod tests {
         let mut rows = rows.to_vec();
         let more = fit(&mut rows, now, Some((first, first)), more, |id| (*id, *id));
         (rows, more)
+    }
+
+    /// The messages here and those of a page, as (id, version), and what is
+    /// here after it.
+    fn with(rows: &[(i64, i64)], now: Pages, page: &[(i64, i64)]) -> Vec<(i64, i64)> {
+        let mut rows = rows.to_vec();
+        put(&mut rows, now, page.to_vec(), true, |(id, _)| (*id, *id));
+        rows
+    }
+
+    #[test]
+    fn a_page_says_how_its_messages_are_now() {
+        // 2 was edited since, 3 and 5 were deleted.
+        let here = [(1, 0), (2, 0), (3, 0), (4, 0), (5, 0)];
+        assert_eq!(with(&here, HERE, &[(1, 0), (2, 1), (4, 0)]), [(1, 0), (2, 1), (4, 0)]);
+        assert_eq!(with(&here, HERE, &[]), []);
+        // It says nothing of what is older than it.
+        assert_eq!(with(&here, HERE, &[(3, 1), (6, 0)]), [(1, 0), (2, 0), (3, 1), (6, 0)]);
+    }
+
+    #[test]
+    fn what_came_in_while_a_page_was_on_its_way_stays() {
+        // 2 was edited, and 4 is new.
+        heard(2);
+        heard(4);
+        let here = [(1, 0), (2, 1), (3, 0), (4, 0)];
+        assert_eq!(with(&here, HERE, &[(1, 0), (2, 0), (3, 0)]), here);
+        assert_eq!(with(&here[3..], Pages::default(), &[(1, 0), (2, 0)]), [(1, 0), (2, 0), (4, 0)]);
+    }
+
+    #[test]
+    fn a_page_of_earlier_messages_says_nothing_of_the_ones_here() {
+        let here = [(3, 0), (4, 0)];
+        assert_eq!(with(&here, HERE, &[(1, 0), (2, 0)]), [(1, 0), (2, 0), (3, 0), (4, 0)]);
+        // All the older ones were deleted.
+        assert_eq!(with(&here, Pages { coming: true, ..HERE }, &[]), here);
     }
 
     #[test]

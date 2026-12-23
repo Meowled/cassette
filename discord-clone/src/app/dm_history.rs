@@ -32,23 +32,18 @@ impl DmHistory {
 
     /// Ask for the newest messages of `conversation`.
     pub(crate) fn load(&self, conversation: i64) {
-        let known = self.rows.borrow().get(&conversation).into_iter().flatten().map(|m| m.4).collect();
-        self.ask(conversation, None, known);
+        self.ask(conversation, None);
     }
 
     /// Ask for what `conversation` lacks: the messages before its oldest one,
     /// or its newest if they could not be loaded.
     pub(crate) fn load_missing(&self, conversation: i64) {
         let oldest = self.rows.borrow().get(&conversation).and_then(|rows| rows.first()).map(|m| m.4);
-        match oldest.filter(|_| pages::of(conversation).here) {
-            Some(oldest) => self.ask(conversation, Some(oldest), Vec::new()),
-            None => self.load(conversation),
-        }
+        self.ask(conversation, oldest.filter(|_| pages::of(conversation).here));
     }
 
-    /// Ask for the newest page, or for the one before the message `before`. It
-    /// takes the place of the `known` messages.
-    fn ask(&self, conversation: i64, before: Option<i64>, known: Vec<i64>) {
+    /// Ask for the newest page, or for the one before the message `before`.
+    fn ask(&self, conversation: i64, before: Option<i64>) {
         let history = self.clone();
         pages::asked(conversation, before.is_some());
         // The shell keeps the messages; what asks for them may be gone when
@@ -57,7 +52,7 @@ impl DmHistory {
             &super::shell_alive(),
             crate::backend::list_dm_messages(conversation, before),
             move |result| match result {
-                Ok((page, more)) => history.landed(conversation, page, more, &known),
+                Ok((page, more)) => history.landed(conversation, page, more),
                 Err(e) => {
                     pages::lost(conversation, before.is_some());
                     crate::toast::failed(e);
@@ -66,7 +61,7 @@ impl DmHistory {
         );
     }
 
-    fn landed(&self, conversation: i64, page: Vec<DmMessage>, more: bool, known: &[i64]) {
+    fn landed(&self, conversation: i64, page: Vec<DmMessage>, more: bool) {
         let me = crate::auth::CURRENT_USER_ID.load(std::sync::atomic::Ordering::SeqCst);
         for m in page.iter().filter(|m| m.author_id == me) {
             outbox::came_back(outbox::Echo {
@@ -87,10 +82,7 @@ impl DmHistory {
             .collect();
         let more = {
             let mut all = self.rows.borrow_mut();
-            let rows = all.entry(conversation).or_default();
-            let more = pages::fit(rows, pages::of(conversation), page.first().map(at), more, at);
-            put(rows, page, known);
-            more
+            pages::put(all.entry(conversation).or_default(), pages::of(conversation), page, more, at)
         };
         pages::came(conversation, more);
         self.changed();
@@ -137,23 +129,9 @@ fn push_new(rows: &mut Vec<LiveDmMsg>, message: LiveDmMsg) -> bool {
     is_new
 }
 
-/// Put `page` into `rows`, which are in order. Of the rows from its first
-/// message on, the `known` ones go: it says how they are now, or that they were
-/// deleted. The others came in while it was on its way and stay after it.
-fn put(rows: &mut Vec<LiveDmMsg>, page: Vec<LiveDmMsg>, known: &[i64]) {
-    let before = page.first().map_or(0, |first| rows.partition_point(|row| at(row) < at(first)));
-    let after = rows.split_off(before);
-    rows.extend(page);
-    for message in after {
-        if !known.contains(&message.4) {
-            push_new(rows, message);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{push_new, put, LiveDmMsg};
+    use super::{push_new, LiveDmMsg};
 
     fn msg(id: i64) -> LiveDmMsg {
         ("alice".to_string(), format!("m{id}"), 1_700_000_000_000 + id, None, id)
@@ -169,35 +147,5 @@ mod tests {
         assert!(push_new(&mut rows, msg(2)));
         assert!(!push_new(&mut rows, msg(2)));
         assert_eq!(ids(&rows), [1, 2]);
-    }
-
-    #[test]
-    fn a_page_keeps_what_came_in_while_it_was_on_its_way() {
-        // 2 was deleted since; 4 and 5 came in, and the page already has 4.
-        let mut rows = vec![msg(1), msg(2), msg(3), msg(4), msg(5)];
-        put(&mut rows, vec![msg(1), msg(3), msg(4)], &[1, 2, 3]);
-        assert_eq!(ids(&rows), [1, 3, 4, 5]);
-    }
-
-    #[test]
-    fn a_page_leaves_what_is_older_than_it() {
-        let mut rows = vec![msg(1), msg(2), msg(3), msg(4)];
-        put(&mut rows, vec![msg(3), msg(5)], &[1, 2, 3, 4]);
-        assert_eq!(ids(&rows), [1, 2, 3, 5]);
-    }
-
-    #[test]
-    fn an_older_page_goes_before_what_is_here() {
-        let mut rows = vec![msg(3), msg(4)];
-        put(&mut rows, vec![msg(1), msg(2)], &[]);
-        assert_eq!(ids(&rows), [1, 2, 3, 4]);
-    }
-
-    #[test]
-    fn an_empty_conversation_stays_empty() {
-        // Its one message was deleted.
-        let mut rows = vec![msg(1)];
-        put(&mut rows, Vec::new(), &[1]);
-        assert!(rows.is_empty());
     }
 }

@@ -69,9 +69,12 @@ pub(crate) fn file_url(upload: Id) -> String {
 /// drops the pill), but idea-chat's `ReactionChanged` event names one user and carries no total. So the sets are seeded from
 /// every message row that crosses (history and live rows carry the full lists) and moved by each event, and the frame says
 /// how many people now hold the reaction.
-static REACTORS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<(Id, String), std::collections::BTreeSet<Id>>>> = std::sync::OnceLock::new();
+static REACTORS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<Id, Reactors>>> = std::sync::OnceLock::new();
 
-fn reactors() -> &'static std::sync::Mutex<std::collections::HashMap<(Id, String), std::collections::BTreeSet<Id>>> {
+/// The people behind each emoji under one message.
+type Reactors = std::collections::HashMap<String, std::collections::BTreeSet<Id>>;
+
+fn reactors() -> &'static std::sync::Mutex<std::collections::HashMap<Id, Reactors>> {
     REACTORS.get_or_init(Default::default)
 }
 
@@ -663,7 +666,7 @@ pub(crate) fn reaction(added: bool, channel: Id, message: Id, user: Id, emoji: S
     let seq = next_frame_seq();
     let total = {
         let mut held = reactors().lock().unwrap_or_else(|p| p.into_inner());
-        let who = held.entry((message, emoji.clone())).or_default();
+        let who = held.entry(message).or_default().entry(emoji.clone()).or_default();
         if added { who.insert(user); } else { who.remove(&user); }
         who.len() as _
     };
@@ -720,11 +723,12 @@ pub(crate) fn message_row(message: Message, new: bool) -> WsServerMsg {
     };
     let (author_username, author_avatar, author_decoration) = author_of(&world, message.author);
     let mut reactions: Vec<(String, u32, bool)> = Vec::new();
+    let mut who = Reactors::new();
     for entry in message.reactions.iter() {
         reactions.push((entry.emoji.clone(), entry.users.len() as u32, entry.users.iter().any(move |u| *u == viewer)));
-        reactors().lock().unwrap_or_else(|p| p.into_inner())
-            .insert((message.id, entry.emoji.clone()), entry.users.iter().copied().collect());
+        who.insert(entry.emoji.clone(), entry.users.iter().copied().collect());
     }
+    reactors().lock().unwrap_or_else(|p| p.into_inner()).insert(message.id, who);
     let mut attachments: Vec<MessageAttachment> = Vec::new();
     for file in message.attachments.iter() {
         attachments.push(MessageAttachment {
