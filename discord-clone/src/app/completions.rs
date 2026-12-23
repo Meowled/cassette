@@ -171,7 +171,10 @@ impl Completions {
             "Enter" | "Tab" => self.take(&marked),
             "ArrowDown" => self.at.set((at + 1) % count),
             "ArrowUp" => self.at.set((at + count - 1) % count),
-            "Escape" => self.close(),
+            "Escape" => {
+                self.close();
+                popups::escape_used();
+            }
             _ => return KeyOutcome::Default,
         }
         KeyOutcome::PreventDefault

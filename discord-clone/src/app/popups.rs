@@ -13,7 +13,8 @@
 //!   Overlays with their own backdrop (the reaction picker, the profile card)
 //!   close themselves on an outside press.
 //! - **Escape** closes the open popup, or else the open dialog or settings
-//!   screen, or else the field that changes a message.
+//!   screen, or else the field that changes a message. A field that has a use
+//!   for it says so ([`escape_used`]), and then it closes none of these.
 //!
 //! A message's "⋯" menu is per row, so which row's menu is open lives in one
 //! shared signal ([`msg_menu`]) and each row gets a [`MenuHandle`] onto it.
@@ -29,6 +30,14 @@ thread_local! {
     /// Where the press was that opened the message menu; `None` when the
     /// message bar's button did.
     static MSG_MENU_AT: Cell<Option<(f32, f32)>> = const { Cell::new(None) };
+    /// A field had a use for the key that is being pressed.
+    static USED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// For the `on_key_down` of a field, which hears a key first: the Escape closed
+/// something of its own.
+pub(super) fn escape_used() {
+    USED.with(|used| used.set(true));
 }
 
 /// The shared "which message's ⋯ menu is open" signal (set up by [`build`]).
@@ -219,7 +228,8 @@ pub(super) fn build(s: &ShellState) -> PopupsParts {
     {
         let entries = entries(s);
         runtime_core::on_key(move |e| {
-            if e.phase != runtime_core::KeyPhase::Down || e.key != "Escape" {
+            let used = USED.with(Cell::take);
+            if used || e.phase != runtime_core::KeyPhase::Down || e.key != "Escape" {
                 return KeyOutcome::Default;
             }
             if let Some(entry) = entries.iter().find(|e| (e.open)()) {

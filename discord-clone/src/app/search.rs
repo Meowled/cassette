@@ -121,6 +121,9 @@ pub(super) fn search_box(server: Signal<Option<i64>>, server_name: String, on_ju
             KeyOutcome::PreventDefault
         }
         "Escape" => {
+            if results.get().is_some() {
+                popups::escape_used();
+            }
             results.set(None);
             KeyOutcome::PreventDefault
         }
