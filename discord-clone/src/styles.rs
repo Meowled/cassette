@@ -1318,6 +1318,7 @@ stylesheet! {
 }
 
 /// The space between toasts, and inside one.
+const TOAST_EDGE: f32 = 16.0;
 const TOAST_GAP: f32 = 8.0;
 const TOAST_PAD: f32 = 10.0;
 /// The size of a toast's first line, and of what stands beside and under it.
@@ -1331,12 +1332,18 @@ stylesheet! {
         base(_t) {
             position: Position::Absolute,
             top: 56.0,
-            left: 16.0,
-            right: 16.0,
+            left: TOAST_EDGE,
+            right: TOAST_EDGE,
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::FlexEnd,
             gap: TOAST_GAP,
             pointer_events: PointerEvents::None,
+        }
+        variant place {
+            #[default]
+            corner(_t) {}
+            // The settings have their close button in the corner.
+            settings(_t) { right: crate::settings_suite::CLOSE_COLUMN_PX + TOAST_EDGE }
         }
     }
 }

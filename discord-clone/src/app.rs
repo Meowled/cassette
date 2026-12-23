@@ -1231,7 +1231,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
             // `active_live_server` is None on a mock server).
             live_invite_region
             // New messages and confirmations, over every full-screen page.
-            Toasts()
+            Toasts(aside = rx!((notif_mode.get() || ss_open.get()) && !mobile::is_phone()))
             // Click-outside layer for open dropdowns, and the one-popup-at-a-
             // time rule (see `popups`).
             popup_catcher_el

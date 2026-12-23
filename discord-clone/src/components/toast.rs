@@ -13,14 +13,14 @@ use runtime_core::accessibility::Role;
 use runtime_core::animation::{AnimProp, AnimatedValue, TweenTo};
 use runtime_core::primitives::portal::ElementSide;
 use runtime_core::{
-    after_ms_detached, component, icon, pressable, reduce_motion, signal, ui, untrack, Element, IntoElement, Ref,
+    after_ms_detached, component, icon, pressable, reduce_motion, rx, signal, ui, untrack, Element, IntoElement, Ref,
     Signal, ViewHandle,
 };
 
 use crate::icon_button::{IconButton, IconButtonSize, Press};
 use crate::styles::{
-    ToastBody, ToastBox, ToastBoxKind, ToastFrom, ToastNote, ToastPlace, ToastStack, ToastText, ToastWho,
-    ToastWords,
+    ToastBody, ToastBox, ToastBoxKind, ToastFrom, ToastNote, ToastPlace, ToastStack, ToastStackPlace, ToastText,
+    ToastWho, ToastWords,
 };
 use crate::theme;
 
@@ -135,12 +135,14 @@ pub(crate) fn copy(text: String, said: &'static str) {
     );
 }
 
-/// The toasts that are showing, newest last.
+/// The toasts that are showing, newest last. With `aside` they leave the
+/// settings' close button free.
 #[component]
-pub(crate) fn Toasts() -> Element {
+pub(crate) fn Toasts(aside: bool) -> Element {
     let list = showing().expect("toast::install runs in app_shell");
+    let place = rx!(if aside.get() { ToastStackPlace::Settings } else { ToastStackPlace::Corner });
     ui! {
-        view(style = ToastStack()) {
+        view(style = ToastStack().place(place)) {
             for toast in list, key = toast.id {
                 ToastCard(toast = toast)
             }

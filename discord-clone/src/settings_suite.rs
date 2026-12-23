@@ -105,6 +105,9 @@ pub(crate) fn nav_id(label: &str) -> &'static str {
     }
 }
 
+/// The column at the right of a settings screen that holds its close button.
+pub(crate) const CLOSE_COLUMN_PX: f32 = 72.0;
+
 /// One group of related settings rows: a `BG_SECONDARY` card with a small
 /// uppercase muted title and 16px rhythm inside; cards stack at 16px gaps.
 /// The content column's grid unit for every settings pane.
@@ -1593,7 +1596,7 @@ pub(crate) fn settings_layout(nav: Vec<Element>, panel: Element, close: Option<R
                 // The ESC column: not on a phone, where the header's back arrow and the system Back close settings and the
                 // 72px column only narrowed every card.
                 view(style = move || StyleRules {
-                    width: Some(px(if crate::app::mobile::is_phone() { 0.0 } else { 72.0 })),
+                    width: Some(px(if crate::app::mobile::is_phone() { 0.0 } else { CLOSE_COLUMN_PX })),
                     overflow: Some(runtime_core::Overflow::Hidden),
                     flex_grow: Some(runtime_core::Tokenized::Literal(0.0)),
                     flex_shrink: Some(runtime_core::Tokenized::Literal(0.0)),
