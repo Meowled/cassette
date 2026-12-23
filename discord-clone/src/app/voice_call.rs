@@ -105,6 +105,20 @@ pub(super) fn leave(s: &ShellState) {
     }
 }
 
+/// Leave the call, or give up joining one, whose channel is gone. No roster
+/// says so.
+pub(super) fn leave_gone(s: &ShellState) {
+    let Some((server, channel)) = current(s.joining.peek(), s.joined_voice.peek()) else { return };
+    if !crate::backend::channel_gone(channel) {
+        return;
+    }
+    leave(s);
+    // When the whole server is gone, `start::told_servers` says that.
+    if crate::backend::in_server(server) {
+        crate::toast::failed("The voice channel is gone, so you left the call.");
+    }
+}
+
 /// Take over what the server says of who is in which call. It can take this
 /// account out of the one it is in here, as when the connection to it was
 /// lost. Answers whether it did.

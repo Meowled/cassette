@@ -450,6 +450,16 @@ pub fn channel_name(channel_id: i64) -> Option<String> {
     idea_chat::live::channel_name(channel_id)
 }
 
+/// Whether a channel was deleted, or the user is out of the server it is in.
+pub fn channel_gone(channel_id: i64) -> bool {
+    idea_chat::live::is_gone(&idea_chat::live::snapshot(), idea_chat::live::wire_of(channel_id))
+}
+
+/// Whether the user is in a server.
+pub fn in_server(server_id: i64) -> bool {
+    idea_chat::live::snapshot().spaces.contains_key(&idea_chat::live::wire_of(server_id))
+}
+
 /// How many members of a server are around.
 pub fn online_in(server_id: i64) -> usize {
     idea_chat::live::online_in(server_id)

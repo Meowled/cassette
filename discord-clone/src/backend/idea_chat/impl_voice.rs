@@ -225,14 +225,17 @@ impl CallApi for IdeaChatBackend {
     async fn leave_voice(channel_id: i64) -> Result<LeaveVoiceResult, ServerError> {
         // `was_in` is read from the state BEFORE the post, so the answer
         // says whether this caller was actually in that channel; a caller
-        // already out posts nothing.
+        // already out posts nothing. Of a channel that is gone the state has
+        // forgotten the call, but the server may count the caller in.
         let world = live::snapshot();
-        let was_in = was_in_of(call_channel_of(&world), channel_id);
+        let call = call_channel_of(&world);
+        let was_in = was_in_of(call, channel_id);
+        let forgotten = call.is_none() && live::is_gone(&world, live::wire_of(channel_id));
         let_go();
         // The microphone goes off with the press, not when the relay has
         // heard of it, which it never does once the link is lost.
         crate::backend::call_media::disconnect(channel_id).await;
-        if !was_in {
+        if !was_in && !forgotten {
             return Ok(LeaveVoiceResult { was_in });
         }
         match client::post("leave_call", Vec::new()).await {

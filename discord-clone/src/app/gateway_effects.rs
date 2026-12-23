@@ -473,6 +473,7 @@ pub(super) fn build(s: &ShellState) -> Element {
             if let Some(discord_server::server_settings::WsServerMsg::WhoIsOnline { people, .. }) = frame {
                 *presence_buf.borrow_mut() = people.iter().cloned().collect();
                 presence_rev.set(presence_rev.get() + 1);
+                voice_call::leave_gone(&shell);
                 // It comes with every fresh connection. Whoever left a call while there was none is still on the lists here.
                 if voice_call::heard_rosters(&shell, |all| *all = crate::backend::voice_rosters()) {
                     crate::toast::failed("The connection was lost, so you left the call.");
@@ -552,6 +553,7 @@ pub(super) fn build(s: &ShellState) -> Element {
             // A server was renamed, its icon set/cleared, a channel of it was
             // made, changed or deleted, or the user joined or left it.
             if let Some(discord_server::server_settings::WsServerMsg::ServerSettingsChanged { server_id, .. }) = frame {
+                voice_call::leave_gone(&shell);
                 start::server_changed(&shell, *server_id);
             }
             if let Some(discord_server::server_settings::WsServerMsg::ProfileChanged { user_id, .. }) = frame {

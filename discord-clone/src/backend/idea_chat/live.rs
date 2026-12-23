@@ -217,6 +217,12 @@ pub(crate) fn channel_name(channel_id: i64) -> Option<String> {
     snapshot().channels.get(&wire_of(channel_id)).map(|c| c.name.clone()).filter(|n| !n.is_empty())
 }
 
+/// Whether `channel` is gone from `world`: it was deleted, or the viewer is out of its server. A world without a viewer is
+/// empty, and says nothing.
+pub(crate) fn is_gone(world: &State, channel: Id) -> bool {
+    world.me.is_some() && !world.channels.contains_key(&channel)
+}
+
 /// What is unread in a channel or a direct conversation, from the live snapshot (see `impl_messages::unread_in`).
 pub(crate) fn unread_in(channel_id: i64) -> (i64, i64) {
     let wire = wire_of(channel_id);
@@ -1742,6 +1748,16 @@ mod tests {
     }
 
     #[test]
+    fn a_channel_that_a_known_world_lacks_is_gone() {
+        let mut world = State::default();
+        assert_eq!(is_gone(&world, uid(10)), false, "nothing is known yet");
+        world.me = Some(Me { user: person(1, "me"), email: String::new(), status: Status { presence: Presence::Online, text: None } });
+        assert_eq!(is_gone(&world, uid(10)), true);
+        world.channels.insert(uid(10), channel(10, ChannelKind::Voice, Some(uid(1))));
+        assert_eq!(is_gone(&world, uid(10)), false);
+    }
+
+    #[test]
     fn history_paging_tags_the_window_with_the_wire_id() {
         // `history(channel, Window::Before{id})`: the selector serde'd the
         // chat-api way (tag `at`), the id as a UUID string.
@@ -1812,9 +1828,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_message_in_a_direct_conversation_answers_the_dm_screens_frame() {
-        let channel = |id: u128, kind: ChannelKind, space: Option<Id>| Channel {
+    fn channel(id: u128, kind: ChannelKind, space: Option<Id>) -> Channel {
+        Channel {
             id: uid(id),
             kind,
             space,
@@ -1833,7 +1848,11 @@ mod tests {
             message_count: 0,
             created_by: uid(7),
             created_at: 0,
-        };
+        }
+    }
+
+    #[test]
+    fn a_message_in_a_direct_conversation_answers_the_dm_screens_frame() {
         let message = |channel: u128| Message {
             id: uid(100), channel: uid(channel), author: uid(7),
             kind: MessageKind::Text, body: "hello there".to_string(),
