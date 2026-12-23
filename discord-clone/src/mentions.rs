@@ -363,28 +363,61 @@ pub fn mentions_me(message_id: i64) -> bool {
     with(|c| c.mentions_me.contains(&message_id))
 }
 
-/// What `@` can complete to: members, then `everyone` / `here`, then roles
-/// (only the mentionable ones unless the user may mention everyone).
-pub fn completion_pool() -> Vec<String> {
-    let everyone = can_mention_everyone();
-    with(|c| {
-        let mut out: Vec<String> = c.users.iter().map(|(_, n)| n.clone()).collect();
-        out.sort_by_key(|n| n.to_lowercase());
-        out.push("everyone".into());
-        out.push("here".into());
-        out.extend(c.roles.roles.iter().filter(|r| everyone || r.mentionable).map(|r| r.name.clone()));
-        out
-    })
+/// Something an `@` can name.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Mentionable {
+    /// A member, by handle.
+    Member(String),
+    Everyone,
+    /// Everyone who is online.
+    Here,
+    Role(String),
 }
 
-/// What a completion is, for the dropdown's hint: `None` for a member.
-pub fn completion_hint(name: &str) -> Option<String> {
-    match name {
-        "everyone" => Some("Notify everyone in this server".into()),
-        "here" => Some("Notify everyone online".into()),
-        _ if with(|c| c.roles.roles.iter().any(|r| r.name == name)) => Some("Role".into()),
-        _ => Some(crate::auth::shown_name(name)).filter(|shown| shown != name),
+impl Mentionable {
+    /// What stands after the `@`.
+    pub fn name(&self) -> &str {
+        match self {
+            Mentionable::Member(name) | Mentionable::Role(name) => name,
+            Mentionable::Everyone => "everyone",
+            Mentionable::Here => "here",
+        }
     }
+
+    /// Whether a word that begins like this can become this name. Somebody is
+    /// found by the name that shows as well as by the handle.
+    pub fn begins_with(&self, start: &str) -> bool {
+        let start = start.to_lowercase();
+        let shown = match self {
+            Mentionable::Member(handle) => crate::auth::shown_name(handle).to_lowercase(),
+            _ => String::new(),
+        };
+        self.name().to_lowercase().starts_with(&start) || shown.starts_with(&start)
+    }
+}
+
+/// What `@` can complete to: members, then `everyone` / `here`, then roles
+/// (only the mentionable ones unless the user may mention everyone). Roles
+/// can share a name, which is all that an `@` says of them, so it is there
+/// once.
+pub fn completion_pool() -> Vec<Mentionable> {
+    let everyone = can_mention_everyone();
+    with(|c| {
+        let mut members: Vec<&String> = c.users.iter().map(|(_, handle)| handle).collect();
+        members.sort_by_key(|handle| handle.to_lowercase());
+        let mut roles: Vec<&String> = Vec::new();
+        for role in c.roles.roles.iter().filter(|r| everyone || r.mentionable) {
+            if !roles.contains(&&role.name) {
+                roles.push(&role.name);
+            }
+        }
+        members
+            .into_iter()
+            .map(|handle| Mentionable::Member(handle.clone()))
+            .chain([Mentionable::Everyone, Mentionable::Here])
+            .chain(roles.into_iter().map(|name| Mentionable::Role(name.clone())))
+            .collect()
+    })
 }
 
 /// The user ids of the active server's members.
@@ -602,25 +635,20 @@ mod tests {
     #[test]
     fn the_completion_pool_lists_members_then_channels_then_roles() {
         with_ctx(|| {
-            let pool = completion_pool();
-            assert_eq!(pool[0], "ada");
-            assert_eq!(pool[1], "bob");
-            assert_eq!(pool[2], "everyone");
-            assert_eq!(pool[3], "here");
-            // The signed-in user may mention everyone, so the role joins too.
-            assert_eq!(pool[4], "r10");
-            assert_eq!(pool.len(), 5);
+            // The signed-in user may mention everyone, so the roles join too.
+            // Two have one name.
+            with(|c| c.roles.roles.extend([role(11, 4), CustomRole { name: "r10".into(), ..role(12, 3) }]));
+            let names: Vec<String> = completion_pool().iter().map(|m| m.name().to_string()).collect();
+            assert_eq!(names, ["ada", "bob", "everyone", "here", "r10", "r11"]);
         });
     }
 
     #[test]
-    fn completion_hints_describe_channels_and_roles_only() {
-        with_ctx(|| {
-            assert_eq!(completion_hint("everyone").as_deref(), Some("Notify everyone in this server"));
-            assert_eq!(completion_hint("here").as_deref(), Some("Notify everyone online"));
-            assert_eq!(completion_hint("r10").as_deref(), Some("Role"));
-            // A member with no display name gets no hint.
-            assert_eq!(completion_hint("ada"), None);
-        });
+    fn a_word_finds_a_member_by_either_name() {
+        let ada = Mentionable::Member("al1815".into());
+        crate::auth::remember_people([("al1815".to_string(), crate::auth::Person { display_name: Some("Ada".into()), ..Default::default() })]);
+        assert!(ada.begins_with("") && ada.begins_with("AL") && ada.begins_with("ad"));
+        assert!(!ada.begins_with("1815"));
+        assert!(Mentionable::Everyone.begins_with("ev") && !Mentionable::Here.begins_with("ev"));
     }
 }

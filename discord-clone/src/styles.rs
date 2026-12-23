@@ -1993,6 +1993,128 @@ stylesheet! {
     }
 }
 
+/// The size of the picture at the start of a line to pick, and the space
+/// between what stands in the line.
+pub const PICK_FACE_PX: f32 = 24.0;
+const PICK_GAP: f32 = 8.0;
+
+stylesheet! {
+    /// One line of a list to pick from.
+    pub PickLine<()> {
+        base(_t) {
+            height: 36.0,
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            gap: PICK_GAP,
+            padding_horizontal: PICK_GAP,
+            border_radius: 4.0,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        variant fill {
+            #[default]
+            rest(_t) {}
+            lit(_t) { background: col(theme::BG_HOVER) }
+            marked(_t) { background: col(theme::BG_SELECTED) }
+        }
+        // For a thumb.
+        variant tall {
+            #[default]
+            no(_t) {}
+            yes(_t) { height: 44.0 }
+        }
+        state pressed(_t) {
+            background: col(theme::BG_SELECTED),
+        }
+    }
+}
+
+stylesheet! {
+    /// What a [`PickLine`] is called. A long name ends in "…".
+    pub PickName<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            min_width: 0.0,
+            max_lines: 1u32,
+            font_size: 14.0,
+            font_weight: FontWeight::Medium,
+            color: col(theme::TEXT_STRONG),
+        }
+    }
+}
+
+stylesheet! {
+    /// The small print at the end of a [`PickLine`].
+    pub PickNote<()> {
+        base(_t) {
+            max_lines: 1u32,
+            font_size: 13.0,
+            color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
+stylesheet! {
+    /// The round sign of a [`PickLine`] that is about nobody in particular.
+    pub PickSign<()> {
+        base(_t) {
+            width: PICK_FACE_PX,
+            height: PICK_FACE_PX,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            border_radius: PICK_FACE_PX / 2.0,
+            background: col(theme::BG_TERTIARY),
+        }
+    }
+}
+
+stylesheet! {
+    /// Where the list of completions stands: right over the message box and
+    /// whatever is attached to it.
+    pub CompletionAnchor<()> {
+        base(_t) {
+            position: Position::Relative,
+            height: 0.0,
+            flex_shrink: 0.0,
+            // Over the marks that float on the messages.
+            z_index: 10,
+        }
+    }
+}
+
+stylesheet! {
+    pub CompletionPanel<()> {
+        base(_t) {
+            position: Position::Absolute,
+            left: 0.0,
+            right: 0.0,
+            bottom: PICK_GAP,
+            flex_direction: FlexDirection::Column,
+            padding: PICK_GAP,
+            border_radius: 8.0,
+            background: col(theme::BG_SECONDARY),
+            shadow: Shadow { x: 0.0, y: 2.0, blur: 12.0, color: col(theme::SHADOW) },
+        }
+    }
+}
+
+stylesheet! {
+    /// The line over the completions: what they are, and for which word.
+    pub CompletionHeading<()> {
+        base(_t) {
+            padding_horizontal: PICK_GAP,
+            padding_top: 2.0,
+            padding_bottom: 6.0,
+            font_size: LIST_HEADING_PX,
+            font_weight: FontWeight::SemiBold,
+            color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
 const ENTRY_GAP: f32 = 12.0;
 
 stylesheet! {

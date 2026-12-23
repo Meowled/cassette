@@ -2,11 +2,11 @@
 //! through `ShellState`; returns the elements the final layout places.
 
 use super::*;
+use super::completions::{CompletionList, Completions};
 use crate::gif_picker::{GifPicker, gif_button};
 use crate::icon_button::{Glyph, IconButton, IconButtonSize};
 use crate::staged_files::StagedFiles;
 use crate::sticker_picker::{StickerPicker, StickerButton};
-use crate::emoji_autocomplete::EmojiSuggestion;
 
 /// The composer text area's starting field height (px) — the height the
 /// single-line input used, so the bar's proportions do not change.
@@ -51,47 +51,6 @@ pub(crate) fn enter_action(ev: &KeyEvent) -> EnterAction {
     }
 }
 
-/// One row in the @mention autocomplete dropdown: the name, an optional
-/// completion hint, highlighted when `hi` matches, and a touch that applies
-/// the suggestion. Keyed by username in the caller's loop: the dropdown
-/// reorders as the query narrows.
-fn suggestion_row(i: i64, name: String, hi: i64, apply_touch: Rc<dyn Fn(&str)>) -> Element {
-    let on = i == hi;
-    let hint = crate::mentions::completion_hint(name.as_str());
-    let n = name.clone();
-    ui! {
-        view(style = StyleRules {
-            height: Some(px(34.0)),
-            padding_left: Some(px(14.0)),
-            padding_right: Some(px(14.0)),
-            background: Some(col(if on { BG_ACTIVE } else { "transparent" })),
-            flex_direction: Some(FlexDirection::Row),
-            align_items: Some(AlignItems::Center),
-            ..Default::default()
-        }) {
-            text(style = StyleRules {
-                font_size: Some(px(14.0)),
-                color: Some(col(if on { TEXT } else { TEXT_CHANNEL })),
-                ..Default::default()
-            }) { format!("@{}", name) }
-            view(style = StyleRules { flex_grow: Some(grow(1.0)), ..Default::default() }) {}
-            if let Some(h) = hint {
-                text(style = StyleRules {
-                    font_size: Some(px(12.0)),
-                    color: Some(col(TEXT_MUTED)),
-                    ..Default::default()
-                }) { h.to_string() }
-            }
-        }
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
-                (apply_touch)(n.as_str());
-            }
-            TouchResponse::CONSUMED
-        })
-    }
-}
-
 pub(super) struct ComposerParts {
     pub(super) composer_area: Element,
 }
@@ -121,7 +80,7 @@ fn composer_bar() -> StyleRules {
 }
 
 pub(super) fn build(s: &ShellState) -> ComposerParts {
-    let ShellState { active_live_channel, attach_busy, attach_error, attach_next_key, composer, emoji_open, gif_open, live_channels, live_messages, loaded, pending_attachment, reply_ctx, reply_target, .. } = s.clone();
+    let ShellState { active_live_channel, attach_busy, attach_error, attach_next_key, composer, emoji_open, gif_open, live_channels, loaded, pending_attachment, reply_ctx, reply_target, .. } = s.clone();
     // --- composer --------------------------------------------------------
     // The composer input is a real multi-line text area: it fills the middle
     // of the bar, transparent so the bar's own background reads as one
@@ -202,79 +161,10 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
         Some(format!("Message #{name}"))
     });
 
-    // --- @-mention autocomplete (live mode) ------------------------------
-    // Pure client-side: typing `@<prefix>` in the composer opens a dropdown
-    // of the active server's members whose name starts with the prefix
-    // (case-insensitive). The roster is derived from the already-buffered
-    // gateway messages (every distinct author label that has posted) — no
-    // backend call. `ac` mirrors the active query + highlight so both the key
-    // handler and the dropdown's click handler can share it (the closures
-    // must all be `Fn`).
-    let ac: Rc<RefCell<(String, i64)>> = Rc::new(RefCell::new((String::new(), 0)));
-    let suggestions: Signal<Vec<String>> = signal(Vec::new());
-    let ac_hi: Signal<i64> = signal(0);
-    let ac_sugg = suggestions.clone();
-    let ac_hi_sig = ac_hi.clone();
-    let ac_state = ac.clone();
-    let composer_sig = composer.clone();
-    let live_channels_sig = live_channels.clone();
-    let live_messages_sig = live_messages.clone();
-    // Recompute the filtered suggestion list from the current composer text +
-    // active server roster, and reset the highlight to 0. Held in an `Rc` so
-    // `update_on_type` can share it (closures are not `Clone`, `Rc` is `Copy`).
-    let recompute = Rc::new(move || {
-        let text = composer_sig.get();
-        let q = mention_active_query(&text);
-        let (members, list) = match &q {
-            None => (String::new(), Vec::new()),
-            Some(q) => {
-                let members = if crate::mentions::server_id().is_some() {
-                    crate::mentions::completion_pool()
-                } else {
-                    live_member_roster(&live_channels_sig.get(), &live_messages_sig.borrow())
-                };
-                let list = filter_members(q, members);
-                (q.clone(), list)
-            }
-        };
-        *ac_state.borrow_mut() = (members.clone(), 0);
-        ac_hi_sig.set(0);
-        ac_sugg.set(list);
-    });
-    let recompute2 = recompute.clone();
-    // --- :emoji: autocomplete (live mode) --------------------------------
-    // The same machinery as the @-mention dropdown above: `update_on_type`
-    // recomputes from the composer text, the pure context scan
-    // (`emoji_autocomplete::shortcode_context`) decides whether the text ends
-    // with an open `:shortcode` token (not `10:30`, not inside a URL or code),
-    // and the popup (`emoji_ac_el` below) is the mention dropdown's
-    // absolutely-positioned list. The active server's custom emoji come first
-    // and are marked; built-ins come from `emoji_data`. Plain signals — the
-    // key handler, the rows and the popup all read the same handles.
-    let emoji_query: Signal<String> = signal(String::new());
-    let emoji_sugg: Signal<Vec<EmojiSuggestion>> = signal(Vec::new());
-    let emoji_hi: Signal<i64> = signal(0);
-    let emoji_composer_sig = composer.clone();
-    // Recompute the suggestion rows from the current composer text and reset
-    // the highlight, exactly like the mention `recompute` above.
-    let emoji_recompute = Rc::new(move || {
-        let text = emoji_composer_sig.get();
-        let (query, list) = match crate::emoji_autocomplete::shortcode_context(&text) {
-            None => (String::new(), Vec::new()),
-            Some(q) => {
-                let list =
-                    crate::emoji_autocomplete::suggestions(&q, &crate::custom_emoji::list());
-                (q, list)
-            }
-        };
-        emoji_query.set(query);
-        emoji_hi.set(0);
-        emoji_sugg.set(list);
-    });
-    let emoji_recompute2 = emoji_recompute.clone();
-    // Each channel has its own draft. The lists that complete a word, and what
-    // was wrong with a file, belong to the draft that goes away.
-    let ac_drafts = ac.clone();
+    // What can complete the word being written.
+    let completions = Completions::of(composer);
+    // Each channel has its own draft. The completions, and what was wrong with
+    // a file, belong to the draft that goes away.
     let field: Ref<TextAreaHandle> = Ref::new();
     drafts::keep(
         active_live_channel,
@@ -286,237 +176,23 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
             reply_ctx.set(quoted);
             pending_attachment.set(draft.files);
             attach_error.set(String::new());
-            *ac_drafts.borrow_mut() = (String::new(), 0);
-            suggestions.set(Vec::new());
-            emoji_query.set(String::new());
-            emoji_sugg.set(Vec::new());
+            completions.close();
         },
         move || {
             field.with(|field| field.focus());
         },
     );
-    // Update on every keystroke: recompute from the (already-updated) value, and
-    // tell the others in the channel.
+    // On every keystroke. It also tells the others in the channel.
     let update_on_type = move |s: String| {
         typing::announce(active_live_channel.get(), &s);
-        composer_sig.set(s);
-        (recompute2)();
-        (emoji_recompute2)();
+        composer.set(s);
+        completions.typed();
     };
-    // Select a suggestion: replace the partial `@partial` with
-    // `@fullusername ` (truncating at the active `@`) and close the dropdown.
-    // Held in an `Rc` so both the key handler and the row click handler can
-    // share it. Rc is Clone but NOT Copy, so each `move` closure that needs
-    // its own handle gets a fresh `.clone()` from the original `ac`/`apply`
-    // right before capture -- the earlier `ac_state` binding above was
-    // already consumed by `recompute`'s closure.
-    let ac_state = ac.clone();
-    let apply = Rc::new(move |username: &str| {
-        let mut text = composer_sig.get();
-        if let Some(at) = text.rfind('@') {
-            text.truncate(at);
-        }
-        text.push('@');
-        text.push_str(username);
-        text.push(' ');
-        composer_sig.set(text);
-        *ac_state.borrow_mut() = (String::new(), 0);
-        ac_hi_sig.set(0);
-        ac_sugg.set(Vec::new());
-    });
-    // Layered key handler: while the dropdown is open, Enter/Tab select the
-    // highlighted suggestion (swallowing the key so it does NOT send the
-    // message), arrows move the highlight, and Escape closes; everything else
-    // falls through to the platform default (which still routes Enter to send
-    // when the dropdown is closed).
-    let ac_state = ac.clone();
-    let apply_for_key = apply.clone();
-    let ac_key = move |ev: &KeyEvent| {
-        let (q, hi) = ac_state.borrow().clone();
-        let open = !q.is_empty() || !ac_sugg.get().is_empty();
-        if !open {
-            return KeyOutcome::Default;
-        }
-        match ev.key.as_str() {
-            // Shift+Enter is the newline key even while the list is open:
-            // only plain Enter (and Tab) act on the suggestion list.
-            "Enter" if ev.shift => KeyOutcome::Default,
-            "Enter" | "Tab" => {
-                let list = ac_sugg.get().clone();
-                match list.get(hi as usize) {
-                    Some(u) => {
-                        (apply_for_key)(u.as_str());
-                        KeyOutcome::PreventDefault
-                    }
-                    None => {
-                        // Highlight out of range: close the dropdown and let
-                        // Enter send (Tab: swallow).
-                        *ac_state.borrow_mut() = (String::new(), 0);
-                        ac_hi_sig.set(0);
-                        ac_sugg.set(Vec::new());
-                        if ev.key == "Tab" {
-                            KeyOutcome::PreventDefault
-                        } else {
-                            KeyOutcome::Default
-                        }
-                    }
-                }
-            }
-            "ArrowDown" | "ArrowUp" => {
-                let count = ac_sugg.get().len() as i64;
-                if count > 0 {
-                    let n = if ev.key == "ArrowDown" {
-                        (hi + 1) % count
-                    } else {
-                        (hi - 1 + count) % count
-                    };
-                    ac_state.borrow_mut().1 = n;
-                    ac_hi_sig.set(n);
-                }
-                KeyOutcome::PreventDefault
-            }
-            "Escape" => {
-                *ac_state.borrow_mut() = (String::new(), 0);
-                ac_hi_sig.set(0);
-                ac_sugg.set(Vec::new());
-                KeyOutcome::PreventDefault
-            }
-            _ => KeyOutcome::Default,
-        }
-    };
-    // The dropdown element: absolutely positioned above the composer input,
-    // showing only when there is an active query with matching members.
-    let ac_render = ac.clone();
-    let ac_hi_r = ac_hi.clone();
-    let ac_el = switch(
-        move || suggestions.get(),
-        move |list: &Vec<String>| {
-            let apply_touch = apply.clone();
-            let q = ac_render.borrow().0.clone();
-            let hi = ac_hi_r.get();
-            if q.is_empty() {
-                return ui! {
-                    view(style = StyleRules { height: Some(px(0.0)), ..Default::default() }) {}
-                };
-            }
-            ui! {
-                view(style = StyleRules {
-                    position: Some(Position::Absolute),
-                    left: Some(px(16.0)),
-                    right: Some(px(16.0)),
-                    bottom: Some(px(60.0)),
-                    max_height: Some(px(190.0)),
-                    background: Some(col(BG_SIDEBAR)),
-                    overflow: Some(Overflow::Hidden),
-                    ..rounded(8.0)
-                }) {
-                    scroll_view(style = StyleRules {
-                        flex_grow: Some(grow(1.0)),
-                        ..Default::default()
-                    }) {
-                        // Keyed on the suggestion username: the list reorders
-                        // as the query narrows, so rows must track names.
-                        for (i, name) in list.iter().enumerate(), key = name.clone() {
-                            { suggestion_row(i as i64, name.clone(), hi, apply_touch.clone()) }
-                        }
-                    }
-                }
-            }
-        },
-    );
-
-    // --- :emoji: autocomplete wiring ---------------------------------------
-    // Selecting a row replaces the open `:partial` with the emoji and closes
-    // the list. While the list is open the shortcode run reaches the end of
-    // the text, so the opening colon is the LAST one in the text — the same
-    // `rfind` truncation the @-mention `apply` does on the last `@`.
-    let emoji_composer_apply = composer.clone();
-    let emoji_apply = Rc::new(move |insertion: String| {
-        let mut text = emoji_composer_apply.get();
-        if let Some(colon) = text.rfind(':') {
-            text.truncate(colon);
-        }
-        text.push_str(&insertion);
-        emoji_composer_apply.set(text);
-        emoji_query.set(String::new());
-        emoji_hi.set(0);
-        emoji_sugg.set(Vec::new());
-    });
-    // Layered key handler, mirroring `ac_key`: while the list is open,
-    // Enter/Tab insert the highlighted row (swallowing the key so it does NOT
-    // send), arrows move the highlight, Escape closes; Shift+Enter stays the
-    // newline key. When the list is closed everything falls through, so a
-    // plain Enter still sends the message.
-    let emoji_query_key = emoji_query.clone();
-    let emoji_sugg_key = emoji_sugg.clone();
-    let emoji_hi_key = emoji_hi.clone();
-    let emoji_apply_key = emoji_apply.clone();
-    let emoji_ac_key = move |ev: &KeyEvent| {
-        let open = !emoji_query_key.get().is_empty() || !emoji_sugg_key.get().is_empty();
-        if !open {
-            return KeyOutcome::Default;
-        }
-        match ev.key.as_str() {
-            "Enter" if ev.shift => KeyOutcome::Default,
-            "Enter" | "Tab" => {
-                let hi = emoji_hi_key.get();
-                let list = emoji_sugg_key.get().clone();
-                match list.get(hi as usize) {
-                    Some(s) => {
-                        (emoji_apply_key)(s.insertion());
-                        KeyOutcome::PreventDefault
-                    }
-                    None => {
-                        // Highlight out of range: close the list and let
-                        // Enter send (Tab: swallow).
-                        emoji_query_key.set(String::new());
-                        emoji_hi_key.set(0);
-                        emoji_sugg_key.set(Vec::new());
-                        if ev.key == "Tab" {
-                            KeyOutcome::PreventDefault
-                        } else {
-                            KeyOutcome::Default
-                        }
-                    }
-                }
-            }
-            "ArrowDown" | "ArrowUp" => {
-                let count = emoji_sugg_key.get().len() as i64;
-                if count > 0 {
-                    let hi = emoji_hi_key.get();
-                    let n = if ev.key == "ArrowDown" {
-                        (hi + 1) % count
-                    } else {
-                        (hi - 1 + count) % count
-                    };
-                    emoji_hi_key.set(n);
-                }
-                KeyOutcome::PreventDefault
-            }
-            "Escape" => {
-                emoji_query_key.set(String::new());
-                emoji_hi_key.set(0);
-                emoji_sugg_key.set(Vec::new());
-                KeyOutcome::PreventDefault
-            }
-            _ => KeyOutcome::Default,
-        }
-    };
-    // The popup element: the mention dropdown's machinery (absolute list
-    // above the composer, rows keyed by their content, the shared `apply` on
-    // tap), switched on query + highlight + list so every rebuild reads
-    // current state.
-    let emoji_ac_el = crate::emoji_autocomplete::dropdown(
-        emoji_query.clone(),
-        emoji_hi.clone(),
-        emoji_sugg.clone(),
-        emoji_apply.clone(),
-    );
 
     // --- files and pickers -----------------------------------------------
     // The staged files are a row over the input (`StagedFiles`), and the
     // pickers float over it: both are siblings of the input inside the same
-    // `Position::Relative` ancestor that holds `ac_el`.
+    // `Position::Relative` ancestor.
 
     // Attach flow: open the file picker (multi-image) and stage every picked
     // file through `stage_attachment` — the SAME validate + encode the
@@ -695,25 +371,10 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
         },
     );
 
-    // Layer the autocomplete key handler in front of the send (`on_enter`)
-    // handler: autocomplete runs first and returns `Default` whenever the
-    // dropdown is closed, so the send path still receives the key otherwise.
-    let ac_key2 = ac_key.clone();
-    let emoji_key2 = emoji_ac_key.clone();
-    let send_enter = on_enter.clone();
-    let composer_key = move |ev: &KeyEvent| {
-        let r = (ac_key2)(ev);
-        if r != KeyOutcome::Default {
-            return r;
-        }
-        // The emoji autocomplete layers between the mention dropdown and
-        // send: it only acts while its own list is open, so a plain Enter
-        // still sends the message when it is closed.
-        let r = (emoji_key2)(ev);
-        if r != KeyOutcome::Default {
-            return r;
-        }
-        (send_enter)(ev)
+    // While something is offered, the list has the first say about a key.
+    let composer_key = move |ev: &KeyEvent| match completions.key(ev) {
+        KeyOutcome::Default => on_enter(ev),
+        taken => taken,
     };
 
     // The composer input is a real multi-line text area: a modified Enter
@@ -773,6 +434,7 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
             flex_direction: Some(FlexDirection::Column),
             ..Default::default()
         }) {
+            CompletionList(of = completions)
             // "Replying to <author>: <snippet>" strip: shows while a
             // message's Reply action is active (the per-row action bar
             // sets `reply_ctx`), directly above the composer. Its "×"
@@ -783,11 +445,6 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
             emoji_popover
             gif_popover
             sticker_popover
-            ac_el
-            // :emoji: autocomplete: the suggestion list above the composer,
-            // shown only while an open `:shortcode` token is at the end of
-            // the text (same absolute-positioned machinery as `ac_el`).
-            emoji_ac_el
             // Slash-command autocomplete: shown only while the composer
             // text actually starts with "/" (a real slash command is
             // being typed), not on every render. `composer` is the

@@ -46,13 +46,16 @@ use crate::hint::{Hint, HintPlace};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::message_scroller::{Follow, MessageScroller};
 use crate::missing_messages::MissingMessages;
+use crate::pick_row::PickRow;
 use crate::presence_dot::PresenceDot;
 use crate::skeleton::{Skeleton, SkeletonKind};
 use crate::sticker_picker::{StickerPicker, StickerButton};
 use crate::typing_indicator::TypingIndicator;
 use crate::unsent_message::UnsentMessage;
 use crate::style_helpers::{col, pct, px, section_label, rounded};
-use crate::styles::{HomeRow, HomeRowFill, HomeRowName, HomeRowNameTone, HomeRowTall, HomeRowTexts};
+use crate::styles::{
+    HomeRow, HomeRowFill, HomeRowName, HomeRowNameTone, HomeRowTall, HomeRowTexts, PickName, PICK_FACE_PX,
+};
 
 // --- palette -----------------------------------------------------------------
 // The same Discord dark palette as `app.rs` / `dm_view.rs`, kept local so the
@@ -151,44 +154,27 @@ fn dm_matches(candidates: &[(i64, String)], query: &str, limit: usize) -> Vec<(i
         .collect()
 }
 
-/// One search result row: avatar chip, name, and a tap that opens that
-/// person's DM.
-fn live_dm_result_row(
-    user_id: i64,
-    name: String,
-    live_dms: Signal<Vec<Dm>>,
-    active: Signal<Option<i64>>,
-    msgs: DmHistory,
-    query: Signal<String>,
-    friends_open: Signal<bool>,
+/// Somebody the search found. A press opens the conversation with them.
+#[component]
+fn FoundPerson(
+    #[prop(static)] user_id: i64,
+    #[prop(static)] name: String,
+    #[prop(required)] live_dms: Signal<Vec<Dm>>,
+    #[prop(required)] active: Signal<Option<i64>>,
+    #[prop(required)] msgs: DmHistory,
+    #[prop(required)] query: Signal<String>,
+    #[prop(required)] friends_open: Signal<bool>,
 ) -> Element {
+    let open = move || {
+        // The conversation takes the place of the friends page.
+        open_dm_with(user_id, live_dms, active, msgs.clone(), move || friends_open.set(false));
+        query.set(String::new());
+    };
     ui! {
-        view(style = StyleRules {
-            height: Some(px(34.0)),
-            flex_direction: Some(FlexDirection::Row),
-            align_items: Some(AlignItems::Center),
-            gap: Some(px(8.0)),
-            padding_left: Some(px(6.0)),
-            padding_right: Some(px(6.0)),
-            ..rounded(4.0)
-        }, test_id = "live-dm-find-result") {
-            { crate::avatar_chip::avatar_chip(name.as_str(), theme::ACCENT, 24.0) }
-            text(style = StyleRules {
-                font_size: Some(px(14.0)),
-                color: Some(col(theme::TEXT_STRONG)),
-                ..Default::default()
-            }) { crate::auth::shown_name(&name) }
+        PickRow(test_id = "live-dm-find-result", on_press = open) {
+            { crate::avatar_chip::avatar_chip(&name, theme::ACCENT, PICK_FACE_PX) }
+            text(style = PickName()) { crate::auth::shown_name(&name) }
         }
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
-                // Starting a DM from search means the user wanted
-                // the conversation, so the Friends panel (if open)
-                // closes and the DM takes the main area.
-                open_dm_with(user_id, live_dms, active, msgs.clone(), move || friends_open.set(false));
-                query.set(String::new());
-            }
-            TouchResponse::CONSUMED
-        })
     }
 }
 
@@ -238,7 +224,15 @@ fn live_dm_find_row(
                         ..Default::default()
                     }) {
                         for (user_id, name) in found, key = user_id {
-                            { live_dm_result_row(user_id, name.clone(), live_dms, active, msgs.clone(), query, friends_open) }
+                            FoundPerson(
+                                user_id = user_id,
+                                name = name,
+                                live_dms = live_dms,
+                                active = active,
+                                msgs = msgs.clone(),
+                                query = query,
+                                friends_open = friends_open,
+                            )
                         }
                     }
                 }

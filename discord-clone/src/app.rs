@@ -91,7 +91,6 @@ pub(crate) use message_view::*;
 mod reactions_ui;
 use reactions_ui::*;
 mod member_panels;
-use member_panels::*;
 mod user_panel;
 use user_panel::*;
 mod login_screen;
@@ -131,6 +130,7 @@ pub(crate) fn jump_target() -> Option<i64> {
 }
 mod search;
 mod composer;
+mod completions;
 mod member_list;
 mod overlays;
 pub(crate) mod mobile;
@@ -139,7 +139,6 @@ pub(crate) mod mobile;
 const BG_RAIL: &str = theme::BG_TERTIARY;
 const BG_SIDEBAR: &str = theme::BG_SECONDARY;
 const BG_MAIN: &str = theme::BG_PRIMARY;
-const BG_ACTIVE: &str = theme::BG_SELECTED;
 /// Discord's row hover colour (lighter than `#2b2d31`, darker than active).
 const BG_HOVER: &str = theme::BG_HOVER;
 /// Discord's elevated surface — one step above `BG_MAIN`, for the channel
@@ -390,31 +389,6 @@ pub fn app() -> Element {
             login_screen(authed, busy)
         }}
     }
-}
-
-// --- @-mention autocomplete helpers (pure) --------------------------------
-// These are `&`-free, no-capture functions so the autocomplete closures in
-// `app_shell` can be `Fn` (callable from both the composer's `on_key_down` and
-// the dropdown rows' `on_touch`). They operate on explicit args, never on
-// captured locals.
-
-/// The active `@`-mention token in the input: the text after the LAST `@`
-/// that is immediately followed by a non-whitespace run (e.g. `"hi @jo"` ->
-/// `Some("jo")`, `"hi @ "` -> `None`). `None` means there is no active mention
-/// token — the signal that a space has closed the dropdown.
-fn mention_active_query(text: &str) -> Option<String> {
-    let bytes = text.as_bytes();
-    let at = bytes.iter().rposition(|&b| b == b'@')?;
-    let after = &text[at + 1..];
-    if after.is_empty() {
-        return Some(String::new());
-    }
-    for b in after.bytes() {
-        if b.is_ascii_whitespace() {
-            return None;
-        }
-    }
-    Some(after.to_string())
 }
 
 thread_local! {

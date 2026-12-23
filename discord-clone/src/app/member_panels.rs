@@ -1,39 +1,10 @@
-//! The names a mention can be completed with, and the small menu under a row (a channel's, a category's).
+//! The small menu under a row (a channel's, a category's).
 //! Split out of `app.rs`; `use super::*` keeps app.rs's imports and shared
 //! colors/helpers in scope.
 
 use crate::menu::MenuItem;
 use super::*;
 use runtime_core::primitives::portal::ViewportRect;
-
-/// The active live server's member roster: the distinct author labels that have
-/// posted in any of its channels (from the already-buffered gateway messages).
-/// No backend call — pure reuse of the data the client already holds. If no
-/// channel is open yet (no frames buffered) and nothing has posted, fall back
-/// to the signed-in user's own label so `@` still has a match.
-pub(super) fn live_member_roster(
-    live_channels: &[crate::servers::ChannelSummary],
-    live_messages: &HashMap<i64, Vec<LiveMsg>>,
-) -> Vec<String> {
-    let mut names: Vec<String> = Vec::new();
-    for c in live_channels {
-        if let Some(msgs) = live_messages.get(&c.id) {
-            for (_mid, _aid, author, _body, _ts, _edited, _reply_to) in msgs {
-                if !names.contains(author) {
-                    names.push(author.clone());
-                }
-            }
-        }
-    }
-    if names.is_empty() {
-        let my = crate::auth::CURRENT_USER_ID.load(std::sync::atomic::Ordering::SeqCst);
-        if my != 0 {
-            names.push(format!("user {}", my));
-        }
-    }
-    names.sort();
-    names
-}
 
 /// Whether a measured row rect is a usable menu anchor: a node that is
 /// detached, hidden or not yet laid out measures zero in BOTH dimensions
@@ -114,13 +85,4 @@ pub(super) fn action_menu(
             }
         }
     }
-}
-
-/// Case-insensitive prefix filter on the roster for the autocomplete dropdown.
-pub(super) fn filter_members(q: &str, members: Vec<String>) -> Vec<String> {
-    let q = q.to_lowercase();
-    members
-        .into_iter()
-        .filter(|m| m.to_lowercase().starts_with(&q) || crate::auth::shown_name(m).to_lowercase().starts_with(&q))
-        .collect()
 }

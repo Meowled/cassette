@@ -1,24 +1,15 @@
 //! `emoji_autocomplete` — `:shortcode:` completion for the message composer.
 //!
-//! The pure half (`shortcode_context`, `suggestions`) decides when the
-//! composer text ends with an open `:shortcode` token and which emoji match
-//! it; the UI half (`dropdown`) is the @-mention dropdown's machinery from
-//! `app/composer.rs` (an absolutely-positioned rounded list above the
-//! composer, rows keyed by their content, a shared apply on tap): at most
-//! eight rows, the active server's custom emoji first and marked. Times like
-//! `10:30`, a colon inside a URL, or a colon inside an inline code span or
-//! fenced block open nothing.
+//! `shortcode_context` decides when the composer text ends with an open
+//! `:shortcode` token, and `suggestions` which emoji match it: at most eight,
+//! the active server's custom emoji first. Times like `10:30`, a colon inside
+//! a URL, or a colon inside an inline code span or fenced block open nothing.
+//! `app/completions.rs` shows them.
 
-use std::rc::Rc;
-
-use runtime_core::{
-    switch, ui, AlignItems, Element, FlexDirection, Overflow, Position, Signal, StyleRules,
-    Tokenized, TouchPhase, TouchResponse,
-};
+use runtime_core::{ui, Element, StyleRules};
 
 use crate::backend::ServerEmoji;
-use crate::style_helpers::{col, px, rounded};
-use crate::theme;
+use crate::style_helpers::px;
 
 /// Whether `b` may appear in a shortcode: an ASCII letter, a digit or `_`.
 fn is_shortcode_byte(b: u8) -> bool {
@@ -121,17 +112,23 @@ impl EmojiSuggestion {
         }
     }
 
-    /// The row's list key: names alone could collide between a server emoji
-    /// and a built-in of the same name.
-    fn key(&self) -> String {
+    /// The emoji itself, `size` high.
+    pub(crate) fn face(&self, size: f32) -> Element {
         match self {
-            Self::BuiltIn { name, .. } => format!("b:{name}"),
-            Self::Custom { name, .. } => format!("c:{name}"),
+            Self::BuiltIn { glyph, .. } => ui! {
+                text(style = StyleRules {
+                    width: Some(px(size)),
+                    font_size: Some(px(size * 0.8)),
+                    text_align: Some(runtime_core::TextAlign::Center),
+                    ..Default::default()
+                }) { *glyph }
+            },
+            Self::Custom { id, name, .. } => crate::custom_emoji::emoji_view(*id, name, size),
         }
     }
 
     /// The suggestion's name — its `:shortcode:`.
-    fn name(&self) -> &str {
+    pub(crate) fn name(&self) -> &str {
         match self {
             Self::BuiltIn { name, .. } => name,
             Self::Custom { name, .. } => name,
@@ -139,7 +136,7 @@ impl EmojiSuggestion {
     }
 
     /// Whether the row is one of the active server's custom emoji.
-    fn is_custom(&self) -> bool {
+    pub(crate) fn is_custom(&self) -> bool {
         matches!(self, Self::Custom { .. })
     }
 }
@@ -195,96 +192,6 @@ pub(crate) fn suggestions(query: &str, custom: &[ServerEmoji]) -> Vec<EmojiSugge
         });
     }
     out
-}
-
-/// The suggestion popup: the @-mention dropdown's machinery — an absolutely
-/// positioned rounded list above the composer, rows keyed by their content,
-/// the shared `apply` closure on tap — switched on query + highlight + list
-/// so every rebuild reads current state (the switch-key rule).
-pub(crate) fn dropdown(
-    query: Signal<String>,
-    hi: Signal<i64>,
-    sugg: Signal<Vec<EmojiSuggestion>>,
-    apply: Rc<dyn Fn(String)>,
-) -> Element {
-    switch(
-        move || (query.get(), hi.get(), sugg.get()),
-        move |key: &(String, i64, Vec<EmojiSuggestion>)| {
-            let (q, h, list) = key;
-            if q.is_empty() {
-                return ui! {
-                    view(style = StyleRules { height: Some(px(0.0)), ..Default::default() }) {}
-                };
-            }
-            let apply_touch = apply.clone();
-            ui! {
-                view(style = StyleRules {
-                    position: Some(Position::Absolute),
-                    left: Some(px(16.0)),
-                    right: Some(px(16.0)),
-                    bottom: Some(px(60.0)),
-                    max_height: Some(px(290.0)),
-                    background: Some(col(theme::BG_SECONDARY)),
-                    overflow: Some(Overflow::Hidden),
-                    ..rounded(8.0)
-                }) {
-                    for (i, sug) in list.iter().enumerate(), key = sug.key() {
-                        { row(i as i64, *h, sug.clone(), apply_touch.clone()) }
-                    }
-                }
-            }
-        },
-    )
-}
-
-/// One row: the emoji (glyph, or the server's image for a custom one), its
-/// `:name:`, and a "server" mark on custom emoji. Highlighted when `h`
-/// matches; tapping applies the suggestion through the shared closure.
-fn row(i: i64, h: i64, sug: EmojiSuggestion, apply_touch: Rc<dyn Fn(String)>) -> Element {
-    let on = i == h;
-    let insert = sug.insertion();
-    let lead: Element = match &sug {
-        EmojiSuggestion::BuiltIn { glyph, .. } => ui! {
-            text(style = StyleRules { font_size: Some(px(16.0)), ..Default::default() }) { (*glyph).to_string() }
-        },
-        EmojiSuggestion::Custom { id, name, .. } => {
-            crate::custom_emoji::emoji_view(*id, name, 20.0)
-        }
-    };
-    let name_text = format!(":{}:", sug.name());
-    ui! {
-        view(style = StyleRules {
-            height: Some(px(34.0)),
-            padding_left: Some(px(14.0)),
-            padding_right: Some(px(14.0)),
-            background: Some(col(if on { theme::BG_SELECTED } else { "transparent" })),
-            flex_direction: Some(FlexDirection::Row),
-            align_items: Some(AlignItems::Center),
-            gap: Some(px(8.0)),
-            ..Default::default()
-        }) {
-            { lead }
-            text(style = StyleRules {
-                font_size: Some(px(14.0)),
-                color: Some(col(if on { theme::TEXT_STRONG } else { theme::TEXT_NORMAL })),
-                ..Default::default()
-            }) { name_text }
-            view(style = StyleRules { flex_grow: Some(Tokenized::Literal(1.0)), ..Default::default() }) {}
-            if sug.is_custom() {
-                text(style = StyleRules {
-                    font_size: Some(px(12.0)),
-                    color: Some(col(theme::TEXT_MUTED)),
-                    ..Default::default()
-                }) { "server".to_string() }
-            }
-        }
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
-                (apply_touch)(insert.clone());
-            }
-            TouchResponse::CONSUMED
-        })
-    }
 }
 
 #[cfg(test)]
