@@ -70,14 +70,25 @@ impl MenuHandle {
 pub(super) struct Entry {
     pub(super) open: Rc<dyn Fn() -> bool>,
     pub(super) close: Rc<dyn Fn()>,
+    /// It is a settings screen, which a phone shows as a list of sections or
+    /// as one of them.
+    pub(super) has_sections: bool,
 }
 
-pub(super) fn flag(s: Signal<bool>) -> Entry {
-    Entry { open: Rc::new(move || s.get()), close: Rc::new(move || s.set(false)) }
+fn entry(open: impl Fn() -> bool + 'static, close: impl Fn() + 'static) -> Entry {
+    Entry { open: Rc::new(open), close: Rc::new(close), has_sections: false }
 }
 
-pub(super) fn opt<T: Clone + PartialEq + 'static>(s: Signal<Option<T>>) -> Entry {
-    Entry { open: Rc::new(move || s.get().is_some()), close: Rc::new(move || s.set(None)) }
+fn flag(s: Signal<bool>) -> Entry {
+    entry(move || s.get(), move || s.set(false))
+}
+
+fn opt<T: Clone + PartialEq + 'static>(s: Signal<Option<T>>) -> Entry {
+    entry(move || s.get().is_some(), move || s.set(None))
+}
+
+fn settings(s: Signal<bool>) -> Entry {
+    Entry { has_sections: true, ..flag(s) }
 }
 
 /// The dropdown-style popups the click-outside layer closes (one press on the
@@ -117,14 +128,10 @@ fn dialogs(s: &ShellState) -> Rc<Vec<Entry>> {
         // These two are asked over any of the others.
         opt(crate::confirm::open_signal()),
         opt(crate::moderation::open_signal()),
-        // The crop dialog's close also releases its object URL.
-        Entry {
-            open: Rc::new(|| crate::avatar_crop::open_signal().get().is_some()),
-            close: Rc::new(crate::avatar_crop::close),
-        },
+        entry(|| crate::avatar_crop::open_signal().get().is_some(), crate::avatar_crop::close),
         flag(cc_open),
         flag(rc_open),
-        flag(ss_open),
+        settings(ss_open),
         flag(create_open),
         flag(join_open),
         opt(friend_picker),
@@ -132,7 +139,7 @@ fn dialogs(s: &ShellState) -> Rc<Vec<Entry>> {
         flag(share_dialog_open),
         flag(share_viewer_open),
         flag(profile_mode),
-        flag(notif_mode),
+        settings(notif_mode),
         opt(crate::channel_permissions::open_signal()),
         opt(crate::notif_menu::open_signal()),
     ])
@@ -155,7 +162,7 @@ fn message_editor(s: &ShellState) -> Entry {
         let (Some(message), Some(channel)) = (live_editing.get(), on_screen.get()) else { return false };
         live_messages.borrow().get(&channel).is_some_and(|held| held.iter().any(|m| m.0 == message))
     };
-    Entry { open: Rc::new(is_shown), close: Rc::new(move || live_editing.set(None)) }
+    entry(is_shown, move || live_editing.set(None))
 }
 
 /// The ONE list Escape and Android's Back share: every popup, then every

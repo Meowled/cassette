@@ -21,7 +21,7 @@ pub(super) fn build(s: &ShellState) -> OverlaysParts {
             if *open {
                 after_ms_detached(0, move || {
                     profile_mode.set(false);
-                    settings_tab.set(crate::settings_suite::SECTION_PROFILE);
+                    crate::settings_suite::open_section(settings_tab, crate::settings_suite::SECTION_PROFILE);
                     notif_mode.set(true);
                 });
             }

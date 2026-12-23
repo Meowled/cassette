@@ -209,6 +209,12 @@ impl ShellState {
         self.notif_mode.set(true);
     }
 
+    /// Open the settings of the open server, on a phone with their list too.
+    pub(super) fn open_server_settings(&self) {
+        mobile::show_settings_nav(true);
+        self.ss_open.set(true);
+    }
+
     /// Open the dialog that makes an invite to the open server.
     pub(super) fn invite_people(&self) {
         let open = self.active_live_server.get();

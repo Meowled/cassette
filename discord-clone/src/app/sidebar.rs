@@ -148,7 +148,7 @@ const MARK_READ: &str = "menu-mark-server-read";
 /// An open server: its name with its menu, the phone's search field, and the
 /// channels, which scroll.
 fn server_column(s: &ShellState, server: i64) -> Element {
-    let ShellState { active_live_server, live_channels, live_mentioned, live_mention_rev, live_servers, live_unread, live_unread_rev, server_menu_open, ss_open, .. } = s.clone();
+    let ShellState { active_live_server, live_channels, live_mentioned, live_mention_rev, live_servers, live_unread, live_unread_rev, server_menu_open, .. } = s.clone();
     let server_header_ref: Ref<ViewHandle> = Ref::<ViewHandle>::new();
     let server_menu = server_dropdown(
         server_menu_open,
@@ -163,7 +163,10 @@ fn server_column(s: &ShellState, server: i64) -> Element {
             let shell = s.clone();
             move || shell.invite_people()
         }),
-        Rc::new(move || ss_open.set(true)),
+        Rc::new({
+            let shell = s.clone();
+            move || shell.open_server_settings()
+        }),
         Rc::new({
             let shell = s.clone();
             move |kind: &str| shell.ask_new_channel(kind)

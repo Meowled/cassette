@@ -197,24 +197,18 @@ pub(crate) fn back_button(id: &'static str, on_back: fn()) -> Element {
 pub(super) fn install_back(s: &ShellState) {
     use runtime_shared::system_back::{add_handler, BackOutcome};
     let entries = popups::entries(s);
-    let (settings, dms) = (s.notif_mode, s.live_dm_mode);
+    let dms = s.live_dm_mode;
     let guard = add_handler(move || {
-        // User Settings on a phone with a section open: Back goes back to the
-        // section list first (the step the settings screen's own back button
-        // takes). Checked BEFORE the shared list, which would otherwise close
-        // the whole screen; the list's `notif_mode` entry is the no-section
-        // case below.
-        if settings.get() && is_phone() {
-            let section_open = SETTINGS_NAV.with(|c| c.get()).map(|nav| !nav.get()).unwrap_or(false);
-            if section_open {
-                show_settings_nav(true);
-                return BackOutcome::Consume;
-            }
-        }
         // The one list Escape closes: the open popup, else the open dialog
         // (more-specific popup first).
         if let Some(entry) = entries.iter().find(|e| (e.open)()) {
-            (entry.close)();
+            // From a section of the settings a phone goes back to their list
+            // first, as the screen's own back button does.
+            if entry.has_sections && settings_hidden(true) {
+                show_settings_nav(true);
+            } else {
+                (entry.close)();
+            }
             return BackOutcome::Consume;
         }
         if search_open() {
