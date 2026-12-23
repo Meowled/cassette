@@ -32,6 +32,8 @@ mod share_watch;
 mod call_people;
 #[path = "components/call_video.rs"]
 mod call_video;
+#[path = "components/call_button.rs"]
+mod call_button;
 #[path = "components/voice_stage.rs"]
 mod voice_stage;
 #[path = "components/share_viewer.rs"]

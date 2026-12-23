@@ -828,8 +828,7 @@ fn sharing_asks_for_resolution_and_frame_rate_first(_app: &mut App) {
     assert!(eventually(20, || !device().is_empty()), "the browser registered no call device");
     browser.app.test_id("live-voice-row").click();
     assert!(eventually(30, || browser.app.text("Voice Connected").count() > 0), "the join never finished");
-    // The user panel's share button opens the dialog (nothing is shared yet).
-    browser.app.test_id("user-video").click();
+    // The share button above the user panel opens the dialog (nothing is shared yet).
     browser.app.test_id("user-share").click();
     assert!(eventually(10, || browser.app.text("Share your screen").count() > 0), "the share button did not ask what to share at");
     for id in ["share-res-720", "share-res-1080", "share-fps-15", "share-fps-30", "share-fps-60", "share-go-live"] {
@@ -975,7 +974,6 @@ fn ui_tour_for_review(_app: &mut App) {
     std::thread::sleep(std::time::Duration::from_millis(800));
     shot(&mut ba.app, "tour-04-voice-stage");
 
-    ba.app.test_id("user-video").click();
     ba.app.test_id("user-share").click();
     let _ = eventually(10, || ba.app.text("Share your screen").count() > 0);
     shot(&mut ba.app, "tour-05-share-dialog");

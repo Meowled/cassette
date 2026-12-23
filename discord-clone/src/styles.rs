@@ -1780,6 +1780,26 @@ stylesheet! {
 }
 
 stylesheet! {
+    /// The buttons that send the camera and the screen, side by side.
+    pub VoiceStripSends<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            gap: VOICE_STRIP_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    /// The half of the row that each of them fills.
+    pub VoiceStripSend<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_basis: 0.0,
+        }
+    }
+}
+
+stylesheet! {
     /// Why no sound goes through the call.
     pub VoiceStripWhy<()> {
         base(_t) {
@@ -1912,19 +1932,24 @@ stylesheet! {
 }
 
 stylesheet! {
-    /// A round button under the stage. `on` is the light fill while what it
-    /// switches is being sent, `leave` the wide red one that hangs up; each
-    /// has a step for the pointer.
-    pub StageButtonBox<()> {
+    /// A `CallButton`: `round` ones and the `long` one that hangs up are the
+    /// stage's, `flat` ones share a row of the user panel's strip. `on` is the
+    /// light fill while what the button switches is being sent, `leave` the
+    /// red of hanging up; each has a step for the pointer.
+    pub CallButtonBox<()> {
         base(_t) {
-            width: 48.0,
-            height: 48.0,
             align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,
-            flex_shrink: 0.0,
-            border_radius: 24.0,
             cursor: Cursor::Pointer,
-            background: col(theme::BG_SECONDARY),
+        }
+        variant body {
+            #[default]
+            round(_t) {
+                width: 48.0, height: 48.0, flex_shrink: 0.0, border_radius: 24.0,
+                background: col(theme::BG_SECONDARY),
+            }
+            long(_t) { width: 72.0, height: 48.0, flex_shrink: 0.0, border_radius: 24.0 }
+            flat(_t) { height: 32.0, border_radius: 8.0, background: col(theme::BG_HOVER) }
         }
         variant fill {
             #[default]
@@ -1932,8 +1957,8 @@ stylesheet! {
             lit(_t) { background: col(theme::BG_SELECTED) }
             on(_t) { background: col(theme::TEXT_STRONG) }
             on_lit(_t) { background: col(theme::INTERACTIVE) }
-            leave(_t) { width: 72.0, background: col(theme::DANGER) }
-            leave_lit(_t) { width: 72.0, background: col(theme::DANGER_STRONG) }
+            leave(_t) { background: col(theme::DANGER) }
+            leave_lit(_t) { background: col(theme::DANGER_STRONG) }
         }
         state pressed(_t) {
             transform: vec![Transform::Scale(0.92)],

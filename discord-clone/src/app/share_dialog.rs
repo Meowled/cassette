@@ -1,13 +1,13 @@
 //! The "Share your screen" dialog: asked before a share starts, what resolution (720p / 1080p) and what frame rate
-//! (15 / 30 / 60). Go Live starts the share with those; the browser then shows its own screen picker. Opened by the user
-//! panel's share button and the voice stage's.
+//! (15 / 30 / 60). Go Live starts the share with those; the browser then shows its own screen picker. Opened by the share
+//! buttons of the strip above the user panel and of the voice stage.
 
 use runtime_core::{component, rx};
 
-use super::user_panel::watch_screen_share;
 use super::*;
 use crate::choice::ChoiceChip;
 use crate::dialog::{Dialog, DialogPart};
+use crate::icon_button::Press;
 use crate::styles::ChoiceRow;
 use crate::text_button::{ButtonKind, TextButton};
 
@@ -27,18 +27,8 @@ fn chips(picked: Signal<u32>, choices: &[(&'static str, &'static str, u32)]) -> 
     choices.iter().map(chip).collect()
 }
 
-/// `joined` is the call (its server and channel) the share goes to; `err` takes
-/// why it did not start.
 #[component]
-pub(super) fn ShareDialog(
-    open: Signal<bool>,
-    joined: Signal<Option<(u32, u32)>>,
-    muted: Signal<bool>,
-    deafened: Signal<bool>,
-    camera: Signal<bool>,
-    screen_share: Signal<bool>,
-    err: Signal<Option<(i64, String)>>,
-) -> Element {
+pub(super) fn ShareDialog(open: Signal<bool>, #[prop(static)] on_share: Press) -> Element {
     // What was picked the last time.
     let (height, fps) = crate::voice_prefs::share_options();
     let height = signal(height);
@@ -47,21 +37,8 @@ pub(super) fn ShareDialog(
     let close = move || open.set(false);
     let go_live = move || {
         close();
-        let Some((_, channel)) = joined.get() else { return };
-        let channel = i64::from(channel);
         crate::backend::set_screen_options(height.get(), fps.get());
-        runtime_core::spawn_then_in(
-            &crate::app::shell_alive(),
-            crate::backend::set_voice_flags(channel, muted.get(), deafened.get(), camera.get(), true),
-            move |result| match result {
-                Ok(_) => {
-                    screen_share.set(true);
-                    err.set(None);
-                    watch_screen_share(channel, screen_share, muted, deafened, camera);
-                }
-                Err(why) => err.set(Some((channel, why))),
-            },
-        );
+        on_share.run();
     };
 
     let sizes = chips(height, &[("720p", "share-res-720", 720), ("1080p", "share-res-1080", 1080)]);

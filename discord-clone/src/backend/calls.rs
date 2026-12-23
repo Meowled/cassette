@@ -45,6 +45,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
+use crate::backend::call_media::NOT_CONNECTED;
+#[cfg(any(target_arch = "wasm32", target_os = "android"))]
 use crate::backend::video_feeds::VideoFeed;
 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
 use crate::errors::friendly;
@@ -81,9 +83,12 @@ thread_local! {
     /// When the live call joined, on `epoch_millis`: the audio elements'
     /// playing position (their clock is wall-clock while they play).
     static JOINED_AT: RefCell<i64> = RefCell::new(0);
+    /// Whether our microphone sends silence. The person's own choice, like
+    /// [`DEAFENED`]: both hold from one call to the next.
+    static MIC_OFF: Cell<bool> = const { Cell::new(false) };
     /// Whether our playback is muted for everyone — LOCAL deafen: gain 0
     /// here, nothing is sent to the room.
-    static DEAFENED: Cell<bool> = Cell::new(false);
+    static DEAFENED: Cell<bool> = const { Cell::new(false) };
     /// When each relay number's audio last looked live (their announcement,
     /// or a level the receive loop just updated), on `epoch_millis`.
     static HEARD: RefCell<HashMap<u32, i64>> = RefCell::new(HashMap::new());
@@ -273,7 +278,7 @@ pub(crate) async fn connect(channel_id: i64, relay: String, grant: String) -> Re
     OWN_USER.with(|u| u.replace(user_of(&grant)));
     JOINED_AT.with(|j| j.replace(epoch_millis()));
     HEARD.with(|h| h.borrow_mut().clear());
-    if !publish {
+    if !publish || MIC_OFF.with(Cell::get) {
         set_muted(&live(), true);
     }
     watch_audio(channel_id);
@@ -311,7 +316,6 @@ pub(crate) fn on_control(dial: u32, text: String) {
 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
 pub(crate) fn hang_up() -> bool {
     DIAL.with(|d| d.set(d.get().wrapping_add(1)));
-    DEAFENED.with(|d| d.set(false));
     JOINED_AT.with(|j| j.replace(0));
     OWN_USER.with(|u| u.borrow_mut().clear());
     CHANNEL.with(|c| c.replace(0));
@@ -363,17 +367,20 @@ pub(crate) fn live_channels() -> Vec<i64> {
 
 /// Mute our mic (announced to the room), and deafen
 /// LOCAL ONLY: our playback gain goes to 0 for everyone, arriving audio
-/// still comes through the link, we simply hear none of it, and nothing we
-/// send changes.
+/// still comes through the link, we simply hear none of it. The live call
+/// takes both at once, and the next one starts with them.
 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
-pub(crate) async fn apply_flags(_channel_id: i64, muted: bool, deafened: bool) {
-    set_muted(&live(), muted);
+pub(crate) fn hush(mic_off: bool, deafened: bool) {
+    MIC_OFF.with(|m| m.set(mic_off));
+    if with_call(|c| c.muted()).is_some_and(|off| off != mic_off) {
+        set_muted(&live(), mic_off);
+    }
     DEAFENED.with(|d| d.set(deafened));
     with_call(|c| c.set_default_volume(if deafened { 0.0 } else { 1.0 }));
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
-pub(crate) async fn apply_flags(_channel_id: i64, _muted: bool, _deafened: bool) {}
+pub(crate) fn hush(_mic_off: bool, _deafened: bool) {}
 
 /// What this tab's live call is doing with its microphone: "muted" (it sends silence), "live", or "no call".
 /// The browser tests read it to prove a mute button really mutes the call and does not only tell the server.
@@ -472,7 +479,7 @@ pub(crate) fn volume_state() -> String {
 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
 pub(crate) async fn set_screen_share(_channel_id: i64, on: bool) -> Result<(), String> {
     let Some(video) = with_call(|c| c.video.clone()) else {
-        return if on { Err("you are not connected to this voice channel".to_string()) } else { Ok(()) };
+        return if on { Err(NOT_CONNECTED.to_string()) } else { Ok(()) };
     };
     if on {
         let (height, fps) = screen_options();
@@ -511,7 +518,7 @@ pub(crate) async fn set_screen_share(_channel_id: i64, on: bool) -> Result<(), S
 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
 pub(crate) async fn set_camera(_channel_id: i64, on: bool) -> Result<(), String> {
     let Some(video) = with_call(|c| c.video.clone()) else {
-        return if on { Err("you are not connected to this voice channel".to_string()) } else { Ok(()) };
+        return if on { Err(NOT_CONNECTED.to_string()) } else { Ok(()) };
     };
     video.set_camera(on).await
 }
@@ -521,32 +528,55 @@ pub(crate) async fn set_camera(_channel_id: i64, on: bool) -> Result<(), String>
     if on { Err("no call is in progress".to_string()) } else { Ok(()) }
 }
 
-/// Whether this tab is still sharing its screen (the browser's own control
-/// can end a share; then we treat it as off and clean up on the next ask).
+/// Whether the live call sends this tab's screen (the video handle answers from its own senders).
 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
-pub(crate) async fn is_screen_sharing(_channel_id: i64) -> bool {
-    let Some(video) = with_call(|c| c.video.clone()) else { return false };
-    if video.screen_ended() {
-        let _ = video.set_screen(false).await;
-        return false;
-    }
-    video.screen_on()
+pub(crate) fn is_screen_sharing() -> bool {
+    with_call(|c| c.video.screen_on()).unwrap_or(false)
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
-pub(crate) async fn is_screen_sharing(_channel_id: i64) -> bool {
+pub(crate) fn is_screen_sharing() -> bool {
     false
 }
 
-/// Whether this tab's camera is on (the video handle answers from its own senders).
+/// Whether the screen share was ended with the browser's own control. The
+/// call goes on sending its last picture until [`set_screen_share`] stops it.
 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
-pub(crate) async fn is_camera_on(_channel_id: i64) -> bool {
-    let Some(video) = with_call(|c| c.video.clone()) else { return false };
-    video.camera_on()
+pub(crate) fn screen_share_ended() -> bool {
+    with_call(|c| c.video.screen_ended()).unwrap_or(false)
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
-pub(crate) async fn is_camera_on(_channel_id: i64) -> bool {
+pub(crate) fn screen_share_ended() -> bool {
+    false
+}
+
+/// Whether this browser has a dialog to pick a screen in. Those on phones have none.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn has_screen_dialog() -> bool {
+    let mut at = js_sys::global().into();
+    for name in ["navigator", "mediaDevices", "getDisplayMedia"] {
+        match js_sys::Reflect::get(&at, &name.into()) {
+            Ok(next) => at = next,
+            Err(_) => return false,
+        }
+    }
+    at.is_function()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn has_screen_dialog() -> bool {
+    false
+}
+
+/// Whether the live call sends this tab's camera.
+#[cfg(any(target_arch = "wasm32", target_os = "android"))]
+pub(crate) fn is_camera_on() -> bool {
+    with_call(|c| c.video.camera_on()).unwrap_or(false)
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+pub(crate) fn is_camera_on() -> bool {
     false
 }
 

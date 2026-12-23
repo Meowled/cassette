@@ -1,11 +1,15 @@
 //! The strip above the user panel while this tab is in a call, or on its way
-//! into one: how the call does, where it is, and the button that leaves it.
+//! into one: how the call does, where it is, the button that leaves it, and
+//! those that send the camera and the screen.
 
-use crate::icon_button::{IconButton, IconButtonSize, Press};
-use crate::styles::{VoiceStripBox, VoiceStripLine, VoiceStripPlace, VoiceStripText, VoiceStripWhy};
+use crate::call_button::{CallButton, Control};
+use crate::icon_button::{IconButton, IconButtonSize};
+use crate::styles::{
+    VoiceStripBox, VoiceStripLine, VoiceStripPlace, VoiceStripSend, VoiceStripSends, VoiceStripText, VoiceStripWhy,
+};
 use crate::text_button::{ButtonKind, ButtonSize, TextButton};
 use crate::theme;
-use super::voice_call::{current, Joining};
+use super::voice_call::{current, press};
 use super::*;
 use runtime_core::accessibility::Role;
 use runtime_core::{component, Memo};
@@ -57,21 +61,12 @@ impl Line {
     }
 }
 
-/// Shows nothing while this tab is in no call. `trouble` says why no sound
-/// goes through; under it, `on_retry` dials the call again.
+/// Shows nothing while this tab is in no call.
 #[component]
-pub(super) fn VoiceStrip(
-    #[prop(required)] joining: Signal<Option<Joining>>,
-    #[prop(required)] joined: Signal<Option<(u32, u32)>>,
-    #[prop(required)] trouble: Signal<Option<String>>,
-    #[prop(required)] channels: Signal<Vec<crate::servers::ChannelSummary>>,
-    #[prop(required)] servers: Signal<Vec<crate::servers::ServerSummary>>,
-    #[prop(required)] button_size: Memo<IconButtonSize>,
-    #[prop(static)] on_retry: Press,
-    #[prop(static)] on_leave: Press,
-) -> Element {
-    let call = memo(move || current(joining.get(), joined.get()));
-    let why = memo(move || trouble.get().filter(|_| joining.get().is_none()));
+pub(super) fn VoiceStrip(#[prop(required)] shell: ShellState, #[prop(required)] button_size: Memo<IconButtonSize>) -> Element {
+    let ShellState { joining, joined_voice, call_trouble, camera, screen_share, live_channels, live_servers, .. } = shell.clone();
+    let call = memo(move || current(joining.get(), joined_voice.get()));
+    let why = memo(move || call_trouble.get().filter(|_| joining.get().is_none()));
     let line = memo(move || {
         if joining.get().is_some() {
             Line::Joining
@@ -87,19 +82,27 @@ pub(super) fn VoiceStrip(
         color: Some(col(line.get().tint())),
         ..Default::default()
     };
+    let retry = press(&shell, |s| {
+        if let Some((server, channel)) = s.joined_voice.peek() {
+            voice_call::join(s, server.into(), channel.into());
+        }
+    });
+    let leave = press(&shell, voice_call::leave);
+    let film = press(&shell, voice_call::toggle_camera);
+    let share = press(&shell, voice_call::toggle_share);
     ui! {
         match call.get() {
             None => {},
             Some((server, channel)) => {{
                 let (server, channel) = (*server, *channel);
-                let (retry, leave) = (on_retry.clone(), on_leave.clone());
+                let (retry, leave, film, share) = (retry.clone(), leave.clone(), film.clone(), share.clone());
                 ui! {
                     view(style = VoiceStripBox(), test_id = "voice-strip") {
                         view(style = VoiceStripLine()) {
                             icon(icons_lucide::SIGNAL).color(move || theme::live(line.get().tint())).size(SIGNAL_PX)
                             view(style = VoiceStripText()) {
                                 text(style = title) { move || line.get().title().to_string() }
-                                text(style = VoiceStripPlace()) { move || place(server, channel, channels, servers) }
+                                text(style = VoiceStripPlace()) { move || place(server, channel, live_channels, live_servers) }
                             }
                             .a11y_role(Role::Status)
                             IconButton(
@@ -121,6 +124,36 @@ pub(super) fn VoiceStrip(
                                     size = ButtonSize::Small,
                                     on_press = retry.clone(),
                                 )
+                            }
+                        }
+                        if line.get() == Line::Up {
+                            view(style = VoiceStripSends()) {
+                                view(style = VoiceStripSend()) {
+                                    CallButton(
+                                        test_id = "user-camera",
+                                        control = Control::Send,
+                                        label = "Turn On Camera",
+                                        on_label = "Turn Off Camera",
+                                        glyph = VIDEO,
+                                        on_glyph = VIDEO,
+                                        flat = true,
+                                        on = camera,
+                                        on_press = film.clone(),
+                                    )
+                                }
+                                view(style = VoiceStripSend()) {
+                                    CallButton(
+                                        test_id = "user-share",
+                                        control = Control::Send,
+                                        label = "Share Screen",
+                                        on_label = "Stop Sharing",
+                                        glyph = SCREEN_SHARE,
+                                        on_glyph = icons_lucide::SCREEN_SHARE_OFF,
+                                        flat = true,
+                                        on = screen_share,
+                                        on_press = share.clone(),
+                                    )
+                                }
                             }
                         }
                     }

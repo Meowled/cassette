@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use super::*;
 use super::calls;
 
-const NOT_CONNECTED: &str = "you are not connected to this voice channel";
+pub(crate) const NOT_CONNECTED: &str = "There is no connection to this call.";
 
 thread_local! {
     /// The channels this tab holds a call for.
@@ -65,15 +65,14 @@ pub(crate) fn is_open(channel_id: i64) -> bool {
     holds(channel_id) && calls::is_open()
 }
 
-/// Apply this tab's mute (the mic) and deafen (local playback) to the call.
 pub(crate) fn mic_state() -> String {
     calls::mic_state()
 }
 
-pub(crate) async fn apply_flags(channel_id: i64, muted: bool, deafened: bool) {
-    if holds(channel_id) {
-        calls::apply_flags(channel_id, muted, deafened).await;
-    }
+/// Apply this tab's mute (the mic) and deafen (local playback) to the call it
+/// holds and to those it joins later.
+pub(crate) fn hush(mic_off: bool, deafened: bool) {
+    calls::hush(mic_off, deafened);
 }
 
 /// LOCAL ONLY (nothing is sent to the room): our volume on one remote's
@@ -137,14 +136,19 @@ pub(crate) async fn refresh_videos(channel_id: i64) -> bool {
     crate::backend::video_feeds::update(channel_id, feeds)
 }
 
-/// Whether this tab is still sharing its screen in `channel_id`.
-pub(crate) async fn is_screen_sharing(channel_id: i64) -> bool {
-    holds(channel_id) && calls::is_screen_sharing(channel_id).await
+/// Whether this tab shares its screen in `channel_id`.
+pub(crate) fn is_screen_sharing(channel_id: i64) -> bool {
+    holds(channel_id) && calls::is_screen_sharing()
+}
+
+/// Whether the share in `channel_id` was ended with the browser's own control.
+pub(crate) fn screen_share_ended(channel_id: i64) -> bool {
+    holds(channel_id) && calls::screen_share_ended()
 }
 
 /// Whether this tab's camera is on in `channel_id`.
-pub(crate) async fn is_camera_on(channel_id: i64) -> bool {
-    holds(channel_id) && calls::is_camera_on(channel_id).await
+pub(crate) fn is_camera_on(channel_id: i64) -> bool {
+    holds(channel_id) && calls::is_camera_on()
 }
 
 /// The user ids speaking in `channel_id` right now.

@@ -266,18 +266,11 @@ pub(super) fn build(s: &ShellState) -> ModalsParts {
         )
     };
     // Resolution and frame rate, asked before a screen share starts.
-    let ShellState { share_dialog_open, muted, deafened, camera, screen_share, voice_error, .. } = s.clone();
+    let share_dialog_open = s.share_dialog_open;
+    let share = voice_call::press(s, voice_call::share_screen);
     let dialog_el = ui! {
         if share_dialog_open.get() {
-            ShareDialog(
-                open = share_dialog_open,
-                joined = joined_voice,
-                muted = muted,
-                deafened = deafened,
-                camera = camera,
-                screen_share = screen_share,
-                err = voice_error,
-            )
+            ShareDialog(open = share_dialog_open, on_share = share.clone())
         }
     };
     // Built when it opens and dropped when it closes (see `overlays::build`'s user settings): built once at a cold start

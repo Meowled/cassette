@@ -77,6 +77,38 @@ fn for_the_caller(why: &str) -> Option<&'static str> {
     }
 }
 
+/// Why the camera did not start, for the person who pressed its button.
+pub(crate) fn camera_trouble(why: &str) -> String {
+    if why.contains("permission denied") {
+        "The camera is blocked. Allow it, then try again.".to_string()
+    } else if why.contains("no camera device") {
+        "No camera was found. Connect one, then try again.".to_string()
+    } else if why.starts_with("camera: ") {
+        "The camera could not be opened. Another app may be using it.".to_string()
+    } else {
+        video_trouble(why)
+    }
+}
+
+/// Why the screen is not shared, for the person who wanted to share it, and
+/// nothing when they closed the browser's dialog themselves. A browser without
+/// that dialog gives the same answer.
+pub(crate) fn screen_trouble(why: &str, has_dialog: bool) -> Option<String> {
+    if why.contains("not shared") {
+        return (!has_dialog).then(|| "This browser can't share a screen.".to_string());
+    }
+    Some(video_trouble(why))
+}
+
+/// The native apps' calls carry no video.
+fn video_trouble(why: &str) -> String {
+    if why.contains("not available in this app") {
+        "This app can't send video yet.".to_string()
+    } else {
+        why.to_string()
+    }
+}
+
 /// The number of this tab's latest join, and whether its call is still wanted.
 /// A press on Disconnect, or on another channel, can come before the server
 /// has answered the join.
@@ -392,6 +424,25 @@ mod tests {
         ] {
             assert_eq!(said(why), "The call's server could not be reached.");
         }
+    }
+
+    #[test]
+    fn a_camera_that_does_not_start_says_what_to_do() {
+        assert_eq!(camera_trouble("camera: camera permission denied"), "The camera is blocked. Allow it, then try again.");
+        assert_eq!(camera_trouble("camera: no camera device available"), "No camera was found. Connect one, then try again.");
+        assert_eq!(
+            camera_trouble("camera: camera backend error: NotReadableError"),
+            "The camera could not be opened. Another app may be using it."
+        );
+        assert_eq!(camera_trouble("video is not available in this app yet (voice is)"), "This app can't send video yet.");
+    }
+
+    #[test]
+    fn a_closed_screen_dialog_is_no_trouble() {
+        let closed = "screen share: not shared (refused, or this browser cannot)";
+        assert_eq!(screen_trouble(closed, true), None);
+        assert_eq!(screen_trouble(closed, false).as_deref(), Some("This browser can't share a screen."));
+        assert_eq!(screen_trouble("video encoder: none", true).as_deref(), Some("video encoder: none"));
     }
 
     #[test]

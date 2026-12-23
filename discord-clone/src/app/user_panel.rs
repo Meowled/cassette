@@ -31,7 +31,7 @@ const PANEL_PAD: f32 = 6.0;
 /// While the user is in a voice channel, a strip above the row says so (see
 /// `voice_strip`).
 pub(super) fn user_panel(s: &ShellState) -> Element {
-    let ShellState { user_status, joined_voice, joining, call_trouble, profile_mode, notif_mode, muted, deafened, camera, screen_share, voice_error, status_menu, share_dialog_open: share_dialog, live_channels, live_servers, gateway, .. } = s.clone();
+    let ShellState { user_status, profile_mode, notif_mode, muted, deafened, status_menu, gateway, .. } = s.clone();
     // The signed-in account: sign-in stores its username, which
     // outlives this screen.
     let username = crate::auth::current_username();
@@ -118,90 +118,21 @@ pub(super) fn user_panel(s: &ShellState) -> Element {
     .test_id("user-panel-avatar")
     .a11y_label("Set status")
     .into_element();
-    // Mic / deafen / Video and Share Screen / settings (Discord's
-    // user-panel voice actions). The signals are created in `app_shell`
-    // and owned here; they post through the seam when connected. A phone's
-    // sidebar is the whole window, so the buttons grow to a tap size there.
+    // A phone's sidebar is the whole window, so the buttons grow to a tap size there.
     let button_size = memo(move || if crate::app::mobile::is_phone() { IconButtonSize::Touch } else { IconButtonSize::Medium });
-    // The mute/deafen flags live on the server: a browser's own
-    // toggle is invisible to peers, so the tap posts the pair through
-    // the seam (which also drives the client's call) and the
-    // icons follow the answer. While not in a voice channel there is
-    // nothing to post, so the tap just flips the icon locally.
-    let muted_state = muted.clone();
-    let joined_for_flags = joined_voice.clone();
-    let err_for_flags = voice_error.clone();
-    let cam_for_mic = camera.clone();
-    let share_for_mic = screen_share.clone();
-    let toggle_mic = move || {
-        let m2 = !muted_state.get();
-        match joined_for_flags.get() {
-            Some((_, ch)) => {
-                runtime_core::spawn_then_in(
-                    &crate::app::shell_alive(),
-                    crate::backend::set_voice_flags(
-                        ch as i64,
-                        m2,
-                        deafened.get(),
-                        cam_for_mic.get(),
-                        share_for_mic.get(),
-                    ),
-                    move |result| {
-                        match result {
-                            Ok(_) => {
-                                muted_state.set(m2);
-                                err_for_flags.set(None);
-                            }
-                            Err(msg) => err_for_flags.set(Some((ch as i64, msg))),
-                        }
-                    },
-                );
-            }
-            None => muted_state.set(m2),
-        }
-    };
+    // Outside a call they say how the next one starts.
     let mic_btn = ui! {
         IconButton(
             test_id = "user-mic",
             label = "Mute",
             glyph = MIC,
-            active = muted,
+            active = rx!(muted.get() || deafened.get()),
             active_label = Some("Unmute"),
             active_glyph = Some(MIC_OFF),
             active_tint = theme::DANGER,
             size = button_size,
-            on_press = toggle_mic,
+            on_press = voice_call::press(s, voice_call::toggle_mute),
         )
-    };
-    let deafened_state = deafened.clone();
-    let cam_for_deafen = camera.clone();
-    let share_for_deafen = screen_share.clone();
-    let toggle_deafen = move || {
-        let d2 = !deafened_state.get();
-        match joined_for_flags.get() {
-            Some((_, ch)) => {
-                runtime_core::spawn_then_in(
-                    &crate::app::shell_alive(),
-                    crate::backend::set_voice_flags(
-                        ch as i64,
-                        muted.get(),
-                        d2,
-                        cam_for_deafen.get(),
-                        share_for_deafen.get(),
-                    ),
-                    move |result| {
-                        match result {
-                            Ok(_) => {
-                                deafened_state.set(d2);
-                                err_for_flags.set(None);
-                            }
-                            Err(msg) => err_for_flags.set(Some((ch as i64, msg))),
-                        }
-                    },
-                );
-            }
-            None => deafened_state.set(d2),
-        }
     };
     let deafen_btn = ui! {
         IconButton(
@@ -213,106 +144,8 @@ pub(super) fn user_panel(s: &ShellState) -> Element {
             active_glyph = Some(icons_lucide::HEADPHONE_OFF),
             active_tint = theme::DANGER,
             size = button_size,
-            on_press = toggle_deafen,
+            on_press = voice_call::press(s, voice_call::toggle_deafen),
         )
-    };
-    // The Video and Share Screen buttons (Discord's camera and
-    // screen-share toggles in the voice bar). Publishing video is
-    // server-gated like audio — the seam's refusal paints in the
-    // same error line. The icons light in ACCENT while on and show
-    // their off glyph while off.
-    let camera_state = camera.clone();
-    // Camera and screen share are one button (Discord's video button): it opens a small menu with both, so the bar
-    // carries one icon less. Each row keeps the test id the separate button had.
-    let video_menu: Signal<bool> = signal(false);
-    let video_ref: Ref<ViewHandle> = Ref::new();
-    // The menu is built each time it opens, so its rows read the
-    // camera and the share once.
-    let cam_btn = move || {
-        let on = camera_state.peek();
-        ui! {
-        MenuItem(
-            test_id = "user-camera",
-            label = if on { "Turn Off Camera" } else { "Turn On Camera" },
-            glyph = Some(if on { VIDEO_OFF } else { VIDEO }),
-            on_press = move || {
-                video_menu.set(false);
-                let c2 = !camera_state.get();
-                match joined_for_flags.get() {
-                    Some((_, ch)) => {
-                        runtime_core::spawn_then_in(
-                            &crate::app::shell_alive(),
-                            crate::backend::set_voice_flags(
-                                ch as i64,
-                                muted.get(),
-                                deafened.get(),
-                                c2,
-                                share_for_deafen.get(),
-                            ),
-                            move |result| {
-                                match result {
-                                    Ok(_) => {
-                                        camera_state.set(c2);
-                                        err_for_flags.set(None);
-                                    }
-                                    Err(msg) => err_for_flags.set(Some((ch as i64, msg))),
-                                }
-                            },
-                        );
-                    }
-                    None => camera_state.set(c2),
-                }
-            },
-        )
-        }
-    };
-    let share_state = screen_share.clone();
-    let cam_for_share = camera.clone();
-    let share_btn = move || {
-        let on = share_state.peek();
-        ui! {
-        MenuItem(
-            test_id = "user-share",
-            label = if on { "Stop Sharing" } else { "Share Screen" },
-            glyph = Some(if on { icons_lucide::SCREEN_SHARE_OFF } else { SCREEN_SHARE }),
-            on_press = move || {
-                video_menu.set(false);
-                let s2 = !share_state.get();
-                // Starting a share in a call asks what resolution and frame rate first.
-                if s2 && joined_for_flags.get().is_some() {
-                    share_dialog.set(true);
-                    return;
-                }
-                match joined_for_flags.get() {
-                    Some((_, ch)) => {
-                        runtime_core::spawn_then_in(
-                            &crate::app::shell_alive(),
-                            crate::backend::set_voice_flags(
-                                ch as i64,
-                                muted.get(),
-                                deafened.get(),
-                                cam_for_share.get(),
-                                s2,
-                            ),
-                            move |result| {
-                                match result {
-                                    Ok(_) => {
-                                        share_state.set(s2);
-                                        err_for_flags.set(None);
-                                        if s2 {
-                                            watch_screen_share(ch as i64, share_state, muted, deafened, cam_for_share);
-                                        }
-                                    }
-                                    Err(msg) => err_for_flags.set(Some((ch as i64, msg))),
-                                }
-                            },
-                        );
-                    }
-                    None => share_state.set(s2),
-                }
-            },
-        )
-        }
     };
     // Settings gear: opens the full-screen User Settings overlay
     // (the same build-once/toggle idiom as before). Log Out and the
@@ -335,60 +168,11 @@ pub(super) fn user_panel(s: &ShellState) -> Element {
         )
     };
     let menu = status_menu_view(status_menu, user_status, profile_mode, gateway.clone());
-    // The video button (camera and screen share) and its menu, which opens above it.
-    let video_btn = ui! {
-        view() {
-            IconButton(
-                test_id = "user-video",
-                label = "Video and Screen Share",
-                glyph = SCREEN_SHARE,
-                active = rx!(camera.get() || screen_share.get()),
-                active_tint = theme::ACCENT,
-                open = video_menu,
-                size = button_size,
-                on_press = move || video_menu.set(!video_menu.get()),
-            )
-        }
-        .bind(video_ref)
-    };
-    let video_popover = ui! {
-        if video_menu.get() {
-            anchored_overlay(
-                target = AnchorTarget::from(video_ref),
-                side = ElementSide::Above,
-                align = ElementAlign::Center,
-                offset = 8.0,
-                backdrop = BackdropMode::Dismiss,
-                on_dismiss = move || video_menu.set(false),
-            ) {
-                view(style = StyleRules { width: Some(px(190.0)), ..crate::style_helpers::menu_panel() }, test_id = "video-menu") {
-                    { share_btn() }
-                    { cam_btn() }
-                }
-            }
-        }
-    };
     let shell = s.clone();
-    let leave = move || voice_call::leave(&shell);
-    let shell = s.clone();
-    let retry = move || {
-        if let Some((server, channel)) = joined_voice.get() {
-            voice_call::join(&shell, server.into(), channel.into());
-        }
-    };
     ui! {
         view(style = panel_style) {
             menu
-            VoiceStrip(
-                joining = joining,
-                joined = joined_voice,
-                trouble = call_trouble,
-                channels = live_channels,
-                servers = live_servers,
-                button_size = button_size,
-                on_retry = retry,
-                on_leave = leave,
-            )
+            VoiceStrip(shell = shell, button_size = button_size)
             view(style = row_style) {
                 view(style = UserTagSlot()) {
                     Tooltip(label = full_name) { tag }
@@ -403,9 +187,7 @@ pub(super) fn user_panel(s: &ShellState) -> Element {
                 }) {
                     mic_btn
                     deafen_btn
-                    video_btn
                     settings_btn
-                    video_popover
                 }
             }
         }
@@ -490,37 +272,3 @@ fn status_menu_view(
     }
 }
 
-/// Notice a share the browser ended itself (its "Stop sharing" bar): while
-/// the button shows sharing, ask the seam every 2 s, and when the share is
-/// gone put the flag down so peers drop the tile and the icon goes dark.
-pub(super) fn watch_screen_share(
-    ch: i64,
-    share: Signal<bool>,
-    muted: Signal<bool>,
-    deafened: Signal<bool>,
-    camera: Signal<bool>,
-) {
-    runtime_core::after_ms_detached(2_000, move || {
-        if !share.get() {
-            return;
-        }
-        runtime_core::spawn_then_in(
-            &crate::app::shell_alive(),
-            crate::backend::screen_share_active(ch),
-            move |still_on| {
-                if !share.get() {
-                    return;
-                }
-                if still_on {
-                    watch_screen_share(ch, share, muted, deafened, camera);
-                    return;
-                }
-                runtime_core::spawn_then_in(
-                    &crate::app::shell_alive(),
-                    crate::backend::set_voice_flags(ch, muted.get(), deafened.get(), camera.get(), false),
-                    move |_| share.set(false),
-                );
-            },
-        );
-    });
-}

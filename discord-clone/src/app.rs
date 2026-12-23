@@ -50,7 +50,7 @@ use icons_lucide::{
     CHEVRON_DOWN, CHEVRON_RIGHT, HASH, HEADPHONES,
     MIC, MIC_OFF, PIN, PLUS, SETTINGS, SMILE_PLUS,
     USER_PLUS, USERS, VOLUME_2, LOCK, BELL_OFF,
-    VIDEO, VIDEO_OFF, SCREEN_SHARE,
+    VIDEO, SCREEN_SHARE,
 };
 use crate::server_settings_panel::ServerSettingsPanel;
 
@@ -1500,19 +1500,19 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // Not inside an extra view: the stage is a full-size absolute layer, and on Android a percentage resolves against the
     // direct parent, so a zero-size wrapper made it 0x0 there.
     voice_call::follow(&s);
-    let shell = s.clone();
     let voice_stage_el = ui! {
         VoiceStage(
             shown = stage_shown,
-            on_leave = move || voice_call::leave(&shell),
+            on_mute = voice_call::press(&s, voice_call::toggle_mute),
+            on_camera = voice_call::press(&s, voice_call::toggle_camera),
+            on_share = voice_call::press(&s, voice_call::toggle_share),
+            on_leave = voice_call::press(&s, voice_call::leave),
             rev = live_voice_rev,
             muted = muted,
             deafened = deafened,
             camera = camera,
             screen_share = screen_share,
-            err = voice_error,
             viewer_open = share_viewer_open,
-            share_dialog = share_dialog_open,
             watch = share_watch,
             channels = live_channels,
             roster = live_voice_roster.clone(),

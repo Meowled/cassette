@@ -7,24 +7,22 @@
 //! empty frame first, and a button replaced between a press and its release never sees the release. A tile stays for as long as its
 //! person does and shows by itself what changes about them; the header and the control bar follow their own signals.
 
+use crate::call_button::{CallButton, Control};
 use crate::call_people::{people_in, CallPerson, Roster};
 use crate::call_video::CallVideo;
 use crate::icon_button::Press;
 use crate::style_helpers::{col, pct, px, rounded};
-use crate::styles::{StageButtonBox, StageButtonBoxFill, StageRing, TileButtonBox, TileButtonText, TileButtons};
+use crate::styles::{StageRing, TileButtonBox, TileButtonText, TileButtons};
 use crate::theme;
-use crate::tooltip::Tooltip;
 use discord_server::voice::VoiceUser;
 use icons_lucide::{MIC, MIC_OFF, PHONE_OFF, SCREEN_SHARE, VIDEO, VIDEO_OFF, VOLUME_2};
-use runtime_core::accessibility::AccessibilityTraits;
 use runtime_core::{
-    component, icon, memo, pressable, rx, signal, switch, ui, AlignItems, Element, FlexDirection, FlexWrap, FontWeight, IconData,
-    IntoElement, JustifyContent, Memo, Overflow, Position, Signal, StyleRules,
+    component, icon, memo, pressable, rx, switch, ui, AlignItems, Element, FlexDirection, FlexWrap, FontWeight, IntoElement,
+    JustifyContent, Memo, Overflow, Position, Signal, StyleRules,
 };
 
-/// The size of a person's picture on their tile, and of a control's icon.
+/// The size of a person's picture on their tile.
 const FACE_PX: f32 = 84.0;
-const CONTROL_PX: f32 = 22.0;
 
 /// A person's tile colour: the colour of their highest coloured role (the same one their name wears in chat), or a neutral grey when
 /// they hold none. Roles are read for the server being viewed; a person it does not know gets the grey.
@@ -198,94 +196,21 @@ fn TileButton(
         .into_element()
 }
 
-/// What a button of the control bar does, which decides how it looks while it is on.
-#[derive(Clone, Copy, Default, PartialEq)]
-enum Control {
-    /// Mutes: its icon is red while on.
-    #[default]
-    Mute,
-    /// Sends a camera or a screen: it is light while on.
-    Send,
-    /// Hangs up.
-    Leave,
-}
-
-fn control_fill(control: Control, on: bool, hovered: bool) -> StageButtonBoxFill {
-    match (control, on, hovered) {
-        (Control::Leave, _, false) => StageButtonBoxFill::Leave,
-        (Control::Leave, _, true) => StageButtonBoxFill::LeaveLit,
-        (Control::Send, true, false) => StageButtonBoxFill::On,
-        (Control::Send, true, true) => StageButtonBoxFill::OnLit,
-        (_, _, true) => StageButtonBoxFill::Lit,
-        (_, _, false) => StageButtonBoxFill::Rest,
-    }
-}
-
-fn control_tint(control: Control, on: bool) -> &'static str {
-    match (control, on) {
-        (Control::Mute, true) => theme::DANGER,
-        (Control::Send, true) => theme::BG_FLOATING,
-        (Control::Leave, _) => theme::TEXT_ON_ACCENT,
-        _ => theme::TEXT_STRONG,
-    }
-}
-
-/// A round button of the control bar. `label` and `glyph` are for `on` being false, `on_label` and `on_glyph` for true.
-#[component]
-fn StageButton(
-    #[prop(static)] test_id: &'static str,
-    #[prop(static)] control: Control,
-    #[prop(static)] label: &'static str,
-    #[prop(static)] on_label: &'static str,
-    #[prop(static, default = MIC)] glyph: IconData,
-    #[prop(static, default = MIC)] on_glyph: IconData,
-    on: bool,
-    #[prop(static)] on_press: Press,
-) -> Element {
-    let hovered = signal(false);
-    let says = {
-        let on = on.clone();
-        rx!(if on.get() { on_label } else { label }.to_string())
-    };
-    let drawing = {
-        let (on, tint) = (on.clone(), on.clone());
-        icon(glyph)
-            .data(move || if on.get() { on_glyph } else { glyph })
-            .color(move || theme::live(control_tint(control, tint.get())))
-            .size(CONTROL_PX)
-            .into_element()
-    };
-    let fill = {
-        let on = on.clone();
-        rx!(control_fill(control, on.get(), hovered.get()))
-    };
-    let mut button = pressable(vec![drawing], move || on_press.run())
-        .on_hover(move |over| hovered.set(over))
-        .with_style(StageButtonBox().fill(fill))
-        .test_id(test_id)
-        .a11y_label(label);
-    if control != Control::Leave {
-        button = button.a11y_state(move || if on.get() { AccessibilityTraits::PRESSED } else { AccessibilityTraits::UNPRESSED });
-    }
-    ui! {
-        Tooltip(label = says) { button }
-    }
-}
-
 #[component]
 pub fn VoiceStage(
     /// The channel whose stage is open (see [`open_channel`]).
     #[prop(required)]
     shown: Memo<Option<i64>>,
+    #[prop(static)] on_mute: Press,
+    #[prop(static)] on_camera: Press,
+    #[prop(static)] on_share: Press,
     #[prop(static)] on_leave: Press,
     rev: Signal<u32>,
     muted: Signal<bool>,
     deafened: Signal<bool>,
     camera: Signal<bool>,
     screen_share: Signal<bool>,
-    err: Signal<Option<(i64, String)>>,
     viewer_open: Signal<bool>,
-    share_dialog: Signal<bool>,
     watch: Signal<Vec<i64>>,
     channels: Signal<Vec<crate::servers::ChannelSummary>>,
     #[prop(static)] roster: Roster,
@@ -355,26 +280,8 @@ pub fn VoiceStage(
     let bar = ui! {
         match shown.get() {
             None => {},
-            Some(channel) => {{
-                let cid = *channel;
-                // The microphone, the camera and the screen go through the same call the user panel's buttons make: post all
-                // four flags, then follow the answer.
-                let post = move |mic_off: bool, cam: bool, share: bool| {
-                    runtime_core::spawn_then_in(
-                        &crate::app::shell_alive(),
-                        crate::backend::set_voice_flags(cid, mic_off, deafened.get(), cam, share),
-                        move |result| match result {
-                            Ok(_) => {
-                                muted.set(mic_off);
-                                camera.set(cam);
-                                screen_share.set(share);
-                                err.set(None);
-                            }
-                            Err(msg) => err.set(Some((cid, msg))),
-                        },
-                    );
-                };
-                let leave = on_leave.clone();
+            Some(_) => {{
+                let (mute, camera_press, share, leave) = (on_mute.clone(), on_camera.clone(), on_share.clone(), on_leave.clone());
                 ui! {
                     view(style = StyleRules {
                         flex_direction: Some(FlexDirection::Row),
@@ -385,17 +292,17 @@ pub fn VoiceStage(
                         flex_shrink: Some(crate::avatar_chip::grow(0.0)),
                         ..Default::default()
                     }, test_id = "stage-controls") {
-                        StageButton(
+                        CallButton(
                             test_id = "stage-mic",
                             control = Control::Mute,
                             label = "Mute",
                             on_label = "Unmute",
                             glyph = MIC,
                             on_glyph = MIC_OFF,
-                            on = muted,
-                            on_press = move || post(!muted.get(), camera.get(), screen_share.get()),
+                            on = rx!(muted.get() || deafened.get()),
+                            on_press = mute,
                         )
-                        StageButton(
+                        CallButton(
                             test_id = "stage-camera",
                             control = Control::Send,
                             label = "Turn On Camera",
@@ -403,9 +310,9 @@ pub fn VoiceStage(
                             glyph = VIDEO_OFF,
                             on_glyph = VIDEO,
                             on = camera,
-                            on_press = move || post(muted.get(), !camera.get(), screen_share.get()),
+                            on_press = camera_press,
                         )
-                        StageButton(
+                        CallButton(
                             test_id = "stage-share",
                             control = Control::Send,
                             label = "Share Screen",
@@ -413,16 +320,9 @@ pub fn VoiceStage(
                             glyph = SCREEN_SHARE,
                             on_glyph = SCREEN_SHARE,
                             on = screen_share,
-                            on_press = move || {
-                                if screen_share.get() {
-                                    post(muted.get(), camera.get(), false);
-                                } else {
-                                    // Starting asks first: what resolution and frame rate.
-                                    share_dialog.set(true);
-                                }
-                            },
+                            on_press = share,
                         )
-                        StageButton(
+                        CallButton(
                             test_id = "stage-leave",
                             control = Control::Leave,
                             label = "Disconnect",

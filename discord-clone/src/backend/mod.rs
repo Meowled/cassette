@@ -1132,10 +1132,10 @@ pub fn call_audio_state(channel_id: i64) -> String {
     call_media::audio_state(channel_id)
 }
 
-/// Whether this tab is still sharing its screen in a voice channel (the
-/// browser's own "Stop sharing" bar can end a share without the app).
-pub async fn screen_share_active(channel_id: i64) -> bool {
-    call_media::is_screen_sharing(channel_id).await
+/// Whether this tab's screen share in a voice channel was ended without the
+/// app: by the browser's own "Stop sharing" bar, or with the shared window.
+pub fn screen_share_ended(channel_id: i64) -> bool {
+    call_media::screen_share_ended(channel_id)
 }
 
 pub async fn assign_role(role_id: i64, user_id: i64, assigned: bool) -> Result<(), String> {
@@ -1180,46 +1180,72 @@ pub async fn voice_state(channel_id: i64) -> Result<VoiceStateResult, String> {
         .map_err(|e| crate::errors::friendly(&e))
 }
 
-pub async fn set_voice_flags(
-    channel_id: i64,
-    muted: bool,
-    deafened: bool,
-    camera: bool,
-    screen_share: bool,
-) -> Result<(), String> {
-    // The share toggle has to do the sharing, not only tell the server: start the capture first (so a refused or cancelled browser
-    // prompt leaves no flag set), stop it after the flag is cleared, and undo it if the server refuses the flag.
-    let was_sharing = call_media::is_screen_sharing(channel_id).await;
-    if screen_share && !was_sharing {
-        call_media::set_screen_share(channel_id, true).await?;
-    }
-    // The camera toggle has to do the capturing too, same order as the share above.
-    let was_camera = call_media::is_camera_on(channel_id).await;
-    if camera && !was_camera {
-        call_media::set_camera(channel_id, true).await?;
-    }
-    let answer = IdeaChatBackend::set_voice_flags(channel_id, muted, deafened, camera, screen_share).await
-        .map_err(|e| crate::errors::friendly(&e));
-    if answer.is_err() {
-        if camera && !was_camera {
-            let _ = call_media::set_camera(channel_id, false).await;
-        }
-        if screen_share && !was_sharing {
-            let _ = call_media::set_screen_share(channel_id, false).await;
+/// What this tab sends into its call, and whether it plays what comes in.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct VoiceFlags {
+    pub muted: bool,
+    pub deafened: bool,
+    pub camera: bool,
+    pub screen_share: bool,
+}
+
+impl VoiceFlags {
+    /// Only what both send, and quiet where one of them is.
+    pub fn least(self, other: VoiceFlags) -> VoiceFlags {
+        VoiceFlags {
+            muted: self.muted || other.muted,
+            deafened: self.deafened || other.deafened,
+            camera: self.camera && other.camera,
+            screen_share: self.screen_share && other.screen_share,
         }
     }
-    if answer.is_ok() {
-        // The server's flags only change what others SEE (the tile, the icon). The mic itself has to be muted in the live
-        // call (it then sends silence) and deafen has to silence what comes in; this was lost with LiveKit's removal.
-        call_media::apply_flags(channel_id, muted, deafened).await;
-        if !camera && was_camera {
-            call_media::set_camera(channel_id, false).await?;
-        }
-        if !screen_share && was_sharing {
-            call_media::set_screen_share(channel_id, false).await?;
-        }
+}
+
+/// Turn this tab's microphone and its playback off or on, in the call it is in
+/// and in the next ones. Somebody deafened sends no voice either: the server
+/// shows them to the others as muted.
+pub fn hush(flags: VoiceFlags) {
+    call_media::hush(flags.muted || flags.deafened, flags.deafened);
+}
+
+/// Start sending the camera, once the person has allowed the browser to.
+/// Answers whether the call sends it now: it may have been left meanwhile.
+pub async fn start_camera(channel_id: i64) -> Result<bool, String> {
+    match call_media::set_camera(channel_id, true).await {
+        Ok(()) => Ok(call_media::is_camera_on(channel_id)),
+        Err(why) => Err(idea_chat::impl_voice::camera_trouble(&why)),
     }
-    answer
+}
+
+/// Start sending the screen that the person picks in the browser's own dialog.
+/// Answers false when they closed it without picking one.
+pub async fn start_screen_share(channel_id: i64) -> Result<bool, String> {
+    match call_media::set_screen_share(channel_id, true).await {
+        Ok(()) => Ok(call_media::is_screen_sharing(channel_id)),
+        Err(why) => match idea_chat::impl_voice::screen_trouble(&why, calls::has_screen_dialog()) {
+            Some(why) => Err(why),
+            None => Ok(false),
+        },
+    }
+}
+
+/// Stop sending the camera and the screen where `flags` have them off.
+pub async fn stop_captures(channel_id: i64, flags: VoiceFlags) {
+    if !flags.camera {
+        let _ = call_media::set_camera(channel_id, false).await;
+    }
+    if !flags.screen_share {
+        let _ = call_media::set_screen_share(channel_id, false).await;
+    }
+}
+
+/// Tell the server, and by it everybody in the call, what this tab sends.
+/// Doing so is up to [`hush`], [`start_camera`], [`start_screen_share`] and
+/// [`stop_captures`].
+pub async fn set_voice_flags(channel_id: i64, flags: VoiceFlags) -> Result<(), String> {
+    let VoiceFlags { muted, deafened, camera, screen_share } = flags;
+    IdeaChatBackend::set_voice_flags(channel_id, muted, deafened, camera, screen_share).await
+        .map_err(|e| crate::errors::friendly(&e))
 }
 
 // --- per-person local volume (LOCAL ONLY, no server call) -------------------
