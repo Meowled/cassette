@@ -589,7 +589,7 @@ fn b_reacts_to_as_message_and_a_sees_the_count(_app: &mut App) {
     // cell in the picker; A sees the reaction without reloading.
     browser_b.app.text(target).hover_native();
     browser_b.app.test_id("msg-react").click();
-    browser_b.app.test_id("emoji-cell").assert_visible();
+    browser_b.app.test_id("emoji-cell").nth(0).assert_visible();
     browser_b.app.test_id("emoji-cell").nth(0).click();
     browser_b.app.test_id("reaction-pill").assert_visible();
     shot(&mut browser_b.app, "chat-reaction-b");
