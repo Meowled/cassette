@@ -16,9 +16,9 @@
 //! `Authorization: Bearer <token>`.
 
 /// Set (or clear) the SIGNED-IN account's avatar on the backend. `avatar` is
-/// `None` to clear, or a `data:image/{png,jpeg,webp,gif};base64,` URL (≤256 KB)
-/// to set; the backend validates the prefix and size and its rejection comes
-/// back as the `Err` string. Self-only: the acting user is the bearer token.
+/// `None` to clear, or a `data:image/{png,jpeg,webp,gif};base64,` URL to set;
+/// the backend validates the prefix and size and its rejection comes back as
+/// the `Err` string. Self-only: the acting user is the bearer token.
 pub async fn update_avatar(avatar: Option<String>) -> Result<(), String> {
     crate::backend::set_avatar(avatar).await.map(|_| ())
 }

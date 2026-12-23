@@ -1,4 +1,4 @@
-//! "Position your picture": after an avatar image is picked, drag it inside
+//! "Position your picture": after a still picture is picked, drag it inside
 //! the circle and zoom, then the browser crops what the circle shows to a
 //! 512 px square and re-encodes it small enough for the upload cap. So a
 //! full-size phone photo works, and the circle shows exactly the part the

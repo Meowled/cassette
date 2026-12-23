@@ -38,6 +38,10 @@ fn save_avatar(form: Form, picture: Option<String>) {
 /// client-side so the rejection shows inline instead of a pointless RPC.
 pub(crate) const AVATAR_URL_MAX_BYTES: usize = 256 * 1024;
 
+/// The most a picture that moves may have, which is stored as it was picked:
+/// the server's cap for pictures.
+const MOVING_MAX_BYTES: usize = 8 * 1024 * 1024;
+
 const B64_ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// Base64-encode `data` (standard alphabet, padded). The app crate carries no
@@ -134,8 +138,12 @@ pub(crate) const WRONG_KIND: &str = "Pick a PNG, JPEG, WebP or GIF picture.";
 /// not.
 pub(crate) fn encode_small_image(mime: &str, bytes: &[u8]) -> Result<String, String> {
     let kind = accepted_mime(mime, bytes).ok_or(WRONG_KIND)?;
+    let moving = crate::emoji_upload::animated(bytes);
+    if moving && bytes.len() > MOVING_MAX_BYTES {
+        return Err("That picture is over 8 MB.".to_string());
+    }
     let url = format!("data:{};base64,{}", kind, b64_encode(bytes));
-    if url.len() > AVATAR_URL_MAX_BYTES {
+    if !moving && url.len() > AVATAR_URL_MAX_BYTES {
         return Err("That picture is over 256 KB.".to_string());
     }
     Ok(url)
@@ -407,7 +415,7 @@ mod tests {
     // Encode/validate half of the upload path — the functions the picker
     // callback (and the robot hook) run. The picker dialog itself is OS UI,
     // exercised per the file-picker SDK tests.
-    use super::{b64_encode, b64_decode, encode_small_image, accepted_mime, AVATAR_URL_MAX_BYTES, validate_and_encode_file, ATTACHMENT_FILE_MAX_BYTES, human_size};
+    use super::{b64_encode, b64_decode, encode_small_image, accepted_mime, AVATAR_URL_MAX_BYTES, MOVING_MAX_BYTES, validate_and_encode_file, ATTACHMENT_FILE_MAX_BYTES, human_size};
 
     #[test]
     fn b64_encode_matches_reference_vectors() {
@@ -445,6 +453,13 @@ mod tests {
         let big = fits + "AAAA";
         let res = encode_small_image("image/png", big.as_bytes());
         assert!(res.unwrap_err() == "That picture is over 256 KB.");
+    }
+
+    #[test]
+    fn a_gif_may_be_as_big_as_the_server_takes() {
+        let gif = |len: usize| [b"GIF89a".as_slice(), &vec![0; len - 6]].concat();
+        assert!(encode_small_image("image/gif", &gif(MOVING_MAX_BYTES)).unwrap().starts_with("data:image/gif;base64,"));
+        assert_eq!(encode_small_image("image/gif", &gif(MOVING_MAX_BYTES + 1)).unwrap_err(), "That picture is over 8 MB.");
     }
 
     #[test]
