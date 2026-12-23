@@ -232,14 +232,15 @@ pub(super) fn build(s: &ShellState) -> Element {
                 // names the author and the channel, shows the start of the
                 // message, and opens the channel when it is pressed.
                 // The User Settings default, overridden by the server's and
-                // channel's own settings and mutes.
+                // channel's own settings and mutes. Somebody joining is a line
+                // in the channel and nothing to be told about.
                 let level = crate::notif_prefs::mode_for(*server_id, *channel_id, notif_level_sig.get());
                 let matches = match level {
                     crate::notify::NOTHING => false,
                     crate::notify::MENTIONS_ONLY => is_mention,
                     _ => true, // ALL_MESSAGES (0) or any future value
                 };
-                if news && matches {
+                if news && matches && content != crate::backend::JOINED_MARKER {
                     let (shell, sid, cid) = (shell.clone(), *server_id, *channel_id);
                     crate::notify::notify_message(
                         author_username,
