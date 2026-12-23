@@ -248,9 +248,10 @@ pub(super) fn reaction_picker_overlay(
             // when no press was recorded); the chat stays visible behind it.
             let backdrop_close = picker;
             let vp = viewport_size().get();
+            let (width, height) = (crate::picker_card::card_width(), crate::picker_card::CARD_H);
             let (card_left, card_top) = match crate::emoji_picker::anchor() {
-                Some(at) => crate::emoji_picker::place_card(at, 420.0, 440.0, vp.width, vp.height),
-                None => ((vp.width - 420.0) / 2.0, (vp.height - 440.0) / 2.0),
+                Some(at) => crate::emoji_picker::place_card(at, width, height, vp.width, vp.height),
+                None => ((vp.width - width) / 2.0, (vp.height - height) / 2.0),
             };
             ui! {
                 view(style = StyleRules {
@@ -266,12 +267,11 @@ pub(super) fn reaction_picker_overlay(
                         position: Some(Position::Absolute),
                         left: Some(px(card_left)),
                         top: Some(px(card_top)),
-                        background: Some(col(BG_ELEVATED)),
-                        overflow: Some(Overflow::Hidden),
-                        ..rounded(10.0)
+                        ..Default::default()
                     }) {
                         EmojiPicker(on_pick = Some(pick_cb))
                     }
+                    .on_touch(|_| TouchResponse::CONSUMED)
                 }
                 .on_touch(move |ev| {
                     // Tap on the backdrop (not a glyph) closes the picker.

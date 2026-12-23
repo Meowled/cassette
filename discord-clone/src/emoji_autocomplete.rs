@@ -9,6 +9,7 @@
 use runtime_core::{ui, Element, StyleRules};
 
 use crate::backend::ServerEmoji;
+use crate::emoji_data::{self, Emoji};
 use crate::style_helpers::px;
 
 /// Whether `b` may appear in a shortcode: an ASCII letter, a digit or `_`.
@@ -87,10 +88,11 @@ fn in_url(text: &str, pos: usize) -> bool {
     text[start..end].contains("://")
 }
 
-/// One row of the autocomplete: a built-in Unicode emoji (inserts its glyph)
-/// or the active server's custom emoji (inserts its `:name:`, which the send
-/// path turns into the server's `<:name:id>` token).
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// One emoji to choose, in the autocomplete or in the picker: a built-in
+/// Unicode emoji (inserts its glyph) or the active server's custom emoji
+/// (inserts its `:name:`, which the send path turns into the server's
+/// `<:name:id>` token).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum EmojiSuggestion {
     BuiltIn {
         name: &'static str,
@@ -103,12 +105,32 @@ pub(crate) enum EmojiSuggestion {
     },
 }
 
+impl From<&'static Emoji> for EmojiSuggestion {
+    fn from(emoji: &'static Emoji) -> Self {
+        Self::BuiltIn { name: emoji.name, glyph: emoji.glyph }
+    }
+}
+
+impl From<ServerEmoji> for EmojiSuggestion {
+    fn from(emoji: ServerEmoji) -> Self {
+        Self::Custom { name: emoji.name, id: emoji.id, image: emoji.image }
+    }
+}
+
 impl EmojiSuggestion {
     /// The text selecting the row inserts into the composer.
     pub(crate) fn insertion(&self) -> String {
         match self {
             Self::BuiltIn { glyph, .. } => (*glyph).to_string(),
             Self::Custom { name, .. } => format!(":{name}:"),
+        }
+    }
+
+    /// What a message or a reaction carries for it.
+    pub(crate) fn token(&self) -> String {
+        match self {
+            Self::BuiltIn { glyph, .. } => (*glyph).to_string(),
+            Self::Custom { name, id, .. } => format!("<:{name}:{id}>"),
         }
     }
 
@@ -141,12 +163,28 @@ impl EmojiSuggestion {
     }
 }
 
+/// The built-in emoji that `query` finds by name or keyword, ranked by
+/// relevance: the one of that name, then names starting with the query, then
+/// names containing it, then keyword (alias) matches, table order within a
+/// tier. A keyword-only match never outranks a name match: `:smi` surfaces
+/// emoji whose name starts with "smi" before ones that merely carry the
+/// keyword "smiling".
+pub(crate) fn matching(query: &str) -> Vec<&'static Emoji> {
+    // Names are written with `_` where a reader sees a space.
+    let query = query.trim().trim_matches(':').to_lowercase().replace(' ', "_");
+    let mut found: Vec<_> = emoji_data::all_emojis().filter(|e| emoji_data::matches(&query, e)).collect();
+    found.sort_by_key(|e| match e.name {
+        name if name == query => 0,
+        name if name.starts_with(&query) => 1,
+        name if name.contains(&query) => 2,
+        _ => 3,
+    });
+    found
+}
+
 /// The suggestion rows for `query`: the active server's custom emoji first
-/// (the row marks them), then the built-in table ranked by relevance — names
-/// starting with the query, then names containing it, then keyword (alias)
-/// matches, table order within a tier — at most eight rows. A keyword-only
-/// match never outranks a name match, and rows that do not match at all are
-/// never padded in.
+/// (the row marks them), then the built-in ones that match — at most eight
+/// rows. Rows that do not match at all are never padded in.
 pub(crate) fn suggestions(query: &str, custom: &[ServerEmoji]) -> Vec<EmojiSuggestion> {
     const MAX_ROWS: usize = 8;
     let q = query.to_lowercase();
@@ -156,41 +194,11 @@ pub(crate) fn suggestions(query: &str, custom: &[ServerEmoji]) -> Vec<EmojiSugge
             break;
         }
         if e.name.to_lowercase().contains(&q) {
-            out.push(EmojiSuggestion::Custom {
-                name: e.name.clone(),
-                id: e.id,
-                image: e.image.clone(),
-            });
+            out.push(e.clone().into());
         }
     }
-    // `emoji_data::matches` decides what matches (name or keyword,
-    // case-insensitive); the tier only decides the order, so `:smi` surfaces
-    // emoji whose name starts with "smi" before ones that merely carry the
-    // keyword "smiling".
-    let mut prefix: Vec<&'static crate::emoji_data::Emoji> = Vec::new();
-    let mut substring: Vec<&'static crate::emoji_data::Emoji> = Vec::new();
-    let mut keyword: Vec<&'static crate::emoji_data::Emoji> = Vec::new();
-    for e in crate::emoji_data::all_emojis() {
-        if !crate::emoji_data::matches(&q, e) {
-            continue;
-        }
-        if e.name.starts_with(&q) {
-            prefix.push(e);
-        } else if e.name.contains(&q) {
-            substring.push(e);
-        } else {
-            keyword.push(e);
-        }
-    }
-    for e in prefix.into_iter().chain(substring).chain(keyword) {
-        if out.len() >= MAX_ROWS {
-            break;
-        }
-        out.push(EmojiSuggestion::BuiltIn {
-            name: e.name,
-            glyph: e.glyph,
-        });
-    }
+    let room = MAX_ROWS - out.len();
+    out.extend(matching(&q).into_iter().take(room).map(EmojiSuggestion::from));
     out
 }
 
@@ -260,6 +268,13 @@ mod tests {
             names.iter().all(|n| n.starts_with("smi")),
             "every row should match the query by name prefix; got {names:?}"
         );
+    }
+
+    #[test]
+    fn the_emoji_of_that_name_comes_first() {
+        // "heart_eyes" stands before "heart" in the table.
+        assert_eq!(matching("heart")[0].name, "heart");
+        assert_eq!(matching(" Heart Eyes ")[0].name, "heart_eyes");
     }
 
     #[test]

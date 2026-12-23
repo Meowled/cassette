@@ -176,6 +176,8 @@ mod rename_channel_modal;
 mod delete_channel_modal;
 #[path = "components/server_settings_panel.rs"]
 mod server_settings_panel;
+#[path = "components/picker_card.rs"]
+mod picker_card;
 #[path = "components/emoji_picker.rs"]
 pub mod emoji_picker;
 #[path = "components/gif_picker.rs"]

@@ -2348,6 +2348,166 @@ stylesheet! {
     }
 }
 
+/// The card of a picker: the space around its search field, and from its edge
+/// to what there is to pick.
+const PICKER_PAD: f32 = 12.0;
+pub const PICKER_EDGE_PX: f32 = 8.0;
+/// The height of the title of a section.
+pub const PICKER_TITLE_PX: f32 = 32.0;
+const PICKER_TITLE_TEXT_PX: f32 = 12.0;
+const PICKER_FOOT_PX: f32 = 48.0;
+
+stylesheet! {
+    pub PickerSearch<()> {
+        base(_t) {
+            flex_shrink: 0.0,
+            padding: PICKER_PAD,
+        }
+    }
+}
+
+stylesheet! {
+    pub PickerBody<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_basis: 0.0,
+            min_height: 0.0,
+            flex_direction: FlexDirection::Row,
+        }
+    }
+}
+
+stylesheet! {
+    pub PickerTitleBox<()> {
+        base(_t) {
+            height: PICKER_TITLE_PX,
+            flex_shrink: 0.0,
+            justify_content: JustifyContent::Center,
+            padding_horizontal: PICKER_PAD,
+            background: col(theme::BG_SECONDARY),
+        }
+    }
+}
+
+stylesheet! {
+    pub PickerTitleText<()> {
+        base(_t) {
+            font_size: PICKER_TITLE_TEXT_PX,
+            font_weight: FontWeight::Bold,
+            text_transform: TextTransform::Uppercase,
+            color: col(theme::TEXT_MUTED),
+            max_lines: 1u32,
+        }
+    }
+}
+
+stylesheet! {
+    /// The line under what there is to pick: what the pointer is on.
+    pub PickerFoot<()> {
+        base(_t) {
+            height: PICKER_FOOT_PX,
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            gap: PICK_GAP,
+            padding_horizontal: PICKER_PAD,
+            background: col(theme::BG_USER_PANEL),
+        }
+    }
+}
+
+stylesheet! {
+    pub PickerFootFace<()> {
+        base(_t) { flex_shrink: 0.0 }
+    }
+}
+
+stylesheet! {
+    pub PickerFootName<()> {
+        base(_t) {
+            flex_shrink: 1.0,
+            min_width: 0.0,
+            font_size: 15.0,
+            font_weight: FontWeight::SemiBold,
+            color: col(theme::TEXT_STRONG),
+            max_lines: 1u32,
+        }
+    }
+}
+
+/// The column with the buttons of the emoji picker's sections, and the box of
+/// one emoji.
+pub const EMOJI_RAIL_PX: f32 = 48.0;
+pub const EMOJI_CELL_PX: f32 = 40.0;
+
+stylesheet! {
+    pub EmojiRail<()> {
+        base(_t) {
+            width: EMOJI_RAIL_PX,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            gap: 2.0,
+            padding_top: 2.0,
+            background: col(theme::BG_TERTIARY),
+        }
+    }
+}
+
+stylesheet! {
+    pub EmojiPane<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_basis: 0.0,
+            min_width: 0.0,
+        }
+    }
+}
+
+stylesheet! {
+    pub EmojiLines<()> {
+        base(_t) {
+            position: Position::Relative,
+            flex_grow: 1.0,
+            flex_basis: 0.0,
+            min_height: 0.0,
+        }
+    }
+}
+
+stylesheet! {
+    /// The title of the section in view, over the list but not its scrollbar.
+    pub EmojiPinned<()> {
+        base(_t) {
+            position: Position::Absolute,
+            top: 0.0,
+            left: 0.0,
+            right: 10.0,
+        }
+    }
+}
+
+stylesheet! {
+    pub EmojiCellBox<()> {
+        base(_t) {
+            width: EMOJI_CELL_PX,
+            height: EMOJI_CELL_PX,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            border_radius: 4.0,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        variant marked {
+            #[default]
+            no(_t) {}
+            yes(_t) { background: col(theme::BG_SELECTED) }
+        }
+        state hovered(_t) { background: col(theme::BG_SELECTED) }
+        state pressed(_t) { transform: vec![Transform::Scale(0.9)] }
+    }
+}
+
 stylesheet! {
     /// One line of a list to pick from.
     pub PickLine<()> {
