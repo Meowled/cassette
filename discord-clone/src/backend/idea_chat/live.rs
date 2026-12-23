@@ -95,6 +95,7 @@ pub(crate) fn fold(event: Event, seq: u64) -> bool {
     match step {
         Step::Apply => {
             state().lock().unwrap_or_else(move |p| p.into_inner()).apply(&event);
+            follow_username(people_in(&event));
             remember(people_in(&event));
             true
         },
@@ -119,6 +120,7 @@ pub(crate) fn take_gap() -> bool {
 
 /// Replace the state wholesale and set the cursor to the snapshot's sequence.
 pub(crate) fn take_snapshot(world: State, seq: u64) {
+    follow_username(world.users.values());
     remember(world.users.values());
     *state().lock().unwrap_or_else(move |p| p.into_inner()) = world;
     *cursor().lock().unwrap_or_else(move |p| p.into_inner()) = Cursor::at(seq);
@@ -131,6 +133,20 @@ fn people_in(event: &Event) -> &[User] {
         Event::MeUpdated { me } => std::slice::from_ref(&me.user),
         Event::SpaceUpserted { users, .. } => users,
         _ => &[],
+    }
+}
+
+/// The viewer, if among `users`, may have a new username, chosen here or on another device. What this browser keeps for the
+/// account is kept under its username, so that goes along: an empty id table would make every id on the screen mean nothing.
+pub(crate) fn follow_username<'a>(users: impl IntoIterator<Item = &'a User>) {
+    let known_as = account();
+    let me = wire_of(crate::auth::CURRENT_USER_ID.load(std::sync::atomic::Ordering::SeqCst));
+    let Some(user) = users.into_iter().find(|user| user.id == me) else { return };
+    if user.handle != known_as {
+        idmap::username_changed(&known_as, &user.handle);
+        crate::backend::idea_chat::themes::username_changed(&known_as, &user.handle);
+        crate::cassette_pair::username_changed(&known_as, &user.handle);
+        crate::auth::set_username(&user.handle);
     }
 }
 

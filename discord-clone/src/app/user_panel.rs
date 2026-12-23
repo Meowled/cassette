@@ -18,7 +18,7 @@ const PANEL_PAD: f32 = 6.0;
 /// The bottom-left user profile section, as Discord has it: a single row —
 /// avatar (with status dot) and name/status on the left, and the mic-mute,
 /// deafen, and settings-gear icon buttons on the right. Identity comes from
-/// the signed-in account (`crate::auth::current_username`); the live presence
+/// the signed-in account (`crate::mentions::my_username`); the live presence
 /// status comes from the
 /// `user_status` signal, so the strip can show Idle / DND without touching
 /// the data.
@@ -33,9 +33,6 @@ const PANEL_PAD: f32 = 6.0;
 /// `voice_strip`).
 pub(super) fn user_panel(s: &ShellState) -> Element {
     let ShellState { user_status, profile_mode, notif_mode, muted, deafened, status_menu, gateway, .. } = s.clone();
-    // The signed-in account: sign-in stores its username, which
-    // outlives this screen.
-    let username = crate::auth::current_username();
     let panel_style = StyleRules {
         // The status menu floats above the panel.
         position: Some(Position::Relative),
@@ -87,15 +84,11 @@ pub(super) fn user_panel(s: &ShellState) -> Element {
     };
 
     // The avatar and the name are one button; it opens the status menu.
-    let tag_name = username.clone();
-    let shown_name = move || {
-        crate::mentions::people_revision();
-        crate::auth::shown_name(&tag_name)
-    };
-    let full_name = {
-        let shown_name = shown_name.clone();
-        rx!(if status_menu.get() { String::new() } else { shown_name() })
-    };
+    let shown_name = || crate::auth::shown_name(&crate::mentions::my_username());
+    let full_name = rx!(if status_menu.get() { String::new() } else { shown_name() });
+    let face = switch(crate::mentions::my_username, |username| {
+        crate::avatar_chip::avatar_chip(username, theme::ACCENT, 32.0)
+    });
     let tag = pressable(
         vec![
             ui! {
@@ -106,8 +99,8 @@ pub(super) fn user_panel(s: &ShellState) -> Element {
                     flex_shrink: Some(grow(0.0)),
                     ..rounded(16.0)
                 }) {
-                    { crate::avatar_chip::avatar_chip(&username, theme::ACCENT, 32.0) }
-                    { dot }
+                    face
+                    dot
                 }
             },
             ui! {

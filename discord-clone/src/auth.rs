@@ -28,30 +28,25 @@ pub async fn update_avatar(avatar: Option<String>) -> Result<Option<String>, Str
 // storage (`save_session`/`load_session`) and writes the process-wide
 // holders below when a provider hands back a signed-in identity.
 
-/// Rename the signed-in account's handle on the backend, then refresh the
-/// process-wide [`CURRENT_USERNAME`] so the profile strip reflects the new
-/// name without a re-login.
-///
-/// Thin wrapper over the backend `#[server]` fn
-/// [`discord_server::auth::change_username`]: it packs the new handle into
-/// [`discord_server::auth::ChangeUsernameInput`], awaits the RPC stub (which
-/// authenticates as the bearer token from [`CURRENT_TOKEN`]), and flattens the
-/// result. On success the fresh name is recorded in [`CURRENT_USERNAME`]; on
-/// failure (e.g. a duplicate handle, or being unauthenticated) the
-/// `ServerError`'s message is returned as `Err`.
-///
-/// # Errors
-/// Returns `Err(message)` for any failure — a duplicate handle, a missing
-/// session (not logged in), or a transport-level `ServerError`.
-/// The message is user-facing text from `errors::friendly`.
+/// Give the signed-in account a new username and answer it, or say why the
+/// server refuses it (somebody has it, or it holds something it may not).
 pub async fn rename_handle(new_username: &str) -> Result<String, String> {
-    match crate::backend::change_username(new_username.to_string()).await {
-        Ok(result) => {
-            *CURRENT_USERNAME.lock().unwrap_or_else(|p| p.into_inner()) =
-                result.username.clone();
-            Ok(result.username)
-        }
-        Err(error) => Err(error),
+    crate::backend::change_username(new_username.to_string()).await.map(|renamed| renamed.username)
+}
+
+/// The signed-in account is called `username` from now on, also when the app is
+/// started again.
+pub(crate) fn set_username(username: &str) {
+    *CURRENT_USERNAME.lock().unwrap_or_else(|p| p.into_inner()) = username.to_string();
+    let _ = store().set_now(&host_key(ID_USERNAME_KEY, &current_host()), username);
+    crate::mentions::people_changed();
+}
+
+/// Keep under `to` what is stored under `from`.
+pub(crate) fn move_stored(from: &str, to: &str) {
+    if let Some(value) = store().get_now(from).ok().flatten() {
+        let _ = store().set_now(to, &value);
+        let _ = store().remove_now(from);
     }
 }
 
@@ -74,9 +69,9 @@ pub(crate) static CURRENT_TOKEN: std::sync::Mutex<String> =
 /// login screen. The profile strip reads it to label the signed-in identity
 /// with the real name (the strip's own name).
 /// Empty means "not logged in" (guest mode) — the sentinel the holder starts
-/// at. Written by [`login`] (which signup also routes through), and restored
-/// from the persisted session on a page refresh (see [`save_session`] /
-/// [`load_session`]).
+/// at. Written by [`login`] (which signup also routes through) and by
+/// [`set_username`], and restored from the persisted session on a page refresh
+/// (see [`save_session`] / [`load_session`]).
 pub(crate) static CURRENT_USERNAME: std::sync::Mutex<String> =
     std::sync::Mutex::new(String::new());
 

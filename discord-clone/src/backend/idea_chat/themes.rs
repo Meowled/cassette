@@ -90,6 +90,11 @@ fn load(account: &str) -> Vec<CustomTheme> {
     serde_json::from_str::<Vec<CustomTheme>>(&held).unwrap_or_default()
 }
 
+/// The account `from` is called `to` now: its themes go along.
+pub(crate) fn username_changed(from: &str, to: &str) {
+    crate::auth::move_stored(&key(from), &key(to));
+}
+
 fn persist(account: &str, themes: &[CustomTheme]) {
     let encoded = serde_json::to_string(themes).unwrap_or_default();
     let _ = store().set_now(&key(account), &encoded);

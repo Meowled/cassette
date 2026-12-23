@@ -2322,6 +2322,7 @@ fn the_settings_rename_reaches_the_chat_database(_app: &mut App) {
     let a = solo("rwnde");
     let mut browser = open_chat_browser("chat-rename");
     a.sign_chat_in(&mut browser.app);
+    create_server(&mut browser.app, &fresh_name("Rename Hq "));
 
     // The My Account row renames the handle through the settings input.
     browser.app.test_id("user-settings").click();
@@ -2339,6 +2340,10 @@ fn the_settings_rename_reaches_the_chat_database(_app: &mut App) {
     // The chat database holds the new handle on the account row.
     assert_eq!(db_row(&format!("select handle from users where handle = {}", q(&new_handle))), new_handle,
         "the settings rename is not stored on the chat database");
+
+    // The app goes on under the new name.
+    browser.app.test_id("settings-close").click();
+    send(&mut browser.app, "still here under a new name");
 }
 
 #[robot_test(suites = idea_chat)]

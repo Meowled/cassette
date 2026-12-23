@@ -81,6 +81,12 @@ pub fn people_revision() -> u32 {
     with(|c| c.people_rev).filter(|rev| rev.is_alive()).map(|rev| rev.get()).unwrap_or(0)
 }
 
+/// The signed-in account's username, for a reactive closure: it can change.
+pub(crate) fn my_username() -> String {
+    people_revision();
+    crate::auth::current_username()
+}
+
 /// Redraw everything that shows how a person looks (the people registry in
 /// `crate::auth` calls this when an entry changes).
 pub fn people_changed() {

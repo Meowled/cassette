@@ -70,7 +70,10 @@ impl AccountApi for IdeaChatBackend {
         args.push(client::arg(&new_username));
         match client::call_as::<User>("set_handle", args).await {
             Err(e) => Err(e),
-            Ok(user) => Ok(ChangeUsernameResult { username: user.handle }),
+            Ok(user) => {
+                live::follow_username([&user]);
+                Ok(ChangeUsernameResult { username: user.handle })
+            }
         }
     }
 
