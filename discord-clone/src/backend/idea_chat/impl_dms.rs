@@ -25,30 +25,12 @@ impl DmsApi for IdeaChatBackend {
         }
     }
 
-    // `history(channel, Window::Latest)` answers the newest page.
-    async fn list_dm_messages(channel_id: i64, limit: Option<i64>) -> Result<Vec<DmMessage>, ServerError> {
-        let page = match live::history(channel_id, None).await {
-            Err(e) => return Err(e),
-            Ok(page) => page,
-        };
+    // `history(channel, window)` answers one page of any channel.
+    async fn list_dm_messages(channel_id: i64, before: Option<i64>) -> Result<(Vec<DmMessage>, bool), ServerError> {
+        let page = live::history(channel_id, before).await?;
         let world = live::snapshot();
-        let mut out: Vec<DmMessage> = Vec::new();
-        for message in page.messages.iter() {
-            out.push(dm_message_of(message.clone(), &world));
-        }
-        match limit {
-            None => Ok(out),
-            Some(n) => {
-                let mut kept: Vec<DmMessage> = Vec::new();
-                let start = if (n as i64) < (out.len() as i64) { (out.len() as i64) - n } else { 0 };
-                for (index, row) in out.iter().enumerate() {
-                    if index as i64 >= start {
-                        kept.push(row.clone());
-                    }
-                }
-                Ok(kept)
-            },
-        }
+        let messages = page.messages.into_iter().map(|message| dm_message_of(message, &world)).collect();
+        Ok((messages, page.older))
     }
 
     // `create_group(with, name)` answers the group channel.

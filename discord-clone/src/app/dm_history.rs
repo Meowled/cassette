@@ -32,26 +32,41 @@ impl DmHistory {
 
     /// Ask for the newest messages of `conversation`.
     pub(crate) fn load(&self, conversation: i64) {
-        let known: Vec<i64> = self.rows.borrow().get(&conversation).into_iter().flatten().map(|m| m.4).collect();
+        let known = self.rows.borrow().get(&conversation).into_iter().flatten().map(|m| m.4).collect();
+        self.ask(conversation, None, known);
+    }
+
+    /// Ask for what `conversation` lacks: the messages before its oldest one,
+    /// or its newest if they could not be loaded.
+    pub(crate) fn load_missing(&self, conversation: i64) {
+        let oldest = self.rows.borrow().get(&conversation).and_then(|rows| rows.first()).map(|m| m.4);
+        match oldest.filter(|_| pages::of(conversation).here) {
+            Some(oldest) => self.ask(conversation, Some(oldest), Vec::new()),
+            None => self.load(conversation),
+        }
+    }
+
+    /// Ask for the newest page, or for the one before the message `before`. It
+    /// takes the place of the `known` messages.
+    fn ask(&self, conversation: i64, before: Option<i64>, known: Vec<i64>) {
         let history = self.clone();
-        pages::asked(conversation, false);
+        pages::asked(conversation, before.is_some());
         // The shell keeps the messages; what asks for them may be gone when
         // they come.
         runtime_core::spawn_then_in(
             &super::shell_alive(),
-            crate::backend::list_dm_messages(conversation, None),
+            crate::backend::list_dm_messages(conversation, before),
             move |result| match result {
-                Ok(page) => history.landed(conversation, page, &known),
+                Ok((page, more)) => history.landed(conversation, page, more, &known),
                 Err(e) => {
-                    pages::lost(conversation, false);
+                    pages::lost(conversation, before.is_some());
                     crate::toast::failed(e);
                 }
             },
         );
     }
 
-    /// `page` takes the place of the `known` messages.
-    fn landed(&self, conversation: i64, page: Vec<DmMessage>, known: &[i64]) {
+    fn landed(&self, conversation: i64, page: Vec<DmMessage>, more: bool, known: &[i64]) {
         let me = crate::auth::CURRENT_USER_ID.load(std::sync::atomic::Ordering::SeqCst);
         for m in page.iter().filter(|m| m.author_id == me) {
             outbox::came_back(outbox::Echo {
@@ -63,15 +78,21 @@ impl DmHistory {
                 at: m.created_at / 1000,
             });
         }
-        let page = page
+        let page: Vec<LiveDmMsg> = page
             .into_iter()
             .map(|m| {
                 let body = crate::sticker_msgs::dm_body(m.message_id, m.sticker.as_ref(), &m.content);
                 (m.author_username, body, m.created_at, m.edited_at, m.message_id)
             })
             .collect();
-        replace(self.rows.borrow_mut().entry(conversation).or_default(), page, known);
-        pages::came(conversation, false);
+        let more = {
+            let mut all = self.rows.borrow_mut();
+            let rows = all.entry(conversation).or_default();
+            let more = pages::fit(rows, pages::of(conversation), page.first().map(at), more, at);
+            put(rows, page, known);
+            more
+        };
+        pages::came(conversation, more);
         self.changed();
     }
 
@@ -94,6 +115,11 @@ impl DmHistory {
     }
 }
 
+/// A message's place in time.
+fn at(message: &LiveDmMsg) -> (i64, i64) {
+    (message.2, message.4)
+}
+
 /// Add `message` at the end, unless it is there: the server can tell of one
 /// more than once.
 fn push_new(rows: &mut Vec<LiveDmMsg>, message: LiveDmMsg) -> bool {
@@ -104,10 +130,14 @@ fn push_new(rows: &mut Vec<LiveDmMsg>, message: LiveDmMsg) -> bool {
     is_new
 }
 
-/// Put `page` in the place of the `known` rows. The others came in while it was
-/// on its way, so they stay after it.
-fn replace(rows: &mut Vec<LiveDmMsg>, page: Vec<LiveDmMsg>, known: &[i64]) {
-    for message in std::mem::replace(rows, page) {
+/// Put `page` into `rows`, which are in order. Of the rows from its first
+/// message on, the `known` ones go: it says how they are now, or that they were
+/// deleted. The others came in while it was on its way and stay after it.
+fn put(rows: &mut Vec<LiveDmMsg>, page: Vec<LiveDmMsg>, known: &[i64]) {
+    let before = page.first().map_or(0, |first| rows.partition_point(|row| at(row) < at(first)));
+    let after = rows.split_off(before);
+    rows.extend(page);
+    for message in after {
         if !known.contains(&message.4) {
             push_new(rows, message);
         }
@@ -116,7 +146,7 @@ fn replace(rows: &mut Vec<LiveDmMsg>, page: Vec<LiveDmMsg>, known: &[i64]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{push_new, replace, LiveDmMsg};
+    use super::{push_new, put, LiveDmMsg};
 
     fn msg(id: i64) -> LiveDmMsg {
         ("alice".to_string(), format!("m{id}"), 1_700_000_000_000 + id, None, id)
@@ -138,7 +168,29 @@ mod tests {
     fn a_page_keeps_what_came_in_while_it_was_on_its_way() {
         // 2 was deleted since; 4 and 5 came in, and the page already has 4.
         let mut rows = vec![msg(1), msg(2), msg(3), msg(4), msg(5)];
-        replace(&mut rows, vec![msg(1), msg(3), msg(4)], &[1, 2, 3]);
+        put(&mut rows, vec![msg(1), msg(3), msg(4)], &[1, 2, 3]);
         assert_eq!(ids(&rows), [1, 3, 4, 5]);
+    }
+
+    #[test]
+    fn a_page_leaves_what_is_older_than_it() {
+        let mut rows = vec![msg(1), msg(2), msg(3), msg(4)];
+        put(&mut rows, vec![msg(3), msg(5)], &[1, 2, 3, 4]);
+        assert_eq!(ids(&rows), [1, 2, 3, 5]);
+    }
+
+    #[test]
+    fn an_older_page_goes_before_what_is_here() {
+        let mut rows = vec![msg(3), msg(4)];
+        put(&mut rows, vec![msg(1), msg(2)], &[]);
+        assert_eq!(ids(&rows), [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn an_empty_conversation_stays_empty() {
+        // Its one message was deleted.
+        let mut rows = vec![msg(1)];
+        put(&mut rows, Vec::new(), &[1]);
+        assert!(rows.is_empty());
     }
 }

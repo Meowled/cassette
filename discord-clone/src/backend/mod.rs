@@ -175,7 +175,9 @@ pub trait InvitesApi {
 pub trait DmsApi {
     async fn list_dms() -> Result<Vec<Dm>, ServerError>;
     async fn start_dm(user_id: i64) -> Result<Dm, ServerError>;
-    async fn list_dm_messages(channel_id: i64, limit: Option<i64>) -> Result<Vec<DmMessage>, ServerError>;
+    /// The newest page of a conversation, or the one before the message
+    /// `before`, oldest first, and whether there are older messages than that.
+    async fn list_dm_messages(channel_id: i64, before: Option<i64>) -> Result<(Vec<DmMessage>, bool), ServerError>;
 
     async fn create_group_dm(user_ids: Vec<i64>, name: String) -> Result<Dm, ServerError>;
     async fn add_group_dm_member(dm_id: i64, user_id: i64) -> Result<Dm, ServerError>;
@@ -693,8 +695,8 @@ pub async fn start_dm(user_id: i64) -> Result<Dm, String> {
         .map_err(|e| crate::errors::friendly(&e))
 }
 
-pub async fn list_dm_messages(channel_id: i64, limit: Option<i64>) -> Result<Vec<DmMessage>, String> {
-    IdeaChatBackend::list_dm_messages(channel_id, limit).await
+pub async fn list_dm_messages(channel_id: i64, before: Option<i64>) -> Result<(Vec<DmMessage>, bool), String> {
+    IdeaChatBackend::list_dm_messages(channel_id, before).await
         .map_err(|e| crate::errors::friendly(&e))
 }
 

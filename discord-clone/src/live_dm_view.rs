@@ -620,7 +620,7 @@ fn live_dm_list(
 /// One row of the open conversation.
 #[derive(Debug, Clone, PartialEq)]
 enum DmRow {
-    /// The messages of this conversation could not be loaded.
+    /// This conversation has older messages, or none could be loaded.
     Missing(i64),
     /// A run of blocked people's messages, by id.
     Hidden(Vec<i64>),
@@ -646,7 +646,7 @@ impl DmRow {
         match self {
             DmRow::Missing(conversation) => {
                 let (conversation, msgs) = (*conversation, msgs.clone());
-                ui! { MissingMessages(conversation = conversation, on_press = move || msgs.load(conversation)) }
+                ui! { MissingMessages(conversation = conversation, on_press = move || msgs.load_missing(conversation)) }
             }
             DmRow::Hidden(ids) => crate::blocks::hidden_run_row(ids.clone(), revealed),
             DmRow::Message { author, card, body, when, full, edited, grouped, .. } => message_row(
@@ -766,7 +766,7 @@ fn live_dm_conversation(
             crate::data::now_secs(),
             crate::mentions::names_version(),
         );
-        if page.lost && !page.here {
+        if page.more || (page.lost && !page.here) {
             rows.insert(0, DmRow::Missing(open));
         }
         rows
