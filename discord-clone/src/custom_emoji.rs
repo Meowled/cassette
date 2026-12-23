@@ -3,7 +3,7 @@
 //! `:name:` (or picking one) turns into that token when the message is sent,
 //! and the edit box shows tokens as `:name:` again.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use discord_server::server_emoji::name_ok;
 use crate::backend::ServerEmoji;
@@ -14,10 +14,16 @@ use crate::style_helpers::px;
 
 thread_local! {
     static LIST: RefCell<Vec<ServerEmoji>> = const { RefCell::new(Vec::new()) };
+    /// The server that `LIST` is of. It is empty until that one's are here.
+    static SERVER: Cell<Option<i64>> = const { Cell::new(None) };
 }
 
-/// Fetch `server_id`'s emoji, then redraw everything that shows names.
+/// Fetch the emoji of `server_id`, now the active server, then redraw
+/// everything that shows names.
 pub(crate) fn load(server_id: i64) {
+    if SERVER.replace(Some(server_id)) != Some(server_id) {
+        LIST.with(|l| l.borrow_mut().clear());
+    }
     // The RPC runs in the future; the list write and the names-changed bump
     // land in the callback, anchored on the app shell so a torn-down screen
     // drops the writes instead of touching freed slots.
@@ -25,9 +31,12 @@ pub(crate) fn load(server_id: i64) {
         &crate::app::shell_alive(),
         crate::backend::list_server_emoji(server_id),
         move |result| {
-            if let Ok(list) = result {
-                LIST.with(|l| *l.borrow_mut() = list);
-                crate::mentions::names_changed();
+            match result {
+                Ok(list) if SERVER.get() == Some(server_id) => {
+                    LIST.with(|l| *l.borrow_mut() = list);
+                    crate::mentions::names_changed();
+                }
+                _ => {}
             }
         },
     );
