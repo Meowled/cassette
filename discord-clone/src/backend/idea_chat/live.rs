@@ -149,6 +149,7 @@ fn follow_account<'a>(users: impl IntoIterator<Item = &'a User>) {
     let Some(user) = users.into_iter().find(|user| user.id == me) else { return };
     if user.handle != known_as {
         idmap::username_changed(&known_as, &user.handle);
+        crate::backend::idea_chat::device::username_changed(&known_as, &user.handle);
         crate::backend::idea_chat::themes::username_changed(&known_as, &user.handle);
         crate::cassette_pair::username_changed(&known_as, &user.handle);
         crate::auth::set_username(&user.handle);
@@ -1010,6 +1011,7 @@ pub(crate) fn connect(_token: String) -> GatewayHandle {
 /// its call and shows it offline. What it could see is forgotten here.
 fn end() {
     close_line();
+    crate::backend::idea_chat::device::forget();
     drop_state();
     reactors().lock().unwrap_or_else(|p| p.into_inner()).clear();
 }
