@@ -1,5 +1,5 @@
-//! Picking one of a few options: a chip ([`ChoiceChip`]), or a card that also
-//! says what the option is for ([`ChoiceCard`]). The picked one stays lit.
+//! Picking from a few options: a chip ([`ChoiceChip`]), or a card that also
+//! says what the option is for ([`ChoiceCard`]). A picked one stays lit.
 
 use runtime_core::accessibility::{AccessibilityTraits, Role};
 use runtime_core::{component, icon, pressable, rx, signal, ui, Element, IconData, IntoElement};
@@ -17,11 +17,13 @@ fn checked(chosen: bool) -> AccessibilityTraits {
     if chosen { AccessibilityTraits::CHECKED } else { AccessibilityTraits::empty() }
 }
 
-/// An option called `label`.
+/// An option called `label`. Its `role` is `Checkbox` where several can be
+/// picked at once.
 #[component]
 pub fn ChoiceChip(
     #[prop(static)] test_id: &'static str,
-    #[prop(static)] label: &'static str,
+    label: String,
+    #[prop(static, default = Role::RadioButton)] role: Role,
     chosen: bool,
     #[prop(static)] on_press: Press,
 ) -> Element {
@@ -42,7 +44,7 @@ pub fn ChoiceChip(
         .on_hover(move |over| hovered.set(over))
         .with_style(ChipBox().fill(fill))
         .test_id(test_id)
-        .a11y_role(Role::RadioButton)
+        .a11y_role(role)
         .a11y_state(move || checked(chosen.get()))
         .into_element()
 }

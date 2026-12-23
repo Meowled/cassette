@@ -1850,6 +1850,92 @@ stylesheet! {
 }
 
 stylesheet! {
+    /// A round button under the stage. `on` is the light fill while what it
+    /// switches is being sent, `leave` the wide red one that hangs up; each
+    /// has a step for the pointer.
+    pub StageButtonBox<()> {
+        base(_t) {
+            width: 48.0,
+            height: 48.0,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            flex_shrink: 0.0,
+            border_radius: 24.0,
+            cursor: Cursor::Pointer,
+            background: col(theme::BG_SECONDARY),
+        }
+        variant fill {
+            #[default]
+            rest(_t) {}
+            lit(_t) { background: col(theme::BG_SELECTED) }
+            on(_t) { background: col(theme::TEXT_STRONG) }
+            on_lit(_t) { background: col(theme::INTERACTIVE) }
+            leave(_t) { width: 72.0, background: col(theme::DANGER) }
+            leave_lit(_t) { width: 72.0, background: col(theme::DANGER_STRONG) }
+        }
+        state pressed(_t) {
+            transform: vec![Transform::Scale(0.92)],
+        }
+        transitions {
+            background: 120ms EaseOut,
+            transform: 120ms EaseOut,
+        }
+    }
+}
+
+const TILE_BUTTONS_GAP: f32 = 6.0;
+const TILE_BUTTON_PAD: f32 = 8.0;
+const TILE_BUTTON_PX: f32 = 12.0;
+
+stylesheet! {
+    /// The buttons in the corner of a shared screen on the stage.
+    pub TileButtons<()> {
+        base(_t) {
+            position: Position::Absolute,
+            top: 10.0,
+            right: 10.0,
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::FlexEnd,
+            gap: TILE_BUTTONS_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    pub TileButtonBox<()> {
+        base(_t) {
+            height: 24.0,
+            padding_horizontal: TILE_BUTTON_PAD,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            border_radius: 5.0,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+            background: col(theme::OVERLAY),
+        }
+        state hovered(_t) {
+            background: col(theme::BG_FLOATING),
+        }
+        state pressed(_t) {
+            transform: vec![Transform::Scale(0.95)],
+        }
+        transitions {
+            background: 120ms EaseOut,
+            transform: 120ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    pub TileButtonText<()> {
+        base(_t) {
+            font_size: TILE_BUTTON_PX,
+            color: col(theme::TEXT_STRONG),
+        }
+    }
+}
+
+stylesheet! {
     /// The ring of somebody who is heard, over the edge of their tile on the
     /// stage. It takes no room, so their video keeps its size.
     pub StageRing<()> {

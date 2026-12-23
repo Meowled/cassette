@@ -9,12 +9,15 @@
 
 use crate::call_people::{people_in, CallPerson, Roster};
 use crate::call_video::CallVideo;
-use crate::style_helpers::{col, pct, px, rounded};
+use crate::choice::ChoiceChip;
+use crate::style_helpers::{col, pct, px};
+use crate::text_button::{ButtonKind, TextButton};
 use crate::theme;
 use discord_server::voice::VoiceUser;
+use runtime_core::accessibility::Role;
 use runtime_core::{
-    component, memo, ui, AlignItems, Element, FlexDirection, FlexWrap, FontWeight, JustifyContent, Memo, Overflow, Position, Signal,
-    StyleRules, TouchPhase, TouchResponse,
+    component, memo, rx, ui, AlignItems, Element, FlexDirection, FlexWrap, JustifyContent, Memo, Overflow, Position, Signal,
+    StyleRules,
 };
 
 #[cfg(target_arch = "wasm32")]
@@ -71,22 +74,6 @@ fn toggle_fullscreen() {
         // SAFETY: the snippet takes no handles and only toggles page fullscreen.
         let _ = unsafe { js_toggle_fullscreen() };
     }
-}
-
-fn pill(on: bool) -> StyleRules {
-    StyleRules {
-        height: Some(px(28.0)),
-        padding_left: Some(px(12.0)),
-        padding_right: Some(px(12.0)),
-        background: Some(col(if on { theme::ACCENT } else { theme::BG_SECONDARY })),
-        align_items: Some(AlignItems::Center),
-        justify_content: Some(JustifyContent::Center),
-        ..rounded(14.0)
-    }
-}
-
-fn pill_text() -> StyleRules {
-    StyleRules { font_size: Some(px(12.0)), color: Some(col(theme::TEXT_STRONG)), ..Default::default() }
 }
 
 /// The viewer, while it is `open` during a call. It closes when the call ends.
@@ -162,40 +149,21 @@ fn ShareScreens(
                 for person in sharers, key = person.user_id {
                     ShareChip(user = person.user_id, handle = person.username.clone(), shown = shown, watch = watch)
                 }
-                view(style = StyleRules { flex_shrink: Some(crate::avatar_chip::grow(1.0)), ..Default::default() }) {}
-                view(style = pill(false), test_id = "share-popout") {
-                    text(style = pill_text()) { "Pop out" }
-                }
-                .on_touch(move |ev| {
-                    if ev.phase != TouchPhase::Began {
-                        return TouchResponse::IGNORED;
-                    }
+                // The buttons stand at the right end.
+                view(style = StyleRules { flex_grow: Some(crate::avatar_chip::grow(1.0)), ..Default::default() }) {}
+                TextButton(
+                    test_id = "share-popout",
+                    label = "Pop out",
+                    kind = ButtonKind::Secondary,
                     // One window per watched share.
-                    for user in shown.peek() {
-                        pop_out(channel, user);
-                    }
-                    TouchResponse::CONSUMED
-                })
-                view(style = pill(false), test_id = "share-fullscreen") {
-                    text(style = pill_text()) { "Fullscreen" }
-                }
-                .on_touch(move |ev| {
-                    if ev.phase != TouchPhase::Began {
-                        return TouchResponse::IGNORED;
-                    }
-                    toggle_fullscreen();
-                    TouchResponse::CONSUMED
-                })
-                view(style = pill(false), test_id = "share-viewer-close") {
-                    text(style = pill_text()) { "Close" }
-                }
-                .on_touch(move |ev| {
-                    if ev.phase != TouchPhase::Began {
-                        return TouchResponse::IGNORED;
-                    }
-                    open.set(false);
-                    TouchResponse::CONSUMED
-                })
+                    on_press = move || {
+                        for user in shown.peek() {
+                            pop_out(channel, user);
+                        }
+                    },
+                )
+                TextButton(test_id = "share-fullscreen", label = "Fullscreen", kind = ButtonKind::Secondary, on_press = toggle_fullscreen)
+                TextButton(test_id = "share-viewer-close", label = "Close", kind = ButtonKind::Secondary, on_press = move || open.set(false))
             }
             view(style = StyleRules {
                 flex_direction: Some(FlexDirection::Row),
@@ -232,23 +200,20 @@ fn ShareChip(
     #[prop(required)] shown: Memo<Vec<i64>>,
     #[prop(required)] watch: Signal<Vec<i64>>,
 ) -> Element {
-    let name = move || {
+    let name = rx!({
         crate::mentions::people_revision();
         crate::auth::shown_name(&handle)
-    };
+    });
     ui! {
-        view(style = move || pill(shown.with(|ids| ids.contains(&user))), test_id = "share-chip") {
-            text(style = StyleRules { font_weight: Some(FontWeight::SemiBold), max_lines: Some(1u32), ..pill_text() }) { name }
-        }
-        .on_touch(move |ev| {
-            if ev.phase != TouchPhase::Began {
-                return TouchResponse::IGNORED;
-            }
+        ChoiceChip(
+            test_id = "share-chip",
+            label = name,
+            role = Role::Checkbox,
+            chosen = rx!(shown.with(|ids| ids.contains(&user))),
             // Toggle against what is on screen, so the first click on a second chip adds it to the default pick instead of
             // replacing it.
-            watch.set(crate::share_watch::toggle(&shown.peek(), user));
-            TouchResponse::CONSUMED
-        })
+            on_press = move || watch.set(crate::share_watch::toggle(&shown.peek(), user)),
+        )
     }
 }
 
