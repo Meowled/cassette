@@ -36,6 +36,7 @@ use runtime_core::{
 
 use crate::app::completions::{CompletionList, Completions, Names};
 use crate::app::dm_history::DmHistory;
+use crate::app::friend_picker::PickFor;
 use crate::app::message_box::{BoxPicker, MessageField, PickerButton, PickerPanel};
 use crate::app::pages::Pages;
 use crate::app::{drafts, format_full_when, format_when, message_row, outbox, pages, row_key, same_group, PresenceRole};
@@ -478,7 +479,7 @@ fn live_dm_list(
     friends: Signal<Vec<crate::friends_view::FriendRow>>,
     members: Signal<Vec<crate::moderation::MemberInfo>>,
     friends_entry: Rc<dyn Fn() -> Element>,
-    picker: Signal<Option<crate::group_dm::Picker>>,
+    friend_picker: Signal<Option<PickFor>>,
     presence_role: PresenceRole,
     unread_in: Rc<dyn Fn(i64) -> i64>,
     friends_open: Signal<bool>,
@@ -516,7 +517,7 @@ fn live_dm_list(
                     label = "Create Group DM",
                     glyph = icons_lucide::PLUS,
                     size = IconButtonSize::Small,
-                    on_press = move || picker.set(Some(crate::group_dm::Picker::NewGroup)),
+                    on_press = move || friend_picker.set(Some(PickFor::NewGroup)),
                 )
             }
             view(style = StyleRules {
@@ -671,7 +672,7 @@ fn live_dm_conversation(
     active: Signal<Option<i64>>,
     msgs: DmHistory,
     message_picker: Signal<Option<BoxPicker>>,
-    picker: Signal<Option<crate::group_dm::Picker>>,
+    friend_picker: Signal<Option<PickFor>>,
     members_open: Signal<bool>,
     blocked: Signal<Vec<crate::blocks::BlockedUser>>,
 ) -> Element {
@@ -734,7 +735,7 @@ fn live_dm_conversation(
                 ..Default::default()
             }) {
                 if active.get().is_some() {
-                    DmHeader(dm = open_dm, picker = picker, members_open = members_open)
+                    DmHeader(dm = open_dm, friend_picker = friend_picker, members_open = members_open)
                     DmMessages(rows = rows, pages = pages, follow = follow.clone(), revealed = revealed, msgs = msgs.clone())
                     TypingIndicator(conversation = active)
                     DmComposer(active = active, dm = open_dm, follow = follow.clone(), picker = message_picker)
@@ -787,7 +788,7 @@ fn other_person(dm: &Dm) -> Option<(i64, String)> {
 #[component]
 fn DmHeader(
     #[prop(required)] dm: Memo<Option<Dm>>,
-    #[prop(required)] picker: Signal<Option<crate::group_dm::Picker>>,
+    #[prop(required)] friend_picker: Signal<Option<PickFor>>,
     #[prop(required)] members_open: Signal<bool>,
 ) -> Element {
     let is_group = memo(move || dm.get().is_some_and(|dm| dm.is_group));
@@ -840,7 +841,7 @@ fn DmHeader(
                         glyph = icons_lucide::USER_PLUS,
                         size = IconButtonSize::Large,
                         side = ElementSide::Below,
-                        on_press = move || picker.set(dm.get().map(|dm| crate::group_dm::Picker::AddTo(dm.channel_id))),
+                        on_press = move || friend_picker.set(dm.get().map(|dm| PickFor::Group(dm.channel_id))),
                     )
                     IconButton(
                         test_id = "group-members-toggle",
@@ -1102,7 +1103,8 @@ pub fn dm_incoming_effect(
 ///
 /// `live_dms` is the fetched conversation list, `active` the selected DM id,
 /// `msgs` the messages of the opened conversations, `message_picker` the
-/// picker over the message box, `friends`/`members` the
+/// picker over the message box, `friend_picker` the dialog that picks people
+/// for a group, `friends`/`members` the
 /// people "Find or start a conversation" searches, and
 /// `gateway` the connection the `DmMessage` frames come from.
 /// All are owned in `app_shell` scope so state survives a close/re-open.
@@ -1111,6 +1113,7 @@ pub fn live_dm_screen(
     active: Signal<Option<i64>>,
     msgs: DmHistory,
     message_picker: Signal<Option<BoxPicker>>,
+    friend_picker: Signal<Option<PickFor>>,
     friends: Signal<Vec<crate::friends_view::FriendRow>>,
     members: Signal<Vec<crate::moderation::MemberInfo>>,
     gateway: crate::backend::Gateway,
@@ -1124,9 +1127,7 @@ pub fn live_dm_screen(
     loaded: Signal<bool>,
 ) -> Element {
     let effect = dm_incoming_effect(gateway.incoming(), live_dms, active.clone(), msgs.clone());
-    let picker: Signal<Option<crate::group_dm::Picker>> = signal(None);
     let members_open = signal(true);
-    let picker_el = crate::group_dm::picker_dialog(picker, live_dms, active, msgs.clone(), friends_open);
     // Main area: the selected DM conversation, or — while the Friends panel
     // is open (from the "Friends" entry at the top of the list column until a
     // conversation is picked) — the panel itself. `Element` is not `Clone`, so the panel and the
@@ -1145,7 +1146,7 @@ pub fn live_dm_screen(
                     conv_active.clone(),
                     conv_msgs.clone(),
                     message_picker,
-                    picker,
+                    friend_picker,
                     members_open,
                     blocked,
                 )
@@ -1175,7 +1176,7 @@ pub fn live_dm_screen(
                 overflow: Some(Overflow::Hidden),
                 ..Default::default()
             }) {
-                live_dm_list(live_dms, active, msgs, friends, members, friends_entry, picker, presence_role, unread_in, friends_open, profile_entry, loaded)
+                live_dm_list(live_dms, active, msgs, friends, members, friends_entry, friend_picker, presence_role, unread_in, friends_open, profile_entry, loaded)
             }
             view(style = move || StyleRules {
                 flex_direction: Some(FlexDirection::Column),
@@ -1188,7 +1189,6 @@ pub fn live_dm_screen(
                 main
             }
             effect
-            picker_el
         }
     }
 }

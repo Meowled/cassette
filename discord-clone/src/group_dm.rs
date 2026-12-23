@@ -1,94 +1,17 @@
-//! Group DMs: the friend picker (new group, or add people to one), the
-//! members panel (owner badge, remove, leave), the conversation title, and
-//! the refresh after a `DmChanged` frame. `live_dm_view` hosts them.
+//! Group DMs: the members panel (owner badge, leave), the conversation title,
+//! and the refresh after a `DmChanged` frame. `live_dm_view` hosts them;
+//! `app::friend_picker` makes a group and adds people to one.
 
 use icons_lucide::{CROWN, LOG_OUT};
 use runtime_core::{
-    icon, signal, ui, AlignItems, Element, FlexDirection, FontWeight, JustifyContent, Overflow, Position,
-    Signal, StyleRules, TouchPhase, TouchResponse,
+    icon, signal, ui, AlignItems, Element, FlexDirection, FontWeight, Signal, StyleRules, TouchPhase, TouchResponse,
 };
 
-use crate::controls::{button_view, ButtonKind};
 use crate::dms::Dm;
 use crate::app::dm_history::DmHistory;
-use crate::style_helpers::{col, pct, px, rounded};
+use crate::avatar_chip::grow;
+use crate::style_helpers::{col, px};
 use crate::theme;
-
-/// What the picker is for: a new group, or adding people to group `dm_id`.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Picker {
-    NewGroup,
-    AddTo(i64),
-}
-
-fn grow(v: f32) -> runtime_core::Tokenized<f32> {
-    runtime_core::Tokenized::Literal(v)
-}
-
-/// One row in the friend picker: avatar chip, name, a check box when selected.
-/// Keyed on the friend's user id so the checkbox/selection state stays with
-/// the friend when the candidate list changes.
-fn picker_row(
-    id: i64,
-    username: String,
-    on: bool,
-    room: usize,
-    selected: Signal<Vec<i64>>,
-) -> Element {
-    let shown = crate::auth::shown_name(&username);
-    let check_bg = if on { theme::ACCENT } else { "transparent" };
-    let mark = if on { "✓" } else { "" }.to_string();
-    ui! {
-        view(style = StyleRules {
-            flex_direction: Some(FlexDirection::Row),
-            align_items: Some(AlignItems::Center),
-            gap: Some(px(10.0)),
-            height: Some(px(40.0)),
-            padding_left: Some(px(8.0)),
-            padding_right: Some(px(8.0)),
-            background: Some(crate::style_helpers::selected_fill(on, false)),
-            ..rounded(4.0)
-        }, test_id = "picker-friend") {
-            { crate::avatar_chip::avatar_chip(username.as_str(), theme::ACCENT, 28.0) }
-            text(style = StyleRules {
-                flex_grow: Some(grow(1.0)),
-                font_size: Some(px(15.0)),
-                color: Some(col(theme::TEXT_STRONG)),
-                ..Default::default()
-            }) { shown }
-            view(style = StyleRules {
-                width: Some(px(20.0)),
-                height: Some(px(20.0)),
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
-                background: Some(col(check_bg)),
-                border_top_width: Some(runtime_core::Tokenized::Literal(2.0)),
-                border_right_width: Some(runtime_core::Tokenized::Literal(2.0)),
-                border_bottom_width: Some(runtime_core::Tokenized::Literal(2.0)),
-                border_left_width: Some(runtime_core::Tokenized::Literal(2.0)),
-                border_top_color: Some(col(theme::INTERACTIVE)),
-                border_right_color: Some(col(theme::INTERACTIVE)),
-                border_bottom_color: Some(col(theme::INTERACTIVE)),
-                border_left_color: Some(col(theme::INTERACTIVE)),
-                ..rounded(4.0)
-            }) {
-                text(style = StyleRules { font_size: Some(px(13.0)), color: Some(col(theme::TEXT_ON_ACCENT)), ..Default::default() }) { mark }
-            }
-        }
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
-                let mut now = selected.get();
-                if let Some(i) = now.iter().position(|x| *x == id) {
-                    now.remove(i);
-                } else if room > 0 {
-                    now.push(id);
-                }
-                selected.set(now);
-            }
-            TouchResponse::CONSUMED
-        })
-    }
-}
 
 /// The signed-in user's id.
 fn me() -> i64 {
@@ -115,28 +38,6 @@ pub(crate) fn dm_title(dm: &Dm) -> String {
     }
 }
 
-/// Open `dm` (adding it to the list if it's new) in place of the Friends panel.
-fn open(
-    dm: Dm,
-    live_dms: Signal<Vec<Dm>>,
-    active: Signal<Option<i64>>,
-    msgs: &DmHistory,
-    friends_open: Signal<bool>,
-) {
-    let id = dm.channel_id;
-    let mut list = live_dms.get();
-    match list.iter_mut().find(|d| d.channel_id == id) {
-        Some(existing) => *existing = dm,
-        None => list.insert(0, dm),
-    }
-    live_dms.set(list);
-    friends_open.set(false);
-    active.set(Some(id));
-    crate::app::mobile::show(crate::app::mobile::Pane::Chat);
-    crate::auth::save_last_view_dm(id);
-    msgs.load(id);
-}
-
 /// Refetch the DM list after a `DmChanged` frame; if the open DM is gone
 /// (the user left or was removed), close it.
 pub(crate) fn refresh(live_dms: Signal<Vec<Dm>>, active: Signal<Option<i64>>, msgs: DmHistory) {
@@ -151,187 +52,6 @@ pub(crate) fn refresh(live_dms: Signal<Vec<Dm>>, active: Signal<Option<i64>>, ms
             live_dms.set(list);
         }
     });
-}
-
-/// The friend picker dialog. Shown while `picker` is `Some`. Picking one
-/// friend for a new group opens a plain DM with them instead.
-pub(crate) fn picker_dialog(
-    picker: Signal<Option<Picker>>,
-    live_dms: Signal<Vec<Dm>>,
-    active: Signal<Option<i64>>,
-    msgs: DmHistory,
-    friends_open: Signal<bool>,
-) -> Element {
-    // Replies land in this dialog's signals, so they are anchored to it.
-    let alive = runtime_core::ScopeAlive::current();
-    let friends: Signal<Vec<(i64, String)>> = signal(Vec::new());
-    let selected: Signal<Vec<i64>> = signal(Vec::new());
-    let name = signal(String::new());
-    let error = signal(String::new());
-    let busy = signal(false);
-    let render =
-        move |(mode, friend_list, chosen, err, working): &(Option<Picker>, Vec<(i64, String)>, Vec<i64>, String, bool)| -> Element {
-            let Some(mode) = *mode else {
-                return ui! { view(style = StyleRules { width: Some(px(0.0)), height: Some(px(0.0)), ..Default::default() }) {} };
-            };
-            let existing: Vec<i64> = match mode {
-                Picker::AddTo(id) => live_dms
-                    .get()
-                    .iter()
-                    .find(|d| d.channel_id == id)
-                    .map(|d| d.participants.iter().map(|p| p.user_id).collect())
-                    .unwrap_or_default(),
-                Picker::NewGroup => vec![me()],
-            };
-            // Fetch accepted friends the first time the dialog opens.
-            if friend_list.is_empty() {
-                runtime_core::spawn_then_in(&alive, crate::backend::list_friends(), move |result| {
-                    if let Ok(list) = result {
-                        let mut rows: Vec<(i64, String)> = list.accepted.into_iter().map(|u| (u.user_id, u.username)).collect();
-                        rows.sort_by_key(|(_, n)| crate::auth::shown_name(n).to_lowercase());
-                        friends.set(rows);
-                    }
-                });
-            }
-            let room = discord_server::dms::MAX_GROUP_MEMBERS.saturating_sub(existing.len().max(1) + chosen.len());
-            let candidates: Vec<(i64, String)> = friend_list.iter().filter(|(id, _)| !existing.contains(id)).cloned().collect();
-            let (title, action) = match mode {
-                Picker::NewGroup => ("Select Friends", if chosen.len() == 1 { "Open DM" } else { "Create Group DM" }),
-                Picker::AddTo(_) => ("Add Friends to Group", "Add"),
-            };
-            let hint = if candidates.is_empty() {
-                "No friends left to add.".to_string()
-            } else {
-                format!("You can add {room} more {}.", if room == 1 { "friend" } else { "friends" })
-            };
-            let close = move || {
-                picker.set(None);
-                selected.set(Vec::new());
-                name.set(String::new());
-                error.set(String::new());
-            };
-            let msgs_go = msgs.clone();
-            let confirm_alive = alive.clone();
-            let confirm = move || {
-                let picked = selected.get();
-                if picked.is_empty() || busy.get() {
-                    return;
-                }
-                busy.set(true);
-                error.set(String::new());
-                let group_name = name.get();
-                let msgs = msgs_go.clone();
-                let request = async move {
-                    let result: Result<Dm, String> = match mode {
-                        Picker::NewGroup if picked.len() == 1 => crate::backend::start_dm(picked[0]).await,
-                        Picker::NewGroup => crate::backend::create_group_dm(picked.clone(), group_name).await,
-                        Picker::AddTo(dm_id) => {
-                            let mut last = Err("nothing to add".to_string());
-                            for user_id in picked.iter().copied() {
-                                last = crate::backend::add_group_dm_member(dm_id, user_id).await;
-                                if last.is_err() {
-                                    break;
-                                }
-                            }
-                            last
-                        }
-                    };
-                    result
-                };
-                runtime_core::spawn_then_in(&confirm_alive, request, move |result| {
-                    match result {
-                        Ok(dm) => {
-                            picker.set(None);
-                            selected.set(Vec::new());
-                            name.set(String::new());
-                            open(dm, live_dms, active, &msgs, friends_open);
-                        }
-                        Err(e) => error.set(e),
-                    }
-                    busy.set(false);
-                });
-            };
-            let name_el = (mode == Picker::NewGroup && chosen.len() >= 2).then(|| {
-                ui! {
-                    text_input(
-                        value = name,
-                        on_change = move |v: String| name.set(v),
-                        placeholder = "Group name (optional)",
-                        style = StyleRules {
-                            font_size: Some(px(14.0)),
-                            ..crate::style_helpers::text_field_style()
-                        },
-                        test_id = "picker-group-name",
-                    )
-                }
-            });
-            let err_el = (!err.is_empty()).then(|| {
-                let err = err.clone();
-                ui! { text(style = StyleRules { font_size: Some(px(13.0)), color: Some(col(theme::DANGER)), ..Default::default() }) { err } }
-            });
-            let action_label = if *working { "Working…".to_string() } else { action.to_string() };
-            let confirm_kind = if chosen.is_empty() { ButtonKind::Secondary } else { ButtonKind::Primary };
-            ui! {
-                view(style = StyleRules {
-                    position: Some(Position::Absolute),
-                    top: Some(px(0.0)),
-                    left: Some(px(0.0)),
-                    width: Some(pct(100.0)),
-                    height: Some(pct(100.0)),
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::Center),
-                    background: Some(col(theme::OVERLAY)),
-                    z_index: Some(70),
-                    ..Default::default()
-                }) {
-                    view(style = StyleRules {
-                        width: Some(px(crate::app::mobile::fit_width(440.0))),
-                        max_width: Some(pct(92.0)),
-                        max_height: Some(pct(85.0)),
-                        flex_direction: Some(FlexDirection::Column),
-                        gap: Some(px(10.0)),
-                        padding_top: Some(px(16.0)),
-                        padding_bottom: Some(px(16.0)),
-                        padding_left: Some(px(16.0)),
-                        padding_right: Some(px(16.0)),
-                        background: Some(col(theme::BG_PRIMARY)),
-                        overflow: Some(Overflow::Hidden),
-                        ..rounded(8.0)
-                    }) {
-                        text(style = StyleRules { font_size: Some(px(20.0)), font_weight: Some(FontWeight::Bold), color: Some(col(theme::TEXT_STRONG)), ..Default::default() }) { title.to_string() }
-                        text(style = StyleRules { font_size: Some(px(13.0)), color: Some(col(theme::TEXT_MUTED)), ..Default::default() }) { hint }
-                        scroll_view(style = StyleRules { flex_shrink: Some(grow(1.0)), max_height: Some(px(320.0)), ..Default::default() }) {
-                            view(style = StyleRules { flex_direction: Some(FlexDirection::Column), gap: Some(px(2.0)), ..Default::default() }) {
-                                for c in candidates.iter(), key = c.0 {
-                                    { picker_row(c.0, c.1.clone(), chosen.contains(&c.0), room, selected.clone()) }
-                                }
-                            }
-                        }
-                        if let Some(el) = name_el {
-                            el
-                        }
-                        if let Some(el) = err_el {
-                            el
-                        }
-                        view(style = StyleRules {
-                            flex_direction: Some(FlexDirection::Row),
-                            justify_content: Some(JustifyContent::FlexEnd),
-                            gap: Some(px(8.0)),
-                            ..Default::default()
-                        }) {
-                            { button_view("Cancel", ButtonKind::Secondary, close) }
-                            { button_view(&action_label, confirm_kind, confirm) }
-                        }
-                    }
-                }
-            }
-        };
-
-    ui! {
-        match (picker.get(), friends.get(), selected.get(), error.get(), busy.get()) {
-            key => {{ (render)(&key) }},
-        }
-    }
 }
 
 /// One row in the members panel: avatar chip, name, and the owner's crown.

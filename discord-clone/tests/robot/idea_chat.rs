@@ -2507,12 +2507,12 @@ fn a_group_dm_seeded_by_the_chat_server_shows_in_the_dm_list(_app: &mut App) {
     browser_a.app.text("2 Members").assert_visible();
     shot(&mut browser_a.app, "chat-group-dm");
 
-    // The friend shows in the picker as well (the group entry is live). The
-    // picker is an overlay the Done pill closes (Escape never does).
+    // The friend can be picked for another group; Escape closes the dialog.
     browser_a.app.test_id("new-group-dm").click();
     browser_a.app.text("Select Friends").assert_visible();
     browser_a.app.test_id("picker-friend").assert_visible();
-    browser_a.app.test_id("dm-done-pill").click();
+    browser_a.app.press_key("Escape");
+    assert!(eventually(20, || browser_a.app.test_id("friend-picker").count() == 0), "Escape left the friend picker open");
 
     // The group channel is stored on the chat database with both members
     // (the participants ride the channel_members rows).

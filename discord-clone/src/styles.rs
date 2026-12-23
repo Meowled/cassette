@@ -2284,6 +2284,67 @@ stylesheet! {
 }
 
 stylesheet! {
+    /// A list to tick lines of, which scrolls inside its dialog.
+    pub TickScroll<()> {
+        base(_t) {
+            flex_shrink: 0.0,
+            max_height: 320.0,
+        }
+    }
+}
+
+stylesheet! {
+    /// A line that can be ticked.
+    pub TickLine<()> {
+        base(_t) {
+            height: 48.0,
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            gap: ENTRY_GAP,
+            padding_horizontal: PICK_GAP,
+            border_radius: 4.0,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        state hovered(_t) {
+            background: col(theme::BG_HOVER),
+        }
+        state pressed(_t) {
+            background: col(theme::BG_SELECTED),
+        }
+        state disabled(_t) {
+            opacity: 0.5,
+            cursor: Cursor::Default,
+        }
+    }
+}
+
+stylesheet! {
+    /// The box at the end of a [`TickLine`].
+    pub TickBox<()> {
+        base(_t) {
+            width: 22.0,
+            height: 22.0,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            border_radius: 6.0,
+            border_width: 1.0,
+            border_color: col(theme::TEXT_FAINT),
+        }
+        variant on {
+            #[default]
+            no(_t) {}
+            yes(_t) {
+                background: col(theme::ACCENT),
+                border_color: col(theme::ACCENT),
+            }
+        }
+    }
+}
+
+stylesheet! {
     /// A message box with all that belongs to it, in line with the messages
     /// over it.
     pub MessageArea<()> {

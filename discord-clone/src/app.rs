@@ -106,6 +106,7 @@ mod modals;
 mod share_dialog;
 mod user_popups;
 mod popups;
+pub(crate) mod friend_picker;
 mod channel_list;
 mod sidebar;
 mod start;
@@ -588,6 +589,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // conversation, and which message's "⋯" menu is open (see `popups`).
     let message_picker: Signal<Option<message_box::BoxPicker>> = signal(None);
     let direct_picker: Signal<Option<message_box::BoxPicker>> = signal(None);
+    let friend_picker: Signal<Option<friend_picker::PickFor>> = signal(None);
     // The header search panel's results (see `search`): the panel is open
     // while they are set, and `popups` closes it — outside click, Escape,
     // navigation, Settings — by clearing them.
@@ -921,6 +923,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
         server_menu_open: server_menu_open.clone(),
         message_picker,
         direct_picker,
+        friend_picker,
         search_results: search_results.clone(),
         server_in_front: memo(move || active_live_server.get().filter(|_| !live_dm_mode.get())),
         members_pref: members_pref.clone(),
@@ -1058,6 +1061,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // and the phone's settings nav / DM screen stay Back-only.
     mobile::install_back(&s);
     let modals::ModalsParts { join_el, create_el, cc_el, rc_el, dc_el, invite_el, ss_el, viewer_el, dialog_el } = modals::build(&s);
+    let friend_picker_el = friend_picker::dialog(&s);
     let channel_perms_el = crate::channel_permissions::dialog();
     let notif_menu_el = crate::notif_menu::dialog();
     let moderation_el = crate::moderation::dialog();
@@ -1227,6 +1231,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
             join_el
             // "Create a Server" overlay: same full-screen, paint-last idiom.
             create_el
+            friend_picker_el
             // Live channel management overlays (create / rename / delete): same
             // full-screen, paint-last idiom. Each collapses to zero size when
             // closed; `server_id` is read from `active_live_server` at submit
