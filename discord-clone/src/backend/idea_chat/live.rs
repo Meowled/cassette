@@ -545,7 +545,11 @@ pub(crate) fn display_of(user: User) -> Option<String> {
 /// only the last value to be read, so frames sent in a burst (a snapshot's refresh frames) have to be spaced.
 fn deliver_spaced(incoming: Signal<Option<WsServerMsg>>, frames: Vec<WsServerMsg>) {
     for (index, frame) in frames.into_iter().enumerate() {
-        runtime_core::after_ms_detached((index as i32) * 25, move || incoming.set_always(Some(frame)));
+        runtime_core::after_ms_detached((index as i32) * 25, move || {
+            if incoming.is_alive() {
+                incoming.set_always(Some(frame));
+            }
+        });
     }
 }
 
@@ -806,8 +810,8 @@ impl GatewayHandle {
 
     pub fn set_status(self: GatewayHandle, status: String) {
         let incoming = self.incoming;
-        driver::spawn_detached(async move {
-            if let Err(e) = client_set_status(status).await {
+        runtime_core::spawn_then_in(&crate::app::shell_alive(), client_set_status(status), move |answer| {
+            if let Err(e) = answer {
                 incoming.set_always(Some(error_frame(reason(e))));
             }
         });
@@ -1095,6 +1099,7 @@ async fn run_once(failures: u32, incoming: Signal<Option<WsServerMsg>>, status: 
     }
     status.set_always(SocketStatus::Connecting);
     let ticket = match ticket().await {
+        _ if !alive.get() => return Why::Stopped,
         Err(e) => {
             status.set_always(SocketStatus::Error);
             // A ticket the server refuses with 401 means this browser's session is over (ended, or its password changed
@@ -1111,6 +1116,7 @@ async fn run_once(failures: u32, incoming: Signal<Option<WsServerMsg>>, status: 
     ticket_args.push(client::arg(ticket));
     let url = ws_url(&client::origin()) + "/_srv/_ws/live?args=" + &client::args_hex(to_string(&ticket_args).unwrap_or_default());
     let mut sock = match Socket::<Down, Up>::connect(&url).await {
+        Err(_) if !alive.get() => return Why::Stopped,
         Err(_) => {
             status.set_always(SocketStatus::Error);
             return Why::Retry(failures);

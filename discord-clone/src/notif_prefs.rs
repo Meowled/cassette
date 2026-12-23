@@ -22,7 +22,8 @@ pub(crate) fn install() {
 }
 
 fn bump() {
-    if let Some(rev) = REV.with(|r| r.get()) {
+    // The end of a timed mute can come after signing out.
+    if let Some(rev) = REV.with(|r| r.get()).filter(|rev| rev.is_alive()) {
         rev.set(rev.get() + 1);
     }
 }
