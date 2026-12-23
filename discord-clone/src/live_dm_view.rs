@@ -535,10 +535,9 @@ fn live_dm_list(
     profile_entry: Rc<dyn Fn() -> Element>,
     loaded: Signal<bool>,
 ) -> Element {
-    // Fills the window on a phone, where it is the whole list pane.
+    // Fills the list pane on a phone (see `live_dm_screen`).
     let column_style = move || StyleRules {
-        width: (!crate::app::mobile::is_phone()).then(|| px(240.0)),
-        flex_grow: crate::app::mobile::is_phone().then(|| grow(1.0)),
+        width: Some(if crate::app::mobile::is_phone() { pct(100.0) } else { px(240.0) }),
         background: Some(col(theme::BG_SECONDARY)),
         border_right_width: Some(border_width(1.0)),
         border_right_color: Some(col(theme::BG_TERTIARY)),
@@ -1230,12 +1229,17 @@ pub fn live_dm_screen(
             position: Some(runtime_core::Position::Relative),
             ..Default::default()
         }) {
-            // On a phone only one of the list and the conversation shows.
+            // On a phone only one of the list and the conversation shows, as
+            // wide as the window: a pane without a width takes that of its
+            // longest line.
             view(style = move || StyleRules {
                 flex_direction: Some(FlexDirection::Row),
                 flex_shrink: Some(grow(0.0)),
-                flex_grow: Some(grow(if crate::app::mobile::is_phone() && !crate::app::mobile::hidden(crate::app::mobile::Pane::List) { 1.0 } else { 0.0 })),
-                width: crate::app::mobile::hidden(crate::app::mobile::Pane::List).then(|| px(0.0)),
+                width: if crate::app::mobile::hidden(crate::app::mobile::Pane::List) {
+                    Some(px(0.0))
+                } else {
+                    crate::app::mobile::is_phone().then(|| pct(100.0))
+                },
                 overflow: Some(Overflow::Hidden),
                 ..Default::default()
             }) {
