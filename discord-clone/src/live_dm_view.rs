@@ -20,7 +20,7 @@
 //!
 //! Sending: the composer hands the message to `crate::app::outbox`, which
 //! shows it until the server's copy arrives as a `WsServerMsg::DmMessage`
-//! frame (see `dm_incoming_effect` below), as in a channel.
+//! frame (see `take_in`), as in a channel.
 
 use crate::theme;
 use std::rc::Rc;
@@ -1023,88 +1023,38 @@ fn DmComposer(
 
 // --- gateway inbound ---------------------------------------------------------
 
-/// Watch the realtime gateway for inbound `WsServerMsg::DmMessage` frames and
-/// add them to `msgs`. The server pushes each message to every participant (the
-/// sender included), so a freshly sent message — and any message the other
-/// participant sends — lands here.
-///
-/// `frame_seq` must be `gateway.incoming()` (the per-frame value signal); this
-/// is the same "watch every frame" side-effect idiom as `app.rs`'s
-/// `gateway_incoming_effect`, but scoped to DM frames only and mounted inside
-/// the live DM overlay so it only does work when the overlay is open.
-pub fn dm_incoming_effect(
-    frame_seq: Signal<Option<discord_server::server_settings::WsServerMsg>>,
+/// `message` came in for the conversation `dm_id`, which moves to the top of the
+/// list. One that is not in the list was just started by somebody else, so the
+/// list is read again.
+pub(crate) fn take_in(
     live_dms: Signal<Vec<Dm>>,
     active: Signal<Option<i64>>,
-    msgs: DmHistory,
-) -> Element {
-    let render =
-        move |frame: &Option<discord_server::server_settings::WsServerMsg>| -> Element {
-            if let Some(discord_server::server_settings::WsServerMsg::DmChanged { .. }) = frame {
-                crate::group_dm::refresh(live_dms, active, msgs.clone());
-            }
-            if let Some(discord_server::server_settings::WsServerMsg::DmMessage {
-                message_id,
-                dm_id,
-                author_username,
-                content,
-                created_at,
-                sticker,
-                ..
-            }) = frame
-            {
-                let dm_id = *dm_id;
-                // A sticker message has no text: its row shows the sticker.
-                let content = &crate::sticker_msgs::dm_body(*message_id, sticker.as_ref(), content);
-                match live_dms.get().iter().position(|d| d.channel_id == dm_id) {
-                    // A message in a DM this client has never seen (the other
-                    // person just started it) means the list is stale: refetch it
-                    // so the new row shows up live.
-                    None => {
-                        crate::group_dm::refresh(live_dms, active, msgs.clone());
-                        return ui! {
-                            view(style = StyleRules {
-                                height: Some(px(0.0)),
-                                ..Default::default()
-                            }) {}
-                        };
-                    }
-                    Some(0) => {}
-                    // The newest message puts its conversation first.
-                    Some(at) => live_dms.update(|list| {
-                        let mut list = list.clone();
-                        list[..=at].rotate_right(1);
-                        list
-                    }),
-                }
-                msgs.add(dm_id, (author_username.clone(), content.clone(), *created_at, None, *message_id));
-            }
-            ui! {
-                view(style = StyleRules {
-                    height: Some(px(0.0)),
-                    ..Default::default()
-                }) {}
-            }
-        };
-
-    ui! {
-        match frame_seq.get() {
-            key => {{ (render)(&key) }},
-        }
+    msgs: &DmHistory,
+    dm_id: i64,
+    message: LiveDmMsg,
+) {
+    match live_dms.with(|dms| dms.iter().position(|dm| dm.channel_id == dm_id)) {
+        None => return crate::group_dm::refresh(live_dms, active, msgs.clone()),
+        Some(0) => {}
+        Some(at) => live_dms.update(|dms| {
+            let mut dms = dms.clone();
+            dms[..=at].rotate_right(1);
+            dms
+        }),
     }
+    msgs.add(dm_id, message);
 }
 
-// --- full-screen overlay -----------------------------------------------------
+// --- the screen --------------------------------------------------------------
 
-/// The whole live DM area: the list column + the active conversation + the
-/// gateway `DmMessage` inbound effect. This is the surface the rail entry
-/// mounts (inside its own full-screen overlay region built in `app.rs`, the
-/// same paint-last idiom as the mock `dm_region`).
+/// The whole live DM area: the list column and the active conversation (see
+/// `app::directs`, which places it).
 ///
 /// `live_dms` is the fetched conversation list, `active` the selected DM id,
 /// `msgs` the messages of the opened conversations, `message_picker` the
 /// picker over the message box, `friend_picker` the dialog that picks people
-/// for a group, `friends`/`members` the
+/// for a group, `members_open` whether a group's people show beside it,
+/// `friends`/`members` the
 /// people "Find or start a conversation" searches, and
 /// `gateway` the connection the `DmMessage` frames come from.
 /// All are owned in `app_shell` scope so state survives a close/re-open.
@@ -1114,6 +1064,7 @@ pub fn live_dm_screen(
     msgs: DmHistory,
     message_picker: Signal<Option<BoxPicker>>,
     friend_picker: Signal<Option<PickFor>>,
+    members_open: Signal<bool>,
     friends: Signal<Vec<crate::friends_view::FriendRow>>,
     members: Signal<Vec<crate::moderation::MemberInfo>>,
     gateway: crate::backend::Gateway,
@@ -1126,8 +1077,6 @@ pub fn live_dm_screen(
     profile_entry: Rc<dyn Fn() -> Element>,
     loaded: Signal<bool>,
 ) -> Element {
-    let effect = dm_incoming_effect(gateway.incoming(), live_dms, active.clone(), msgs.clone());
-    let members_open = signal(true);
     // Main area: the selected DM conversation, or — while the Friends panel
     // is open (from the "Friends" entry at the top of the list column until a
     // conversation is picked) — the panel itself. `Element` is not `Clone`, so the panel and the
@@ -1188,7 +1137,6 @@ pub fn live_dm_screen(
                 ConnectionBar(gateway = gateway)
                 main
             }
-            effect
         }
     }
 }

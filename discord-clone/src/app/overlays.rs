@@ -1,7 +1,6 @@
 //! `app_shell` section, split out of `app.rs`. Reads the shared state
 //! through `ShellState`; returns the elements the final layout places.
 
-use crate::friends_view::{Friends, FriendsPage};
 use crate::text_button::{ButtonKind, ButtonSize, TextButton};
 use crate::theme;
 use super::*;
@@ -10,19 +9,11 @@ pub(super) struct OverlaysParts {
     pub(super) profile_region: Element,
     pub(super) notif_region: Element,
     pub(super) shortcuts_region: Element,
-    pub(super) live_dm_region: Element,
     pub(super) live_invite_region: Element,
 }
 
 pub(super) fn build(s: &ShellState) -> OverlaysParts {
-    let ShellState { active_live_server, authed, blocked_users,
-        friends_entry, friends_open, friends_snap, friends_tab, gateway, live_dm_active, live_dm_messages, live_dm_mode, live_dms, live_invite_code, live_invite_error, live_invite_mode, live_members, live_presence, live_presence_rev, live_revision, loaded, notif_level, notif_mode, on_dm_message, profile_mode, shortcuts_mode, .. } = s.clone();
-
-    // The DM screen's left column ends with the same profile bar the server
-    // sidebar shows (Discord convention). Built here because `user_panel`
-    // needs the shell's signals; `live_dm_screen` places it.
-    let shell = s.clone();
-    let live_dm_profile: Rc<dyn Fn() -> Element> = Rc::new(move || user_panel(&shell));
+    let ShellState { active_live_server, authed, blocked_users, live_invite_code, live_invite_error, live_invite_mode, live_revision, notif_level, notif_mode, profile_mode, shortcuts_mode, .. } = s.clone();
 
     // User Settings: one full-window screen (see `settings_suite`), shown
     // while `notif_mode` is on. "Profile" (`profile_mode`) opens it at the
@@ -134,107 +125,6 @@ pub(super) fn build(s: &ShellState) -> OverlaysParts {
             }
         }
     };
-    // Direct Messages are LIVE only — the mock DM screen (dm_screen) and its
-    // header/wrap region were deleted with it; see `live_dm_region` below.
-
-    // Live (backend) Direct Messages screen: same full-screen, paint-last idiom
-    // as the mock `dm_region` above, but a separate, independent entry point.
-    // Its three data inputs (`live_dms` / `live_dm_active` / `live_dm_messages`)
-    // are owned in `app_shell` scope, so the open
-    // conversation and its fetched history survive a close/re-open. A "Done"
-    // pill in the header flips `live_dm_mode` back off to close it.
-    // The friends page: a factory (`Element` is not `Clone`) the DM screen's
-    // main area calls while `friends_open` is on.
-    let popup = user_popups::UserPopupCtx::of(s);
-    let friends = Friends {
-        rows: friends_snap,
-        loaded,
-        tab: friends_tab,
-        presence: Rc::new(move |user_id| {
-            live_presence_rev.get();
-            live_presence.borrow().get(&user_id).cloned().unwrap_or_else(|| "offline".to_string())
-        }),
-        on_message: on_dm_message,
-        on_person: Rc::new(move |user_id, x, y, menu| popup.open(user_id, x, y, menu)),
-    };
-    let friends_panel = Rc::new(move || {
-        let page = friends.clone();
-        ui! { FriendsPage(page = page) }
-    });
-    let live_dm_el = crate::live_dm_view::live_dm_screen(
-        live_dms,
-        live_dm_active,
-        live_dm_messages,
-        s.direct_picker,
-        s.friend_picker,
-        friends_snap,
-        live_members,
-        gateway,
-        friends_entry,
-        friends_open,
-        friends_panel,
-        s.presence_role(),
-        super::unread::in_direct(s),
-        blocked_users,
-        live_dm_profile,
-        loaded,
-    );
-    let live_dm_close = live_dm_mode.clone();
-    // The "Direct Messages" title bar with its Done button only on a phone, where the DM screen is full screen and needs a way
-    // back. On a desktop the server rail stays beside it, and clicking a server leaves the DMs, as in Discord.
-    let live_dm_header = ui! {
-        view(style = move || {
-            let phone = crate::app::mobile::is_phone();
-            StyleRules {
-                flex_direction: Some(FlexDirection::Row),
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::SpaceBetween),
-                padding_top: Some(px(if phone { 16.0 } else { 0.0 })),
-                padding_bottom: Some(px(if phone { 16.0 } else { 0.0 })),
-                padding_left: Some(px(if phone { 16.0 } else { 0.0 })),
-                padding_right: Some(px(if phone { 16.0 } else { 0.0 })),
-                height: (!phone).then(|| px(0.0)),
-                overflow: Some(Overflow::Hidden),
-                border_bottom_width: Some(border_width(if phone { 1.0 } else { 0.0 })),
-                border_bottom_color: Some(col(BORDER)),
-                background: Some(col(BG_MAIN)),
-                ..Default::default()
-            }
-        }) {
-            text(style = StyleRules {
-                font_size: Some(px(18.0)),
-                font_weight: Some(FontWeight::Bold),
-                color: Some(col(TEXT)),
-                ..Default::default()
-            }) { "Direct Messages".to_string() }
-            TextButton(test_id = "dm-done-pill", label = "Done", kind = ButtonKind::Secondary, size = ButtonSize::Small, on_press = move || live_dm_close.set(false))
-        }
-    };
-    let live_dm_open_chk = live_dm_mode.clone();
-    // On a desktop the DM screen starts after the 72px server rail, so the
-    // rail stays on screen and a server tile switches back (as in Discord).
-    // A phone shows it full-screen.
-    let live_dm_wrap = move || StyleRules {
-        position: Some(Position::Absolute),
-        left: Some(px(if crate::app::mobile::is_phone() { 0.0 } else { 72.0 })),
-        top: Some(px(0.0)),
-        right: live_dm_open_chk.get().then(|| px(0.0)),
-        bottom: live_dm_open_chk.get().then(|| px(0.0)),
-        width: (!live_dm_open_chk.get()).then(|| px(0.0)),
-        height: (!live_dm_open_chk.get()).then(|| px(0.0)),
-        background: Some(col(theme::OVERLAY)),
-        flex_direction: Some(FlexDirection::Column),
-        overflow: Some(Overflow::Hidden),
-        ..Default::default()
-    };
-    let live_dm_region = ui! {
-        view(style = live_dm_wrap) {
-            live_dm_header
-            view(style = StyleRules { flex_grow: Some(grow(1.0)), background: Some(col(BG_MAIN)), overflow: Some(Overflow::Hidden), ..Default::default() }) { live_dm_el }
-        }
-    };
-
-
     let section_label_style = section_label();
 
     // Member profile overlay removed — the mock member profile panel is gone
@@ -396,5 +286,5 @@ pub(super) fn build(s: &ShellState) -> OverlaysParts {
         }
     };
 
-    OverlaysParts { profile_region, notif_region, shortcuts_region, live_dm_region, live_invite_region }
+    OverlaysParts { profile_region, notif_region, shortcuts_region, live_invite_region }
 }

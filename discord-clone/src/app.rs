@@ -133,6 +133,7 @@ mod composer;
 pub(crate) mod completions;
 pub(crate) mod message_box;
 mod member_list;
+mod directs;
 mod overlays;
 pub(crate) mod mobile;
 
@@ -753,15 +754,10 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let pinned_revision: Signal<u32> = signal(0);
     let pinned_error: Signal<String> = signal(String::new());
 
-    // --- live (backend) DM state -------------------------------------------
-    // Parallel to (and independent of) the mock `dm_*` state above, and to the
-    // `live_servers`/`live_channels` live-mode idiom. A separate, new entry
-    // point: `live_dm_mode` toggles its own full-screen overlay region, and
-    // the mock DM screen is left untouched.
-    // `live_dms` holds the fetched conversation list (populated on first open
-    // via `spawn_then_in` calling `list_dms`); `live_dm_active` the selected DM
-    // channel id (None = none); `live_dm_messages` the messages of the
-    // conversations that were opened.
+    // --- direct messages ----------------------------------------------------
+    // `live_dm_mode` opens them (see `directs`). `live_dms` is the list of
+    // conversations; `live_dm_active` the selected one's channel id (None =
+    // none); `live_dm_messages` the messages of those that were opened.
     let live_dm_mode: Signal<bool> = signal(false);
     let live_dms: Signal<Vec<crate::dms::Dm>> = signal(Vec::new());
     let live_dm_active: Signal<Option<i64>> = signal(None);
@@ -1106,7 +1102,8 @@ fn app_shell(authed: Signal<bool>) -> Element {
         position: Some(Position::Relative),
         ..Default::default()
     };
-    let overlays::OverlaysParts { profile_region, notif_region, shortcuts_region, live_dm_region, live_invite_region } = overlays::build(&s);
+    let overlays::OverlaysParts { profile_region, notif_region, shortcuts_region, live_invite_region } = overlays::build(&s);
+    let directs_el = directs::build(&s);
 
     // The message list keeps to its newest message until the reader scrolls up
     // (see `message_scroller`). Another channel opens at its newest message,
@@ -1219,9 +1216,8 @@ fn app_shell(authed: Signal<bool>) -> Element {
             // Painted last so it sits on top of everything when open.
             profile_region
             shortcuts_region
-            // Direct Messages (LIVE / backend): full-screen, same paint-last
-            // idiom; an independent entry point (the mock DM screen is gone).
-            live_dm_region
+            // The direct messages, over the open server.
+            directs_el
             // User Settings paints after the DM screen: its gear lives in the
             // profile bar the home/Friends view shows, so the settings screen
             // must cover that screen instead of stacking under it.

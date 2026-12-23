@@ -5,7 +5,7 @@ use super::shell_state::{open_channel, open_direct};
 use super::*;
 
 pub(super) fn build(s: &ShellState) -> Element {
-    let ShellState { active_live_channel, active_live_server, friends_snap, gateway, live_attachments, live_channels, live_delete_confirm, live_dm_active, live_dm_messages, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_unread, live_unread_rev, unread_channel_server, notif_level, on_screen, reaction_rev, reactions, user_status, authed, user_popup, blocked_users, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, friends_snap, gateway, live_attachments, live_channels, live_delete_confirm, live_dm_active, live_dm_messages, live_dms, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_unread, live_unread_rev, unread_channel_server, notif_level, on_screen, reaction_rev, reactions, user_status, authed, user_popup, blocked_users, .. } = s.clone();
     let popup_ctx = user_popups::UserPopupCtx::of(s);
     // The rail shows connection state itself (see `rail.rs`: a red/yellow dot
     // only while Closed/Error/Connecting, nothing while connected), so no
@@ -16,13 +16,14 @@ pub(super) fn build(s: &ShellState) -> Element {
     // open direct conversation.
     {
         let watch = RefCell::new(super::reconnect::ReconnectWatch::new());
+        let messages = live_dm_messages.clone();
         runtime_core::effect!({
             let open = gateway.connection_status() == server::SocketStatus::Open;
             if watch.borrow_mut().update(open) {
                 let dm = live_dm_active.peek();
                 pages::start_over(&[active_live_channel.peek(), dm]);
                 if let Some(dm) = dm {
-                    live_dm_messages.load(dm);
+                    messages.load(dm);
                 }
             }
         });
@@ -279,9 +280,13 @@ pub(super) fn build(s: &ShellState) -> Element {
             // notifies at every level but "Nothing", unless you wrote it or have
             // the conversation in front of you.
             if let Some(discord_server::server_settings::WsServerMsg::DmMessage {
-                dm_id, author_id, author_username, content, sticker, message_id, ..
+                dm_id, author_id, author_username, content, sticker, message_id, created_at, ..
             }) = frame
             {
+                // A sticker message has no text: its row shows the sticker.
+                let body = crate::sticker_msgs::dm_body(*message_id, sticker.as_ref(), content);
+                let message = (author_username.clone(), body.clone(), *created_at, None, *message_id);
+                crate::live_dm_view::take_in(live_dms, live_dm_active, &live_dm_messages, *dm_id, message);
                 typing::stopped(*dm_id, *author_id);
                 if *author_id == crate::auth::CURRENT_USER_ID.load(std::sync::atomic::Ordering::SeqCst) {
                     outbox::came_back(outbox::Echo {
@@ -304,7 +309,7 @@ pub(super) fn build(s: &ShellState) -> Element {
                     crate::notify::notify_message(
                         author_username,
                         None,
-                        &crate::sticker_msgs::dm_body(*message_id, sticker.as_ref(), content),
+                        &body,
                         false,
                         level,
                         (move || open_direct(&shell, dm_id)).into(),
@@ -485,6 +490,7 @@ pub(super) fn build(s: &ShellState) -> Element {
             }
             // Every conversation gets this frame when the connection opens, as every server gets its settings frame.
             if let Some(discord_server::server_settings::WsServerMsg::DmChanged { dm_id, .. }) = frame {
+                crate::group_dm::refresh(live_dms, live_dm_active, live_dm_messages.clone());
                 unread::told(&unread_live, unread_live_rev, on_screen.get(), vec![crate::backend::unread_in(*dm_id)]);
             }
             // Read here, or on another of your devices.
