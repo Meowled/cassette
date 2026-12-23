@@ -144,6 +144,8 @@ mod link_embed_preview;
 mod unsent_message;
 #[path = "components/connection_bar.rs"]
 mod connection_bar;
+#[path = "components/search_field.rs"]
+mod search_field;
 #[path = "components/pick_row.rs"]
 mod pick_row;
 #[path = "components/toast.rs"]

@@ -9,7 +9,7 @@
 use std::future::Future;
 use std::rc::Rc;
 
-use icons_lucide::{CHECK, ELLIPSIS_VERTICAL, MESSAGE_SQUARE, SEARCH, USERS, X};
+use icons_lucide::{CHECK, ELLIPSIS_VERTICAL, MESSAGE_SQUARE, USERS, X};
 use runtime_core::accessibility::{AccessibilityTraits, Role};
 use runtime_core::{
     component, icon, memo, pressable, rx, signal, ui, Element, IntoElement, Memo, Ref, Signal, StyleRules, TouchPhase,
@@ -24,6 +24,7 @@ use crate::hint::Hint;
 use crate::icon_button::{IconButton, IconButtonSize, Press};
 use crate::live_dm_view::is_user_menu_press;
 use crate::presence_dot::{presence_status_role, PresenceDot};
+use crate::search_field::SearchField;
 use crate::skeleton::{Skeleton, SkeletonKind};
 use crate::style_helpers::{borderless_input, col, px};
 use crate::styles::{
@@ -298,22 +299,12 @@ fn FriendsList(#[prop(required)] page: Friends) -> Element {
     ui! {
         view(style = FriendsBody()) {
             view(style = FriendsSearch()) {
-                text_input(
-                    value = query,
-                    on_change = move |typed: String| query.set(typed),
-                    placeholder = "Search",
+                SearchField(
                     test_id = "friends-search",
-                    style = StyleRules {
-                        width: Some(px(0.0)),
-                        flex_grow: Some(crate::avatar_chip::grow(1.0)),
-                        background: Some(col("transparent")),
-                        font_size: Some(px(15.0)),
-                        color: Some(col(theme::TEXT_STRONG)),
-                        ..borderless_input()
-                    },
+                    query = query,
+                    placeholder = "Search",
+                    label = "Search your friends",
                 )
-                    .a11y_label("Search your friends")
-                icon(SEARCH).color(|| theme::live(theme::TEXT_MUTED)).size(18.0)
             }
             if !loaded.get() {
                 Skeleton(kind = SkeletonKind::Friends)

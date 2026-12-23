@@ -2075,15 +2075,8 @@ stylesheet! {
 stylesheet! {
     pub FriendsSearch<()> {
         base(_t) {
-            height: 36.0,
-            flex_direction: FlexDirection::Row,
             flex_shrink: 0.0,
-            align_items: AlignItems::Center,
-            gap: 8.0,
-            margin_horizontal: LIST_EDGE + LINE_PAD_X,
-            padding_horizontal: LINE_PAD_X,
-            border_radius: 4.0,
-            background: col(theme::BG_TERTIARY),
+            padding_horizontal: LIST_EDGE + LINE_PAD_X,
         }
     }
 }
@@ -2319,6 +2312,41 @@ stylesheet! {
 /// between what stands in the line.
 pub const PICK_FACE_PX: f32 = 24.0;
 const PICK_GAP: f32 = 8.0;
+
+/// The ends of a search field: its text starts further in than the cross at the
+/// other end stands.
+const SEARCH_PAD: f32 = 10.0;
+const SEARCH_END: f32 = 6.0;
+
+stylesheet! {
+    /// The field over a list that says what to look for.
+    pub SearchBox<()> {
+        base(_t) {
+            height: 36.0,
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            gap: 8.0,
+            padding_left: SEARCH_PAD,
+            padding_right: SEARCH_END,
+            border_radius: 4.0,
+            background: col(theme::BG_TERTIARY),
+        }
+    }
+}
+
+stylesheet! {
+    /// The magnifier has the room of the cross that takes its place.
+    pub SearchGlyph<()> {
+        base(_t) {
+            width: 24.0,
+            height: 24.0,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+        }
+    }
+}
 
 stylesheet! {
     /// One line of a list to pick from.
