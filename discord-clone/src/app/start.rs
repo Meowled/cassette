@@ -103,7 +103,11 @@ pub(super) fn server_changed(s: &ShellState, server: i64) {
         }
         // Before a channel opens, as `enter_live_server` does it.
         if let Some(counts) = counts {
-            s.unread_channel_server.borrow_mut().extend(counts.iter().map(|c| (c.channel_id, server)));
+            // There is one for every channel of the server that the user can see.
+            let channels: Vec<i64> = counts.iter().map(|c| c.channel_id).collect();
+            if unread::told_owned(&mut s.unread_channel_server.borrow_mut(), server, &channels) {
+                s.live_unread_rev.set(s.live_unread_rev.get() + 1);
+            }
             unread::told(&s.live_unread, s.live_unread_rev, s.on_screen.get(), counts);
         }
         if let Some(channels) = channels {

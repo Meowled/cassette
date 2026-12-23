@@ -124,6 +124,17 @@ pub(super) fn told(
     }
 }
 
+/// `channels` are the ones of `server` now. Notes it in `owners` (channel id to
+/// server id), by which a server's tile adds up what waits in it, and answers
+/// whether one of them is gone.
+pub(super) fn told_owned(owners: &mut HashMap<i64, i64>, server: i64, channels: &[i64]) -> bool {
+    let before = owners.len();
+    owners.retain(|channel, owner| *owner != server || channels.contains(channel));
+    let gone = owners.len() < before;
+    owners.extend(channels.iter().map(|channel| (*channel, server)));
+    gone
+}
+
 /// The ids among `channel_ids` that still have unread messages or mentions
 /// (a nonzero entry in the unread map). An id missing from the map counts
 /// as read. The order given is preserved.
@@ -235,7 +246,7 @@ pub(super) fn mark_channels_read(
 
 #[cfg(test)]
 mod tests {
-    use super::{channels_to_mark, has_unread_state, over_counted};
+    use super::{channels_to_mark, has_unread_state, over_counted, told_owned};
     use std::collections::HashMap;
 
     fn map(entries: &[(i64, (i64, i64))]) -> HashMap<i64, (i64, i64)> {
@@ -247,6 +258,14 @@ mod tests {
         assert_eq!(over_counted((0, 0), (1, 0)), (1, 0));
         assert_eq!(over_counted((12, 1), (1, 2)), (12, 2));
         assert_eq!(over_counted((12, 1), (0, 0)), (0, 0), "read on another device");
+    }
+
+    #[test]
+    fn a_channel_that_is_gone_leaves_its_server() {
+        let mut owners = HashMap::from([(1, 7), (2, 7), (3, 8)]);
+        assert!(told_owned(&mut owners, 7, &[2, 4]));
+        assert_eq!(owners, HashMap::from([(2, 7), (4, 7), (3, 8)]));
+        assert!(!told_owned(&mut owners, 7, &[2, 4, 5]), "a new one is none that is gone");
     }
 
     #[test]
