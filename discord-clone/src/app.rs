@@ -883,6 +883,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let on_screen = memo(move || {
         let covered = notif_mode.get()
             || profile_mode.get()
+            || ss_open.get()
             || shortcuts_mode.get()
             || live_invite_mode.get()
             || share_viewer_open.get()
