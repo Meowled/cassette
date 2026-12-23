@@ -1996,8 +1996,9 @@ stylesheet! {
 const ENTRY_GAP: f32 = 12.0;
 
 stylesheet! {
-    /// The "Friends" row over the conversations.
-    pub FriendsEntryBox<()> {
+    /// A row of the home list: "Friends", and below it every direct
+    /// conversation.
+    pub HomeRow<()> {
         base(_t) {
             height: 42.0,
             flex_direction: FlexDirection::Row,
@@ -2005,7 +2006,7 @@ stylesheet! {
             align_items: AlignItems::Center,
             gap: ENTRY_GAP,
             margin_horizontal: 8.0,
-            margin_bottom: 6.0,
+            margin_bottom: 2.0,
             padding_horizontal: ENTRY_GAP,
             border_radius: 6.0,
             cursor: Cursor::Pointer,
@@ -2017,6 +2018,15 @@ stylesheet! {
             lit(_t) { background: col(theme::BG_HOVER) }
             open(_t) { background: col(theme::BG_SELECTED) }
         }
+        // For a thumb.
+        variant tall {
+            #[default]
+            no(_t) {}
+            yes(_t) { height: 54.0 }
+        }
+        state pressed(_t) {
+            background: col(theme::BG_SELECTED),
+        }
         transitions {
             background: 120ms EaseOut,
         }
@@ -2024,9 +2034,11 @@ stylesheet! {
 }
 
 stylesheet! {
-    pub FriendsEntryText<()> {
+    /// What a [`HomeRow`] is called. A long name ends in "…".
+    pub HomeRowName<()> {
         base(_t) {
-            flex_grow: 1.0,
+            min_width: 0.0,
+            max_lines: 1u32,
             font_size: LINE_NAME_PX,
             font_weight: FontWeight::Medium,
             color: col(theme::TEXT_MUTED),
@@ -2035,6 +2047,21 @@ stylesheet! {
             #[default]
             rest(_t) {}
             bright(_t) { color: col(theme::TEXT_STRONG) }
+        }
+        transitions {
+            color: 120ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    /// The text of a [`HomeRow`]: its name, and what is below that.
+    pub HomeRowTexts<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            min_width: 0.0,
         }
     }
 }
@@ -2999,7 +3026,8 @@ stylesheet! {
             #[default]
             channel(_t) { height: 34.0, gap: 6.0, padding_horizontal: 20.0 }
             touch_channel(_t) { height: 44.0, gap: 6.0, padding_horizontal: 20.0 }
-            direct(_t) { height: 56.0, gap: 10.0, padding_horizontal: 18.0 }
+            direct(_t) { height: 44.0, gap: ENTRY_GAP, padding_horizontal: 8.0 + ENTRY_GAP }
+            touch_direct(_t) { height: 56.0, gap: ENTRY_GAP, padding_horizontal: 8.0 + ENTRY_GAP }
             friend(_t) { height: 58.0, gap: LINE_GAP, padding_horizontal: LINE_PAD_X }
             member(_t) { height: 44.0, gap: LINE_GAP, padding_horizontal: MEMBER_EDGE + MEMBER_PAD }
             message(_t) {

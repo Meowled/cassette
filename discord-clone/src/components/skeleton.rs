@@ -101,7 +101,9 @@ impl SkeletonKind {
                     ui! { Row(of = SkeletonRowOf::Message, picture = 40.0, lines = lines) }
                 })
                 .collect(),
-            SkeletonKind::Directs => names(7, SkeletonRowOf::Direct, 34.0),
+            SkeletonKind::Directs => {
+                names(7, if mobile::is_phone() { SkeletonRowOf::TouchDirect } else { SkeletonRowOf::Direct }, 32.0)
+            }
             SkeletonKind::Friends => {
                 let rows: Vec<Element> = NAMES
                     .iter()

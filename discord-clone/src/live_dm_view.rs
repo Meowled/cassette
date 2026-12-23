@@ -25,6 +25,7 @@
 use crate::theme;
 use std::rc::Rc;
 
+use runtime_core::accessibility::Role;
 use runtime_core::primitives::portal::ElementSide;
 use runtime_core::{
     AlignItems, Element, FlexDirection, FontWeight, JustifyContent, KeyEvent,
@@ -38,6 +39,7 @@ use crate::app::pages::Pages;
 use crate::app::{drafts, format_full_when, format_when, message_row, outbox, pages, row_key, same_group, typing, PresenceRole};
 use crate::dms::Dm;
 use crate::connection_bar::ConnectionBar;
+use crate::controls::on_press_key;
 use crate::count_badge::CountBadge;
 use crate::gif_picker::{GifPicker, gif_button};
 use crate::hint::{Hint, HintPlace};
@@ -50,6 +52,7 @@ use crate::sticker_picker::{StickerPicker, StickerButton};
 use crate::typing_indicator::TypingIndicator;
 use crate::unsent_message::UnsentMessage;
 use crate::style_helpers::{col, pct, px, section_label, rounded};
+use crate::styles::{HomeRow, HomeRowFill, HomeRowName, HomeRowNameTone, HomeRowTall, HomeRowTexts};
 
 // --- palette -----------------------------------------------------------------
 // The same Discord dark palette as `app.rs` / `dm_view.rs`, kept local so the
@@ -247,8 +250,8 @@ fn live_dm_find_row(
             flex_direction: Some(FlexDirection::Column),
             padding_top: Some(px(10.0)),
             padding_bottom: Some(px(8.0)),
-            padding_left: Some(px(10.0)),
-            padding_right: Some(px(10.0)),
+            padding_left: Some(px(8.0)),
+            padding_right: Some(px(8.0)),
             border_bottom_width: Some(border_width(1.0)),
             border_bottom_color: Some(col(theme::BG_TERTIARY)),
             ..Default::default()
@@ -350,161 +353,117 @@ mod tests {
     }
 }
 
-/// One row in the live DM list: the other participant's avatar with their
-/// presence, or the group icon, beside the title, and the number of unread
-/// messages. Tapping it selects the DM (and fetches its newest messages) and
-/// puts it in place of the Friends panel.
-fn live_dm_row(
-    dm: Dm,
-    active: Signal<Option<i64>>,
-    msgs: DmHistory,
-    presence_role: PresenceRole,
-    unread_in: Rc<dyn Fn(i64) -> i64>,
-    friends_open: Signal<bool>,
+/// The size of the picture before a conversation's title.
+const DIRECT_FACE_PX: f32 = 32.0;
+
+/// One conversation of the list: the other person's picture with their
+/// presence, or a group's icon, its title, and how many messages wait there. A
+/// press opens it, in place of the friends page. A right press on a person's
+/// opens their menu.
+#[component]
+fn DirectLine(
+    #[prop(required)] dm: Dm,
+    #[prop(required)] active: Signal<Option<i64>>,
+    #[prop(required)] msgs: DmHistory,
+    #[prop(required)] presence_role: PresenceRole,
+    #[prop(required)] unread_in: Rc<dyn Fn(i64) -> i64>,
+    #[prop(required)] friends_open: Signal<bool>,
 ) -> Element {
-    // The "other" participant: the one whose id isn't the signed-in user.
-    // If the id isn't known yet (rare; the list is only fetched post-login),
-    // fall back to the first participant.
-    let me = current_user_id();
-    let other = dm
-        .participants
-        .iter()
-        .find(|p| p.user_id != me)
-        .cloned()
-        .or_else(|| dm.participants.first().cloned());
     let dm_id = dm.channel_id;
-    let is_group = dm.is_group;
-    let subtitle = is_group.then(|| format!("{} Members", dm.participants.len()));
-    // A 1:1 row is keyed by the other person's username (avatar lookups); a
-    // group row has no avatar, just the group icon.
-    let name = if is_group {
-        String::new()
-    } else {
-        other.as_ref().map(|p| p.username.clone()).unwrap_or_else(|| format!("user #{}", dm_id))
-    };
-    let other_id = other.as_ref().map(|p| p.user_id).unwrap_or(0);
+    // Nobody in a group is "the other person".
+    let me = current_user_id();
+    let person = dm.participants.iter().find(|p| p.user_id != me && !dm.is_group).cloned();
+    let menu_of = person.as_ref().map(|p| p.user_id);
 
     let hovered = signal(false);
     let selected = memo(move || active.get() == Some(dm_id) && !friends_open.get());
     let unread = memo(move || unread_in(dm_id));
-    let row_style = move || {
-        StyleRules {
-            height: Some(px(56.0)),
-            margin_left: Some(px(8.0)),
-            margin_right: Some(px(8.0)),
-            padding_left: Some(px(10.0)),
-            padding_right: Some(px(10.0)),
-            flex_direction: Some(FlexDirection::Row),
-            align_items: Some(AlignItems::Center),
-            gap: Some(px(10.0)),
-            background: Some(crate::style_helpers::selected_fill(selected.get(), hovered.get())),
-            ..rounded(8.0)
-        }
-    };
-    // Grey at rest and bright while it is open or something in it is unread,
-    // as a channel's name in the server sidebar.
-    let name_style = move || StyleRules {
-        font_size: Some(px(15.0)),
-        font_weight: Some(FontWeight::SemiBold),
-        color: Some(col(if selected.get() || unread.get() > 0 {
-            theme::TEXT_STRONG
-        } else if hovered.get() {
-            theme::TEXT_NORMAL
-        } else {
-            theme::TEXT_MUTED
-        })),
-        flex_grow: Some(grow(1.0)),
-        // A long name gives up width and ends in "…" instead of wrapping past
-        // the fixed-height row.
-        min_width: Some(px(0.0)),
-        flex_shrink: Some(grow(1.0)),
-        max_lines: Some(1),
-        ..Default::default()
-    };
-
-    // The other person's avatar, or the group icon in the same circle.
-    let inner_chip: Element = if is_group {
-        ui! {
+    let fill = rx!(match (selected.get(), hovered.get()) {
+        (true, _) => HomeRowFill::Open,
+        (false, true) => HomeRowFill::Lit,
+        (false, false) => HomeRowFill::Rest,
+    });
+    let tone = rx!(if selected.get() || hovered.get() || unread.get() > 0 {
+        HomeRowNameTone::Bright
+    } else {
+        HomeRowNameTone::Rest
+    });
+    let face = match person {
+        Some(person) => ui! {
             view(style = StyleRules {
-                width: Some(px(34.0)),
-                height: Some(px(34.0)),
+                position: Some(Position::Relative),
+                flex_shrink: Some(grow(0.0)),
+                ..Default::default()
+            }) {
+                { crate::avatar_chip::avatar_chip(&person.username, theme::ACCENT, DIRECT_FACE_PX) }
+                PresenceDot(
+                    role = rx!(presence_role(person.user_id)),
+                    ring = rx!(match (selected.get(), hovered.get()) {
+                        (true, _) => theme::BG_SELECTED,
+                        (false, true) => theme::BG_HOVER,
+                        (false, false) => theme::BG_SECONDARY,
+                    }),
+                )
+            }
+        },
+        None => ui! {
+            view(style = StyleRules {
+                width: Some(px(DIRECT_FACE_PX)),
+                height: Some(px(DIRECT_FACE_PX)),
                 flex_shrink: Some(grow(0.0)),
                 align_items: Some(AlignItems::Center),
                 justify_content: Some(JustifyContent::Center),
                 background: Some(col(theme::ACCENT)),
-                ..rounded(17.0)
+                ..rounded(DIRECT_FACE_PX / 2.0)
             }) {
-                runtime_core::icon(icons_lucide::USERS).color(|| theme::live(theme::TEXT_STRONG)).size(18.0)
+                icon(icons_lucide::USERS).color(|| theme::live(theme::TEXT_ON_ACCENT)).size(18.0)
             }
-        }
-    } else {
-        crate::avatar_chip::avatar_chip(name.as_str(), theme::ACCENT, 34.0)
+        },
     };
-    let dot = if is_group {
-        fragment(Vec::new())
-    } else {
-        ui! {
-            PresenceDot(
-                role = rx!(presence_role(other_id)),
-                ring = rx!(match (selected.get(), hovered.get()) {
-                    (true, _) => theme::BG_SELECTED,
-                    (false, true) => theme::BG_HOVER,
-                    (false, false) => theme::BG_SECONDARY,
-                }),
-            )
-        }
-    };
-    let avatar_chip = ui! {
-        view(style = StyleRules {
-            width: Some(px(34.0)),
-            height: Some(px(34.0)),
-            position: Some(Position::Relative),
-            flex_shrink: Some(grow(0.0)),
-            ..Default::default()
-        }) {
-            { inner_chip }
-            dot
-        }
-    };
-    let subtitle_el = subtitle.map(|line| {
-        ui! { text(style = StyleRules { font_size: Some(px(12.0)), color: Some(col(theme::TEXT_MUTED)), ..Default::default() }) { line } }
+    let members = dm.is_group.then(|| format!("{} Members", dm.participants.len()));
+    let open = Rc::new(move || {
+        friends_open.set(false);
+        active.set(Some(dm_id));
+        crate::app::mobile::show(crate::app::mobile::Pane::Chat);
+        // A reload opens it again.
+        crate::auth::save_last_view_dm(dm_id);
+        msgs.load(dm_id);
     });
-
+    let key = open.clone();
     ui! {
-        view(style = row_style, test_id = "live-dm-row") {
-            { avatar_chip }
-            view(style = StyleRules {
-                flex_direction: Some(FlexDirection::Column),
-                flex_grow: Some(grow(1.0)),
-                min_width: Some(px(0.0)),
-                ..Default::default()
-            }) {
-                text(style = name_style) {
+        view(
+            style = HomeRow()
+                .fill(fill)
+                .tall(rx!(if crate::app::mobile::is_phone() { HomeRowTall::Yes } else { HomeRowTall::No })),
+            test_id = "live-dm-row",
+        ) {
+            face
+            view(style = HomeRowTexts()) {
+                text(style = HomeRowName().tone(tone)) {
                     move || {
                         crate::mentions::people_revision();
                         crate::group_dm::dm_title(&dm)
                     }
                 }
-                if let Some(el) = subtitle_el {
-                    el
+                if let Some(members) = members {
+                    text(style = StyleRules {
+                        font_size: Some(px(12.0)),
+                        color: Some(col(theme::TEXT_MUTED)),
+                        ..Default::default()
+                    }) { members }
                 }
             }
             CountBadge(count = unread, test_id = "dm-unread-badge")
         }
+        .a11y_role(Role::Button)
+        .focusable(true)
+        .on_key_down(on_press_key(move || key()))
         .on_hover(move |on| hovered.set(on))
         .on_touch(move |ev| {
-            if is_user_menu_press(ev) && !is_group && other_id != 0 {
-                crate::mentions::open_user_menu(other_id, ev.window_position.x, ev.window_position.y);
-                return TouchResponse::CONSUMED;
-            }
-            if ev.phase == TouchPhase::Ended {
-                friends_open.set(false);
-                active.set(Some(dm_id));
-                crate::app::mobile::show(crate::app::mobile::Pane::Chat);
-                // Persist as this account's last open DM so a refresh re-opens
-                // THIS conversation (keyed by user id in localStorage).
-                crate::auth::save_last_view_dm(dm_id);
-                msgs.load(dm_id);
+            if let Some(person) = menu_of.filter(|_| is_user_menu_press(ev)) {
+                crate::mentions::open_user_menu(person, ev.window_position.x, ev.window_position.y);
+            } else if ev.phase == TouchPhase::Ended {
+                open();
             }
             TouchResponse::CONSUMED
         })
@@ -545,27 +504,22 @@ fn live_dm_list(
         overflow: Some(Overflow::Hidden),
         ..Default::default()
     };
-    let section_style = StyleRules {
-        padding_top: Some(px(14.0)),
-        padding_bottom: Some(px(6.0)),
-        padding_left: Some(px(16.0)),
-        padding_right: Some(px(16.0)),
-        ..section_label()
-    };
-
     let find_row = live_dm_find_row(live_dms, active, msgs.clone(), friends, members, friends_open);
     let entry = (friends_entry)();
     ui! {
         view(style = column_style) {
             find_row
-            entry
+            view(style = StyleRules { padding_top: Some(px(8.0)), ..Default::default() }) { entry }
             view(style = StyleRules {
                 flex_direction: Some(FlexDirection::Row),
                 align_items: Some(AlignItems::Center),
+                padding_top: Some(px(12.0)),
+                padding_bottom: Some(px(4.0)),
+                padding_left: Some(px(20.0)),
                 padding_right: Some(px(16.0)),
                 ..Default::default()
             }) {
-                text(style = StyleRules { flex_grow: Some(grow(1.0)), ..section_style }) { "Direct Messages".to_string() }
+                text(style = StyleRules { flex_grow: Some(grow(1.0)), ..section_label() }) { "Direct Messages".to_string() }
                 IconButton(
                     test_id = "new-group-dm",
                     label = "Create Group DM",
@@ -593,7 +547,14 @@ fn live_dm_list(
                     ..Default::default()
                 }) {
                     for dm in live_dms, key = row_key(&dm) {
-                        { live_dm_row(dm.clone(), active, msgs.clone(), presence_role.clone(), unread_in.clone(), friends_open) }
+                        DirectLine(
+                            dm = dm,
+                            active = active,
+                            msgs = msgs.clone(),
+                            presence_role = presence_role.clone(),
+                            unread_in = unread_in.clone(),
+                            friends_open = friends_open,
+                        )
                     }
                 }
             }

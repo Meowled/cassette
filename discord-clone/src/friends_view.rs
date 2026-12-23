@@ -29,9 +29,9 @@ use crate::style_helpers::{borderless_input, col, px};
 use crate::styles::{
     AddFriendBox, AddFriendBoxMood, AddFriendForm, AddFriendLine, AddFriendLineTone, AddFriendTitle,
     FriendHandle, FriendLineBox, FriendName, FriendNameLine, FriendRule, FriendStatus, FriendTexts, FriendsBar,
-    FriendsBody, FriendsDivider, FriendsEntryBox, FriendsEntryBoxFill, FriendsEntryText, FriendsEntryTextTone,
-    FriendsHeading, FriendsListBox, FriendsPane, FriendsScroll, FriendsSearch,
-    FriendsTabBox, FriendsTabBoxFill, FriendsTabText, FriendsTabTextTone, FriendsTitle, RowActions, RowActionsReady, RowFace,
+    FriendsBody, FriendsDivider, FriendsHeading, FriendsListBox, FriendsPane, FriendsScroll, FriendsSearch,
+    FriendsTabBox, FriendsTabBoxFill, FriendsTabText, FriendsTabTextTone, FriendsTitle, HomeRow, HomeRowFill, HomeRowName,
+    HomeRowNameTone, HomeRowTall, HomeRowTexts, RowActions, RowActionsReady, RowFace,
 };
 use crate::text_button::{ButtonKind, ButtonSize, TextButton};
 use crate::theme;
@@ -165,22 +165,26 @@ pub fn FriendsEntry(open: bool, requests: i64, #[prop(static)] on_press: Press) 
         let (filled, bright) = (open.clone(), open.clone());
         (
             rx!(match (filled.get(), hovered.get()) {
-                (true, _) => FriendsEntryBoxFill::Open,
-                (false, true) => FriendsEntryBoxFill::Lit,
-                (false, false) => FriendsEntryBoxFill::Rest,
+                (true, _) => HomeRowFill::Open,
+                (false, true) => HomeRowFill::Lit,
+                (false, false) => HomeRowFill::Rest,
             }),
-            rx!(if bright.get() || hovered.get() { FriendsEntryTextTone::Bright } else { FriendsEntryTextTone::Rest }),
+            rx!(if bright.get() || hovered.get() { HomeRowNameTone::Bright } else { HomeRowNameTone::Rest }),
         )
     };
     let tint = move || theme::live(if open.get() || hovered.get() { theme::TEXT_STRONG } else { theme::TEXT_MUTED });
     let content = vec![
         icon(USERS).color(tint).size(20.0).into_element(),
-        ui! { text(style = FriendsEntryText().tone(tone)) { "Friends" } },
+        ui! {
+            view(style = HomeRowTexts()) {
+                text(style = HomeRowName().tone(tone)) { "Friends" }
+            }
+        },
         ui! { CountBadge(count = requests, test_id = "friends-entry-count") },
     ];
     pressable(content, move || on_press.run())
         .on_hover(move |over| hovered.set(over))
-        .with_style(FriendsEntryBox().fill(fill))
+        .with_style(HomeRow().fill(fill).tall(rx!(if crate::app::mobile::is_phone() { HomeRowTall::Yes } else { HomeRowTall::No })))
         .test_id("friends-entry")
         .into_element()
 }
