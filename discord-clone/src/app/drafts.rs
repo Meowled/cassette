@@ -71,6 +71,21 @@ pub(super) fn give_back(conversation: i64, returned: Draft) {
     }
 }
 
+/// `draft` with `words` at its end.
+fn with(draft: Draft, words: &str) -> Draft {
+    let gap = if draft.text.is_empty() || draft.text.ends_with(char::is_whitespace) { "" } else { " " };
+    Draft { text: format!("{}{gap}{words}", draft.text), ..draft }
+}
+
+/// Write `words` at the end of what is being written in `conversation`, and put
+/// the caret after them.
+pub(super) fn add(conversation: i64, words: &str) {
+    put_away(conversation, with(bring_back(conversation), words));
+    if let Some(given) = given_back() {
+        given.set_always(Some(conversation));
+    }
+}
+
 /// Let a message box hold the draft of the conversation in `open`. `read` is
 /// what the box holds now, `show` fills it, and `focus` puts the caret in it.
 pub(crate) fn keep(
@@ -126,6 +141,13 @@ mod tests {
         put_away(1, typed("sent"));
         put_away(1, Draft::default());
         assert_eq!(bring_back(1), Draft::default());
+    }
+
+    #[test]
+    fn added_words_stand_apart_from_the_text_before_them() {
+        assert_eq!(with(Draft::default(), "@amy ").text, "@amy ");
+        assert_eq!(with(typed("ask"), "@amy ").text, "ask @amy ");
+        assert_eq!(with(typed("ask "), "@amy ").text, "ask @amy ");
     }
 
     #[test]

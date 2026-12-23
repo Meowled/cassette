@@ -44,6 +44,8 @@ pub(crate) struct UserPopupCtx {
     /// The server in front: the popup shows the person's roles in it, and what
     /// a moderator can do to them there.
     server: Memo<Option<i64>>,
+    /// The conversation in front, where "Mention" writes.
+    conversation: Memo<Option<i64>>,
     blocked: Signal<Vec<crate::blocks::BlockedUser>>,
     live_rev: Signal<u32>,
 }
@@ -54,6 +56,7 @@ impl UserPopupCtx {
             popup: s.user_popup,
             profile: s.user_profile,
             server: s.server_in_front,
+            conversation: s.on_screen,
             blocked: s.blocked_users,
             live_rev: s.live_revision,
         }
@@ -147,7 +150,7 @@ pub(super) struct UserPopupsParts {
 }
 
 pub(super) fn build(s: &ShellState) -> UserPopupsParts {
-    let ShellState { composer, on_dm_message: open_dm, profile_mode, user_popup, user_profile, .. } = s.clone();
+    let ShellState { on_dm_message: open_dm, profile_mode, user_popup, user_profile, .. } = s.clone();
     let ctx = UserPopupCtx::of(s);
     // Rebuilding a card starts its decoration and its effect over, so the key
     // holds what the popup shows and nothing that moves for other reasons (a
@@ -167,7 +170,7 @@ pub(super) fn build(s: &ShellState) -> UserPopupsParts {
             };
             let body = match popup {
                 UserPopup::Card { x, y, .. } => profile_card(profile, x, y, ctx, open_dm.clone(), profile_mode, presence_role.clone()),
-                UserPopup::Menu { user_id, x, y } => user_menu(user_id, profile, x, y, ctx, open_dm.clone(), composer),
+                UserPopup::Menu { user_id, x, y } => user_menu(user_id, profile, x, y, ctx, open_dm.clone()),
             };
             ui! {
                 view(style = StyleRules {
@@ -468,7 +471,6 @@ fn user_menu(
     y: f32,
     ctx: UserPopupCtx,
     open_dm: Rc<dyn Fn(i64)>,
-    composer: Signal<String>,
 ) -> Element {
     // (label, red, action); `None` is a divider.
     let mut items: Vec<Option<(String, bool, Rc<dyn Fn()>)>> = Vec::new();
@@ -478,15 +480,10 @@ fn user_menu(
     }))));
     let name = profile.as_ref().map(|p| p.username.clone());
     let me = profile.as_ref().is_some_and(|p| p.relationship == "self");
-    if let Some(name) = name.clone() {
+    if let (Some(name), Some(conversation)) = (name, ctx.conversation.get()) {
         items.push(Some(("Mention".to_string(), false, Rc::new(move || {
-            let mut text = composer.get();
-            if !text.is_empty() && !text.ends_with(' ') {
-                text.push(' ');
-            }
-            text.push_str(&format!("@{name} "));
-            composer.set(text);
             close();
+            drafts::add(conversation, &format!("@{name} "));
         }))));
     }
     if let Some(p) = profile.as_ref().filter(|_| !me) {
