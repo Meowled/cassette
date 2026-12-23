@@ -86,6 +86,15 @@ pub(super) fn add(conversation: i64, words: &str) {
     }
 }
 
+/// Let `file` go with what was being written in `conversation`, which is not
+/// open now.
+pub(super) fn add_file(conversation: i64, file: StagedFile) -> Result<(), String> {
+    let mut draft = bring_back(conversation);
+    super::add_file(&mut draft.files, file)?;
+    put_away(conversation, draft);
+    Ok(())
+}
+
 /// Let a message box hold the draft of the conversation in `open`. `read` is
 /// what the box holds now, `show` fills it, and `focus` puts the caret in it.
 pub(crate) fn keep(
@@ -148,6 +157,18 @@ mod tests {
         assert_eq!(with(Draft::default(), "@amy ").text, "@amy ");
         assert_eq!(with(typed("ask"), "@amy ").text, "ask @amy ");
         assert_eq!(with(typed("ask "), "@amy ").text, "ask @amy ");
+    }
+
+    #[test]
+    fn a_file_joins_the_draft_of_its_conversation() {
+        let file = |key| StagedFile { key, name: String::new(), mime: String::new(), data: "".into(), size: None };
+        let max = crate::profile_settings::ATTACHMENT_MAX_COUNT as i64;
+        put_away(1, typed("look"));
+        for key in 0..max {
+            assert_eq!(add_file(1, file(key)), Ok(()));
+        }
+        assert!(add_file(1, file(max)).is_err());
+        assert_eq!(bring_back(1), Draft { files: (0..max).map(file).collect(), ..typed("look") });
     }
 
     #[test]

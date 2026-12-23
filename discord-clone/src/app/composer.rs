@@ -115,6 +115,7 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
         if attach_busy.get() {
             return;
         }
+        let Some(channel) = active_live_channel.get() else { return };
         let busy = attach_busy;
         let err = attach_error;
         let pending = pending_attachment;
@@ -155,18 +156,28 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
             },
             move |picked| {
                 let (picker_err, staged) = picked;
+                busy.set(false);
+                // The files go with the message they were picked for. Its
+                // channel may have been left meanwhile, with the line that says
+                // what is wrong.
+                let here = active_live_channel.get() == Some(channel);
+                let refused = move |msg: String| if here { err.set(msg) } else { crate::toast::failed(msg) };
                 if let Some(msg) = picker_err {
-                    err.set(msg);
-                    busy.set(false);
+                    refused(msg);
                     return;
                 }
                 for (name, mime, read) in staged {
                     match read {
-                        Ok(bytes) => stage_attachment(pending.clone(), nextk.clone(), err.clone(), name, mime, &bytes),
-                        Err(msg) => err.set(msg),
+                        Ok(bytes) if here => stage_attachment(pending, nextk, err, name, mime, &bytes),
+                        Ok(bytes) => {
+                            let file = staged_file(nextk, name, mime, &bytes);
+                            if let Err(msg) = file.and_then(|file| drafts::add_file(channel, file)) {
+                                refused(msg);
+                            }
+                        }
+                        Err(msg) => refused(msg),
                     }
                 }
-                busy.set(false);
             },
         );
     };

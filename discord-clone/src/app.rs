@@ -156,8 +156,7 @@ const BADGE: &str = theme::DANGER;
 const USER_BAR: &str = theme::BG_USER_PANEL;
 
 /// Validate one file and stage it in the composer's pending list: the shared
-/// client-side limits (`ATTACHMENT_MAX_COUNT` per message, and the size check
-/// in `crate::profile_settings::validate_and_encode_file`). Rejections land
+/// client-side limits (see [`staged_file`] and [`add_file`]). Rejections land
 /// visibly in the `err` signal; accepted files append to `pending` with a
 /// fresh key from `next_key`. Reached by BOTH the file-picker callback and the
 /// robot `attach.stage` hook, so an E2E test stages exactly what the picker
@@ -170,37 +169,47 @@ pub(crate) fn stage_attachment(
     mime: String,
     bytes: &[u8],
 ) {
-    let url = match crate::profile_settings::validate_and_encode_file(filename.as_str(), mime.as_str(), bytes) {
-        Ok(url) => url,
-        Err(msg) => {
-            err.set(msg);
-            return;
-        }
-    };
+    let mut added = Ok(());
+    match staged_file(next_key, filename, mime, bytes) {
+        // One pick stages several files in a row. `update` works on the list
+        // with the files before this one in it, where `get` still answers the
+        // list from before the pick.
+        Ok(file) => pending.update(|staged| {
+            let mut staged = staged.clone();
+            added = add_file(&mut staged, file);
+            staged
+        }),
+        Err(msg) => added = Err(msg),
+    }
+    if let Err(msg) = added {
+        err.set(msg);
+    }
+}
+
+/// Make one file ready to go with a message, or say what is wrong with it (the
+/// size check in `crate::profile_settings::validate_and_encode_file`).
+fn staged_file(next_key: Signal<i64>, filename: String, mime: String, bytes: &[u8]) -> Result<StagedFile, String> {
+    let url = crate::profile_settings::validate_and_encode_file(filename.as_str(), mime.as_str(), bytes)?;
     // The mime the file will be stored under (sniffed or guessed), which the send path and the chip both read.
     let mime = crate::profile_settings::attachment_mime(filename.as_str(), mime.as_str(), bytes);
-    // One pick stages several files in a row. `update` works on the list with
-    // the files before this one in it, where `get` still answers the list from
-    // before the pick.
     let mut key = 0;
     next_key.update(|next| {
         key = *next;
         next + 1
     });
+    let size = crate::picture_size::picture_size(bytes);
+    Ok(StagedFile { key, name: filename, mime, data: url.into(), size })
+}
+
+/// Put `file` to the ones that go with a message, if it takes another
+/// (`ATTACHMENT_MAX_COUNT`).
+fn add_file(files: &mut Vec<StagedFile>, file: StagedFile) -> Result<(), String> {
     let max = crate::profile_settings::ATTACHMENT_MAX_COUNT;
-    let mut full = false;
-    pending.update(|staged| {
-        let mut staged = staged.clone();
-        full = staged.len() >= max;
-        if !full {
-            let size = crate::picture_size::picture_size(bytes);
-            staged.push(StagedFile { key, name: filename, mime, data: url.into(), size });
-        }
-        staged
-    });
-    if full {
-        err.set(format!("Too many files (max {max} per message)"));
+    if files.len() >= max {
+        return Err(format!("Too many files (max {max} per message)"));
     }
+    files.push(file);
+    Ok(())
 }
 
 // Robot test hook (`attach.stage`): stage one composer image attachment
