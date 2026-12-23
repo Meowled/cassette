@@ -1616,6 +1616,16 @@ stylesheet! {
     }
 }
 
+stylesheet! {
+    /// What a profile card says. It scrolls in a window too low for the card.
+    pub CardScroll<()> {
+        base(_t) {
+            flex_shrink: 1.0,
+            min_height: 0.0,
+        }
+    }
+}
+
 /// The strip at the top of a profile card. The picture on its lower edge has a
 /// ring in the card's own fill around it.
 pub const CARD_STRIP_PX: f32 = 60.0;

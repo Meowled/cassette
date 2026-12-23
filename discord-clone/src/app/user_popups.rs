@@ -10,11 +10,13 @@
 
 use crate::card_head::CardHead;
 use crate::menu::MenuItem;
+use crate::styles::CardScroll;
 use crate::text_button::{ButtonKind, TextButton};
 use crate::theme;
 use super::*;
 
 use crate::backend::UserProfile;
+use runtime_core::{on_scope_drop, ViewHandle};
 
 /// Which popup is open, for whom, and where it was opened (window
 /// coordinates of the press).
@@ -116,11 +118,14 @@ fn member_since(created_at: i64, joined_server_at: Option<i64>) -> Option<String
     })
 }
 
+/// The least room between a popup and the window's edge.
+const WINDOW_EDGE: f32 = 8.0;
+
 /// Keep a `w` x `h` box opened at (`x`, `y`) inside the window.
 fn place(x: f32, y: f32, w: f32, h: f32) -> (f32, f32) {
     let vp = viewport_size().get();
-    let left = (x + 8.0).min(vp.width - w - 8.0).max(8.0);
-    let top = (y - 16.0).min(vp.height - h - 8.0).max(8.0);
+    let left = (x + 8.0).min(vp.width - w - WINDOW_EDGE).max(WINDOW_EDGE);
+    let top = (y - 16.0).min(vp.height - h - WINDOW_EDGE).max(WINDOW_EDGE);
     (left, top)
 }
 
@@ -189,7 +194,8 @@ pub(super) fn build(s: &ShellState) -> UserPopupsParts {
 }
 
 const CARD_W: f32 = 300.0;
-const CARD_H: f32 = 360.0;
+/// How tall a card is taken to be until it has been laid out.
+const CARD_FIRST_H: f32 = 360.0;
 
 fn profile_card(
     profile: Option<UserProfile>,
@@ -200,16 +206,26 @@ fn profile_card(
     profile_mode: Signal<bool>,
     presence_role: PresenceRole,
 ) -> Element {
-    let (left, top) = place(x, y, CARD_W, CARD_H);
     let effect = signal(profile.as_ref().and_then(|p| p.profile_effect.clone()));
-    let frame = StyleRules {
-        position: Some(Position::Absolute),
-        left: Some(px(left)),
-        top: Some(px(top)),
-        width: Some(px(CARD_W)),
-        background: Some(col(theme::BG_USER_PANEL)),
-        overflow: Some(Overflow::Hidden),
-        ..crate::style_helpers::popover_panel()
+    // Roles, a bio and shared servers each make a card taller, so where it
+    // goes follows the height it really has.
+    let height = signal(CARD_FIRST_H);
+    let frame = move || {
+        let (left, top) = place(x, y, CARD_W, height.get());
+        StyleRules {
+            position: Some(Position::Absolute),
+            left: Some(px(left)),
+            top: Some(px(top)),
+            width: Some(px(CARD_W)),
+            max_height: Some(px(viewport_size().get().height - 2.0 * WINDOW_EDGE)),
+            background: Some(col(theme::BG_USER_PANEL)),
+            overflow: Some(Overflow::Hidden),
+            ..crate::style_helpers::popover_panel()
+        }
+    };
+    let measure = move |card: &ViewHandle| {
+        let sizes = card.on_layout(move |_, h| height.set(h));
+        on_scope_drop(move || drop(sizes));
     };
     let Some(p) = profile else {
         return ui! {
@@ -292,39 +308,42 @@ fn profile_card(
     };
     ui! {
         view(style = frame) {
-            CardHead(name = name.clone()) {
-                { crate::avatar_chip::presence_dot(move || presence_role(user_id), theme::BG_USER_PANEL) }
-            }
-            view(style = StyleRules {
-                flex_direction: Some(FlexDirection::Column),
-                padding_top: Some(px(8.0)),
-                padding_bottom: Some(px(16.0)),
-                padding_left: Some(px(16.0)),
-                padding_right: Some(px(16.0)),
-                ..Default::default()
-            }) {
-                text(style = StyleRules { font_size: Some(px(20.0)), font_weight: Some(FontWeight::Bold), color: Some(col(TEXT)), ..Default::default() }) { shown.clone() }
-                text(style = StyleRules { font_size: Some(px(14.0)), color: Some(col(TEXT_MUTED)), ..Default::default() }) { name.clone() }
-                if let Some(role) = &p.server_role {
-                    text(style = StyleRules { font_size: Some(px(12.0)), color: Some(col(TEXT_MUTED)), margin_top: Some(px(2.0)), ..Default::default() }) { role.clone() }
+            scroll_view(style = CardScroll()) {
+                CardHead(name = name.clone()) {
+                    { crate::avatar_chip::presence_dot(move || presence_role(user_id), theme::BG_USER_PANEL) }
                 }
-                { role_chips(user_id, p.server_role.is_some(), label.clone()) }
-                if let Some(el) = about_el {
-                    el
+                view(style = StyleRules {
+                    flex_direction: Some(FlexDirection::Column),
+                    padding_top: Some(px(8.0)),
+                    padding_bottom: Some(px(16.0)),
+                    padding_left: Some(px(16.0)),
+                    padding_right: Some(px(16.0)),
+                    ..Default::default()
+                }) {
+                    text(style = StyleRules { font_size: Some(px(20.0)), font_weight: Some(FontWeight::Bold), color: Some(col(TEXT)), ..Default::default() }) { shown.clone() }
+                    text(style = StyleRules { font_size: Some(px(14.0)), color: Some(col(TEXT_MUTED)), ..Default::default() }) { name.clone() }
+                    if let Some(role) = &p.server_role {
+                        text(style = StyleRules { font_size: Some(px(12.0)), color: Some(col(TEXT_MUTED)), margin_top: Some(px(2.0)), ..Default::default() }) { role.clone() }
+                    }
+                    { role_chips(user_id, p.server_role.is_some(), label.clone()) }
+                    if let Some(el) = about_el {
+                        el
+                    }
+                    if let Some(since) = &since {
+                        text(style = label.clone()) { "Member since".to_string() }
+                        text(style = value.clone()) { since.clone() }
+                    }
+                    if let Some((title, names)) = &mutual {
+                        text(style = label.clone()) { title.clone() }
+                        text(style = value.clone()) { names.clone() }
+                    }
+                    view(style = StyleRules { height: Some(px(16.0)), ..Default::default() }) {}
+                    { actions }
                 }
-                if let Some(since) = &since {
-                    text(style = label.clone()) { "Member since".to_string() }
-                    text(style = value.clone()) { since.clone() }
-                }
-                if let Some((title, names)) = &mutual {
-                    text(style = label.clone()) { title.clone() }
-                    text(style = value.clone()) { names.clone() }
-                }
-                view(style = StyleRules { height: Some(px(16.0)), ..Default::default() }) {}
-                { actions }
             }
             crate::profile_effects::EffectOverlay(effect, "profile-effect")
         }
+        .on_mount(measure)
         .on_touch(|_| TouchResponse::CONSUMED)
     }
 }
