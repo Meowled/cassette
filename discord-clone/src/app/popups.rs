@@ -207,6 +207,28 @@ pub(super) fn entries(s: &ShellState) -> Rc<Vec<Entry>> {
     Rc::new(popups.iter().chain(dialogs.iter()).cloned().chain([message_editor(s)]).collect())
 }
 
+/// A row's menu goes with the row: somebody may delete the channel, or the
+/// message, while it is open.
+fn follow_rows(s: &ShellState) {
+    let ShellState { live_chan_menu, live_channels, live_messages, live_revision, msg_menu, picker, .. } = s.clone();
+    runtime_core::effect!({
+        let gone = |id: i64| live_channels.with(|all| all.iter().all(|channel| channel.id != id));
+        if live_chan_menu.get().is_some_and(gone) {
+            live_chan_menu.set(None);
+        }
+    });
+    runtime_core::effect!({
+        // It moves with every change of the messages.
+        live_revision.get();
+        let gone = |MessageKey::Live { id }: MessageKey| live_messages.borrow().values().flatten().all(|held| held.0 != id);
+        for open in [msg_menu, picker] {
+            if open.get().is_some_and(gone) {
+                open.set(None);
+            }
+        }
+    });
+}
+
 pub(super) struct PopupsParts {
     /// The click-outside layer; placed in the root after the main content.
     pub(super) catcher_el: Element,
@@ -217,6 +239,7 @@ pub(super) struct PopupsParts {
 pub(super) fn build(s: &ShellState) -> PopupsParts {
     let ShellState { msg_menu, .. } = s.clone();
     MSG_MENU.with(|m| m.set(Some(msg_menu)));
+    follow_rows(s);
 
     // Dropdown-style popups: closed by the click-outside layer.
     let dropdowns = dropdowns(s);
