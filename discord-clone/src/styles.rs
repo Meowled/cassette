@@ -3526,6 +3526,29 @@ stylesheet! {
 }
 
 stylesheet! {
+    /// The people of a group conversation, and under them the way out of it.
+    pub GroupPeople<()> {
+        base(_t) {
+            width: 240.0,
+            flex_direction: FlexDirection::Column,
+            flex_shrink: 0.0,
+            border_left_width: 1.0,
+            border_left_color: col(theme::BG_TERTIARY),
+            background: col(theme::BG_SECONDARY),
+        }
+    }
+}
+
+stylesheet! {
+    pub GroupWayOut<()> {
+        base(_t) {
+            flex_shrink: 0.0,
+            padding: MEMBER_EDGE,
+        }
+    }
+}
+
+stylesheet! {
     /// After the user's own name in the member list.
     pub MemberYou<()> {
         base(_t) {

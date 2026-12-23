@@ -87,8 +87,15 @@ impl UserPopupCtx {
         self.open(user_id, x - PRESS_X, row.y + PRESS_Y, false);
     }
 
+    /// Open the card of `user_id` under their name over a conversation.
+    pub(crate) fn open_under(self, user_id: i64, name: Ref<ViewHandle>) {
+        let name = name.with(|n| n.absolute_frame()).flatten().unwrap_or_default();
+        let y = name.y + name.height + WINDOW_EDGE;
+        self.open(user_id, name.x - PRESS_X, y + PRESS_Y, false);
+    }
+
     /// Whether the card or the menu of `user_id` is open. Reactive.
-    pub(super) fn is_open_for(self, user_id: i64) -> bool {
+    pub(crate) fn is_open_for(self, user_id: i64) -> bool {
         self.popup.get().is_some_and(|open| open.user_id() == user_id)
     }
 

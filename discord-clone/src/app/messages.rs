@@ -8,11 +8,12 @@ use crate::styles::{UnreadBar, UnreadBarAction, UnreadBarActionReach, UnreadBarT
 use crate::text_button::TextButton;
 use crate::theme;
 use crate::unsent_message::UnsentMessage;
+use super::member_list::MembersButton;
 use super::pinned::Pins;
 use super::*;
 use discord_server::permissions::Permissions;
 use icons_lucide::MESSAGES_SQUARE;
-use runtime_core::{component, pressable, rx, IntoElement};
+use runtime_core::{component, pressable, IntoElement};
 
 pub(super) struct MessagesParts {
     pub(super) header: Element,
@@ -43,22 +44,6 @@ const HEADER_PAD_Y: f32 = 8.0;
 pub(super) fn note_unread_on_open(channel_id: i64, count: i64) {
     if let Some(bar) = UNREAD_BAR.with(|b| b.get()) {
         bar.set((count >= UNREAD_BAR_MIN).then_some((channel_id, count)));
-    }
-}
-
-/// Shows and hides the member list.
-fn members_button(members_pref: Signal<Option<bool>>, size: IconButtonSize) -> Element {
-    ui! {
-        IconButton(
-            test_id = "toggle-members",
-            label = "Show Member List",
-            glyph = USERS,
-            active = rx!(super::members_visible(members_pref)),
-            active_label = Some("Hide Member List"),
-            size = size,
-            side = ElementSide::Below,
-            on_press = move || members_pref.set(Some(!super::members_visible(members_pref))),
-        )
     }
 }
 
@@ -201,7 +186,6 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                             }
                         }
                     };
-                    let members = members_button(members_pref, IconButtonSize::Touch);
                     return ui! {
                         view(style = header_style) {
                             { mobile::back_button("mobile-back", || { mobile::set_search(false); mobile::show(mobile::Pane::List) }) }
@@ -214,10 +198,13 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                                 side = ElementSide::Below,
                                 on_press = move || mobile::set_search(!searching),
                             )
-                            members
+                            MembersButton(test_id = "toggle-members", pref = members_pref, size = IconButtonSize::Touch)
                         }
                     };
                 }
+                let members = ui! {
+                    MembersButton(test_id = "toggle-members", pref = members_pref, size = IconButtonSize::Large)
+                };
                 return ui! {
                     view(style = header_style) {
                         { mobile::back_button("mobile-back", || mobile::show(mobile::Pane::List)) }
@@ -247,7 +234,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                                 on_press = move || live_invite_open.set(true),
                             )
                         }
-                        { members_button(members_pref, IconButtonSize::Large) }
+                        { members }
                         { super::search::search_box(active_live_server, search_server_name.clone(), on_jump.clone(), search_results.clone()) }
                     }
                 };

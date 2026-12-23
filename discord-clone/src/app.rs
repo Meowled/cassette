@@ -68,6 +68,7 @@ use crate::missing_messages::MissingMessages;
 use crate::edited_label::EditedLabel;
 use crate::settings_suite::UserSettings;
 use crate::keyboard_shortcuts_overlay::keyboard_shortcuts_overlay;
+use member_list::MembersPlace;
 use crate::style_helpers::{borderless_input, col, pct, px, rounded, section_label};
 use crate::join_modal::JoinServerModal;
 use crate::create_server_modal::CreateServerModal;
@@ -103,7 +104,7 @@ mod reconnect;
 mod rail;
 mod modals;
 mod share_dialog;
-mod user_popups;
+pub(crate) mod user_popups;
 mod popups;
 pub(crate) mod friend_picker;
 mod channel_list;
@@ -132,7 +133,7 @@ mod search;
 mod composer;
 pub(crate) mod completions;
 pub(crate) mod message_box;
-mod member_list;
+pub(crate) mod member_list;
 mod directs;
 mod overlays;
 pub(crate) mod mobile;
@@ -1135,41 +1136,11 @@ fn app_shell(authed: Signal<bool>) -> Element {
                 // Swipe right from the left edge: back to the channel list (phones only).
                 swipe_back
             }
-            // Drag handle on the member panel's left edge: dragging it left
-            // resizes `member_panel_width` (left = grow, so sign `-1`).
-            // The member list and its drag handle, collapsed to nothing while
-            // hidden (the header toggle, or automatically on narrow windows).
-            // On a phone the list slides over the chat from the right, with
-            // a dimmed strip to its left that closes it.
-            view(style = move || {
-                let shown = members_visible(members_pref);
-                // A phone or a tablet: the list slides over the chat (a column beside it only where there is room).
-                let phone = mobile::members_overlay();
-                StyleRules {
-                    flex_direction: Some(FlexDirection::Row),
-                    width: if !shown { Some(px(0.0)) } else if phone { Some(pct(100.0)) } else { None },
-                    height: phone.then(|| pct(100.0)),
-                    position: phone.then_some(Position::Absolute),
-                    top: phone.then(|| px(0.0)),
-                    right: phone.then(|| px(0.0)),
-                    background: phone.then(|| col(theme::OVERLAY)),
-                    flex_shrink: Some(grow(0.0)),
-                    overflow: Some(Overflow::Hidden),
-                    ..Default::default()
-                }
-            }) {
-                view(style = move || StyleRules {
-                    flex_grow: Some(grow(if mobile::members_overlay() { 1.0 } else { 0.0 })),
-                    ..Default::default()
-                }, test_id = "members-scrim") {}
-                    .on_touch(move |ev| {
-                        if ev.phase == TouchPhase::Ended {
-                            members_pref.set(None);
-                        }
-                        TouchResponse::CONSUMED
-                    })
-                resize_handle(member_panel_width, -1.0, "resize-members")
-                members_el
+            // The member list, with a drag handle on its left edge: dragging it
+            // left resizes `member_panel_width` (left = grow, so sign `-1`).
+            MembersPlace(pref = members_pref) {
+                { resize_handle(member_panel_width, -1.0, "resize-members") }
+                { members_el }
             }
             // Painted last so it sits on top of everything when open.
             profile_region

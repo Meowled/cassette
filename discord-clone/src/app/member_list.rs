@@ -5,6 +5,9 @@
 //! A row is built when somebody comes into the list and stays until they leave.
 //! Their status, name and colour change in it, so the list keeps its place and
 //! nobody's decoration starts over because of somebody else.
+//!
+//! The people of a group conversation (`crate::group_dm`) stand in the same
+//! place in the same rows.
 
 use std::cmp::Reverse;
 
@@ -13,16 +16,19 @@ use super::*;
 use crate::avatar_chip::avatar_chip;
 use crate::backend::CustomRole;
 use crate::controls::on_press_key;
+use crate::icon_button::{IconButton, IconButtonSize};
 use crate::live_dm_view::is_user_menu_press;
 use crate::presence_dot::PresenceDot;
 use crate::skeleton::{Skeleton, SkeletonKind};
 use crate::styles::{MemberHeading, MemberRow, MemberRowAway, MemberRowFill, MemberScroll, MemberYou, RowFace};
 use crate::theme;
+use crate::tooltip::Tooltip;
 use runtime_core::accessibility::Role;
-use runtime_core::component;
+use runtime_core::{component, rx};
 
 const NAME_PX: f32 = 15.0;
 const FACE_PX: f32 = 32.0;
+const CROWN_PX: f32 = 14.0;
 
 /// A part of the list. They stand in this order.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -92,28 +98,35 @@ fn lines(mut people: Vec<Person>) -> Vec<Line> {
     lines
 }
 
-/// What every row reads.
+/// What the row of a person reads.
 #[derive(Clone)]
-struct List {
-    /// Moves when a name, a role or who holds it changes.
-    names: Memo<u64>,
+pub(crate) struct People {
+    /// Moves when a role or who holds it changes. In a group nobody has a role.
+    roles: Option<Memo<u64>>,
     presence_role: PresenceRole,
-    popup: UserPopupCtx,
+    pub(crate) popup: UserPopupCtx,
+}
+
+impl People {
+    /// The people of the conversations.
+    pub(super) fn of_directs(s: &ShellState) -> Self {
+        People { roles: None, presence_role: s.presence_role(), popup: UserPopupCtx::of(s) }
+    }
 }
 
 pub(super) fn build(s: &ShellState) -> Element {
     let ShellState { active_live_server, live_members, loaded, member_panel_width, sidebar_width, .. } = s.clone();
-    let names = memo(|| {
+    let roles = memo(|| {
         crate::mentions::revision();
         crate::mentions::names_version()
     });
-    let list = List { names, presence_role: s.presence_role(), popup: UserPopupCtx::of(s) };
-    let presence_role = list.presence_role.clone();
+    let people = People { roles: Some(roles), presence_role: s.presence_role(), popup: UserPopupCtx::of(s) };
+    let presence_role = people.presence_role.clone();
     let shown = memo(move || {
         if active_live_server.get().is_none() {
             return Vec::new();
         }
-        names.get();
+        roles.get();
         crate::mentions::people_revision();
         let person = |member: crate::moderation::MemberInfo| Person {
             section: section_of(is_here(presence_role(member.user_id)), crate::mentions::roles_of(member.user_id)),
@@ -141,8 +154,8 @@ pub(super) fn build(s: &ShellState) -> Element {
                     if !loaded {
                         return ui! { Skeleton(kind = SkeletonKind::Members) };
                     }
-                    let list = list.clone();
-                    ui! { MemberLines(lines = shown, list = list) }
+                    let people = people.clone();
+                    ui! { MemberLines(lines = shown, people = people) }
                 },
             ) }
         }
@@ -154,29 +167,93 @@ fn is_here(role: &str) -> bool {
     role != theme::TEXT_FAINT
 }
 
+/// Where a list of members stands: a column beside the chat, or where there is
+/// no room for one, over the chat from the right, with a dimmed strip at its
+/// left that closes it. While the list is hidden this takes no room.
 #[component]
-fn MemberLines(#[prop(required)] lines: Memo<Vec<Line>>, #[prop(required)] list: List) -> Element {
+pub(crate) fn MembersPlace(#[prop(required)] pref: Signal<Option<bool>>, children: Vec<Element>) -> Element {
+    ui! {
+        view(style = move || {
+            let over = mobile::members_overlay();
+            StyleRules {
+                flex_direction: Some(FlexDirection::Row),
+                width: if !members_visible(pref) { Some(px(0.0)) } else if over { Some(pct(100.0)) } else { None },
+                height: over.then(|| pct(100.0)),
+                position: over.then_some(Position::Absolute),
+                top: over.then(|| px(0.0)),
+                right: over.then(|| px(0.0)),
+                background: over.then(|| col(theme::OVERLAY)),
+                flex_shrink: Some(grow(0.0)),
+                overflow: Some(Overflow::Hidden),
+                ..Default::default()
+            }
+        }) {
+            view(style = move || StyleRules {
+                flex_grow: Some(grow(if mobile::members_overlay() { 1.0 } else { 0.0 })),
+                ..Default::default()
+            }, test_id = "members-scrim") {}
+                .on_touch(move |ev| {
+                    if ev.phase == TouchPhase::Ended {
+                        pref.set(None);
+                    }
+                    TouchResponse::CONSUMED
+                })
+            children
+        }
+    }
+}
+
+/// Shows and hides the list of members.
+#[component]
+pub(crate) fn MembersButton(
+    #[prop(static)] test_id: &'static str,
+    #[prop(required)] pref: Signal<Option<bool>>,
+    #[prop(static)] size: IconButtonSize,
+) -> Element {
+    ui! {
+        IconButton(
+            test_id = test_id,
+            label = "Show Member List",
+            glyph = USERS,
+            active = rx!(members_visible(pref)),
+            active_label = Some("Hide Member List"),
+            size = size,
+            side = ElementSide::Below,
+            on_press = move || pref.set(Some(!members_visible(pref))),
+        )
+    }
+}
+
+#[component]
+fn MemberLines(#[prop(required)] lines: Memo<Vec<Line>>, #[prop(required)] people: People) -> Element {
     ui! {
         scroll_view(style = MemberScroll(), test_id = "member-list") {
             for line in lines, key = line.key() {
-                MemberLine(line = line, list = list.clone())
+                MemberLine(line = line, people = people.clone())
             }
         }
     }
 }
 
-/// A heading, or somebody: their picture with their status, and their name in
-/// the colour of their role. A press opens their card beside the list, a right
-/// press their menu.
 #[component]
-fn MemberLine(#[prop(required)] line: Line, #[prop(required)] list: List) -> Element {
-    let (id, handle) = match line {
-        Line::Heading { section, people } => {
-            return ui! { text(style = MemberHeading()) { section.heading(people) } };
-        }
-        Line::Person { id, handle } => (id, handle),
-    };
-    let List { names, presence_role, popup } = list;
+fn MemberLine(#[prop(required)] line: Line, #[prop(required)] people: People) -> Element {
+    match line {
+        Line::Heading { section, people } => ui! { text(style = MemberHeading()) { section.heading(people) } },
+        Line::Person { id, handle } => ui! { PersonRow(id = id, handle = handle, people = people) },
+    }
+}
+
+/// Somebody in a list of members: their picture with their status, and their
+/// name in the colour of their role, with a crown behind it for the `owner` of
+/// a group. A press opens their card beside the list, a right press their menu.
+#[component]
+pub(crate) fn PersonRow(
+    #[prop(static)] id: i64,
+    #[prop(static)] handle: String,
+    #[prop(static)] owner: bool,
+    #[prop(required)] people: People,
+) -> Element {
+    let People { roles, presence_role, popup } = people;
     let me = id == crate::auth::CURRENT_USER_ID.load(std::sync::atomic::Ordering::SeqCst);
     let row: Ref<ViewHandle> = Ref::new();
     let hovered = signal(false);
@@ -205,8 +282,10 @@ fn MemberLine(#[prop(required)] line: Line, #[prop(required)] list: List) -> Ele
         }
     };
     let name_style = move || {
-        names.get();
-        let role_color = crate::mentions::name_color(&handle).filter(|hex| !hex.is_empty());
+        let role_color = roles.and_then(|roles| {
+            roles.get();
+            crate::mentions::name_color(&handle).filter(|hex| !hex.is_empty())
+        });
         StyleRules {
             flex_shrink: Some(grow(1.0)),
             min_width: Some(px(0.0)),
@@ -239,6 +318,11 @@ fn MemberLine(#[prop(required)] line: Line, #[prop(required)] list: List) -> Ele
                 ) }
             }
             text(style = name_style, test_id = "member-row-name") { name }
+            if owner {
+                Tooltip(label = "Group Owner") {
+                    icon(icons_lucide::CROWN).color(|| theme::live(theme::WARNING)).size(CROWN_PX)
+                }
+            }
             if me {
                 text(style = MemberYou()) { "(you)" }
             }

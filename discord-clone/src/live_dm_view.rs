@@ -29,20 +29,23 @@ use runtime_core::accessibility::Role;
 use runtime_core::primitives::portal::ElementSide;
 use runtime_core::{
     AlignItems, Element, FlexDirection, IntoElement, JustifyContent, Memo, Overflow, Position, Ref, Signal,
-    StyleRules, TextAreaHandle, Tokenized, TouchEvent, TouchPhase, TouchResponse, component, fragment, icon, memo,
-    pressable, rx, signal, switch, ui,
+    StyleRules, TextAreaHandle, Tokenized, TouchEvent, TouchPhase, TouchResponse, ViewHandle, component, fragment, icon,
+    memo, pressable, rx, signal, switch, ui,
 };
 
 use crate::app::completions::{CompletionList, Completions, Names};
 use crate::app::dm_history::DmHistory;
 use crate::app::friend_picker::PickFor;
+use crate::app::member_list::{MembersButton, MembersPlace, People};
 use crate::app::message_box::{BoxPicker, MessageField, PickerButton, PickerPanel};
 use crate::app::pages::Pages;
+use crate::app::user_popups::UserPopupCtx;
 use crate::app::{drafts, format_full_when, format_when, message_row, outbox, pages, row_key, same_group, PresenceRole};
 use crate::dms::Dm;
 use crate::connection_bar::ConnectionBar;
 use crate::controls::on_press_key;
 use crate::count_badge::CountBadge;
+use crate::group_dm::GroupMembers;
 use crate::hint::{Hint, HintPlace};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::message_scroller::{Follow, MessageScroller};
@@ -672,7 +675,8 @@ fn live_dm_conversation(
     msgs: DmHistory,
     message_picker: Signal<Option<BoxPicker>>,
     friend_picker: Signal<Option<PickFor>>,
-    members_open: Signal<bool>,
+    members_pref: Signal<Option<bool>>,
+    people: People,
     blocked: Signal<Vec<crate::blocks::BlockedUser>>,
     rename: AskName,
 ) -> Element {
@@ -715,12 +719,11 @@ fn live_dm_conversation(
         }
         rows
     });
-    let side_panel = switch(
-        move || open_dm.get().filter(|dm| dm.is_group && members_open.get() && !crate::app::mobile::is_phone()),
-        |dm: &Option<Dm>| dm.as_ref().map_or_else(|| fragment(Vec::new()), crate::group_dm::members_panel),
-    );
+    let popup = people.popup;
+    let is_group = memo(move || open_dm.with(|dm| dm.as_ref().is_some_and(|dm| dm.is_group)));
     ui! {
         view(style = StyleRules {
+            position: Some(Position::Relative),
             flex_grow: Some(grow(1.0)),
             flex_direction: Some(FlexDirection::Row),
             overflow: Some(Overflow::Hidden),
@@ -735,7 +738,7 @@ fn live_dm_conversation(
                 ..Default::default()
             }) {
                 if active.get().is_some() {
-                    DmHeader(dm = open_dm, friend_picker = friend_picker, members_open = members_open, rename = rename.clone())
+                    DmHeader(dm = open_dm, friend_picker = friend_picker, members_pref = members_pref, popup = popup, rename = rename.clone())
                     DmMessages(rows = rows, pages = pages, follow = follow.clone(), revealed = revealed, msgs = msgs.clone())
                     TypingIndicator(conversation = active)
                     DmComposer(active = active, dm = open_dm, follow = follow.clone(), picker = message_picker)
@@ -743,7 +746,11 @@ fn live_dm_conversation(
                     Hint(text = "Select a conversation", glyph = Some(icons_lucide::MESSAGE_CIRCLE))
                 }
             }
-            side_panel
+            if is_group.get() && crate::app::members_visible(members_pref) {
+                MembersPlace(pref = members_pref) {
+                    GroupMembers(dm = open_dm, people = people.clone())
+                }
+            }
         }
     }
 }
@@ -792,7 +799,8 @@ pub(crate) type AskName = Rc<dyn Fn(i64, &str)>;
 fn DmHeader(
     #[prop(required)] dm: Memo<Option<Dm>>,
     #[prop(required)] friend_picker: Signal<Option<PickFor>>,
-    #[prop(required)] members_open: Signal<bool>,
+    #[prop(required)] members_pref: Signal<Option<bool>>,
+    #[prop(required)] popup: UserPopupCtx,
     #[prop(required)] rename: AskName,
 ) -> Element {
     let is_group = memo(move || dm.get().is_some_and(|dm| dm.is_group));
@@ -801,7 +809,7 @@ fn DmHeader(
         move |dm: &Option<Dm>| match dm {
             Some(dm) => {
                 let (dm, rename) = (dm.clone(), rename.clone());
-                ui! { DmTitle(dm = dm, rename = rename) }
+                ui! { DmTitle(dm = dm, popup = popup, rename = rename) }
             }
             None => fragment(Vec::new()),
         },
@@ -849,16 +857,7 @@ fn DmHeader(
                         side = ElementSide::Below,
                         on_press = move || friend_picker.set(dm.get().map(|dm| PickFor::Group(dm.channel_id))),
                     )
-                    IconButton(
-                        test_id = "group-members-toggle",
-                        label = "Show Member List",
-                        active = members_open,
-                        active_label = Some("Hide Member List"),
-                        glyph = icons_lucide::USERS,
-                        size = IconButtonSize::Large,
-                        side = ElementSide::Below,
-                        on_press = move || members_open.set(!members_open.get()),
-                    )
+                    MembersButton(test_id = "group-members-toggle", pref = members_pref, size = IconButtonSize::Large)
                 }
             }
         }
@@ -866,9 +865,9 @@ fn DmHeader(
 }
 
 /// The title of `dm`. A press on a group's asks for another name (`rename`); a
-/// right press on a person's opens their menu.
+/// press on a person's opens their card, a right press their menu.
 #[component]
-fn DmTitle(#[prop(required)] dm: Dm, #[prop(required)] rename: AskName) -> Element {
+fn DmTitle(#[prop(required)] dm: Dm, #[prop(required)] popup: UserPopupCtx, #[prop(required)] rename: AskName) -> Element {
     let (id, name) = (dm.channel_id, dm.name.clone().unwrap_or_default());
     let (is_group, person) = (dm.is_group, other_person(&dm).map(|(user_id, _)| user_id));
     let title = ui! {
@@ -892,14 +891,22 @@ fn DmTitle(#[prop(required)] dm: Dm, #[prop(required)] rename: AskName) -> Eleme
             .on_hover(move |over| hovered.set(over))
             .into_element();
     }
+    let Some(user_id) = person else { return title };
+    let name: Ref<ViewHandle> = Ref::new();
     ui! {
-        view(style = StyleRules { min_width: Some(px(0.0)), ..Default::default() }) { title }
-        .on_touch(move |ev| {
-            if let Some(user_id) = person.filter(|_| is_user_menu_press(ev)) {
-                crate::mentions::open_user_menu(user_id, ev.window_position.x, ev.window_position.y);
-            }
-            TouchResponse::CONSUMED
-        })
+        view(style = DmNameButton(), test_id = "dm-title") { title }
+            .bind(name)
+            .a11y_role(Role::Button)
+            .focusable(true)
+            .on_key_down(on_press_key(move || popup.open_under(user_id, name)))
+            .on_touch(move |ev| {
+                if is_user_menu_press(ev) {
+                    popup.open(user_id, ev.window_position.x, ev.window_position.y, true);
+                } else if ev.phase == TouchPhase::Ended {
+                    popup.open_under(user_id, name);
+                }
+                TouchResponse::CONSUMED
+            })
     }
 }
 
@@ -1021,8 +1028,8 @@ pub(crate) fn take_in(
 /// `live_dms` is the fetched conversation list, `active` the selected DM id,
 /// `msgs` the messages of the opened conversations, `message_picker` the
 /// picker over the message box, `friend_picker` the dialog that picks people
-/// for a group, `members_open` whether a group's people show beside it,
-/// `friends`/`members` the
+/// for a group, `members_pref` whether a group's people show beside it and
+/// `people` what their rows read, `friends`/`members` the
 /// people "Find or start a conversation" searches, and
 /// `gateway` the connection the `DmMessage` frames come from.
 /// All are owned in `app_shell` scope so state survives a close/re-open.
@@ -1032,7 +1039,8 @@ pub fn live_dm_screen(
     msgs: DmHistory,
     message_picker: Signal<Option<BoxPicker>>,
     friend_picker: Signal<Option<PickFor>>,
-    members_open: Signal<bool>,
+    members_pref: Signal<Option<bool>>,
+    people: People,
     friends: Signal<Vec<crate::friends_view::FriendRow>>,
     members: Signal<Vec<crate::moderation::MemberInfo>>,
     gateway: crate::backend::Gateway,
@@ -1065,7 +1073,8 @@ pub fn live_dm_screen(
                     conv_msgs.clone(),
                     message_picker,
                     friend_picker,
-                    members_open,
+                    members_pref,
+                    people.clone(),
                     blocked,
                     rename.clone(),
                 )

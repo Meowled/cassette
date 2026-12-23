@@ -14,10 +14,11 @@ use crate::text_button::{ButtonKind, ButtonSize, TextButton};
 pub(super) fn build(s: &ShellState) -> Element {
     let shell = s.clone();
     let open = s.live_dm_mode;
-    let members_open = signal(true);
+    // Whether a group's people show, like `ShellState::members_pref` for a server.
+    let members_pref = signal(None);
     ui! {
         if open.get() {
-            Directs(shell = shell.clone(), members_open = members_open)
+            Directs(shell = shell.clone(), members_pref = members_pref)
         }
     }
 }
@@ -26,7 +27,7 @@ pub(super) fn build(s: &ShellState) -> Element {
 /// tile switches back, as in Discord. A phone gives it the window, under a bar
 /// with a way back.
 #[component]
-fn Directs(#[prop(required)] shell: ShellState, #[prop(required)] members_open: Signal<bool>) -> Element {
+fn Directs(#[prop(required)] shell: ShellState, #[prop(required)] members_pref: Signal<Option<bool>>) -> Element {
     let ShellState {
         blocked_users, friends_entry, friends_open, friends_snap, friends_tab, gateway, live_dm_active, live_dm_messages,
         live_dm_mode, live_dms, live_members, live_presence, live_presence_rev, loaded, on_dm_message, ..
@@ -57,7 +58,8 @@ fn Directs(#[prop(required)] shell: ShellState, #[prop(required)] members_open: 
         live_dm_messages,
         shell.direct_picker,
         shell.friend_picker,
-        members_open,
+        members_pref,
+        member_list::People::of_directs(&shell),
         friends_snap,
         live_members,
         gateway,
