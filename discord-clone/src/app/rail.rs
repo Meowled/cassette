@@ -2,6 +2,7 @@
 //! through `ShellState`; returns the elements the final layout places.
 
 use crate::count_badge::short_count;
+use crate::picture::Picture;
 use crate::rail_tile::{RailFill, RailTile, RAIL_TIP_GAP};
 use crate::skeleton::{Skeleton, SkeletonKind};
 use crate::styles::{RailLetter, RailLetterLit};
@@ -271,26 +272,23 @@ fn rail_server_tile(
             )
         })
     };
-    let face = match s.icon_url.clone().filter(|u| !u.is_empty()) {
-        Some(url) => ui! {
-            image(
-                src = crate::auth::media_url(url),
-                alt = "",
-                test_id = "rail-server-icon",
-                style = StyleRules {
-                    width: Some(px(48.0)),
-                    height: Some(px(48.0)),
-                    flex_shrink: Some(grow(0.0)),
-                    object_fit: Some(ObjectFit::Cover),
-                    ..Default::default()
-                },
-            )
-        },
-        None => {
-            let initial = s.name.chars().next().unwrap_or('?').to_string();
-            let lit = rx!(if hovered.get() || active.get() { RailLetterLit::On } else { RailLetterLit::Off });
-            ui! { text(style = RailLetter().lit(lit)) { initial } }
-        }
+    let initial = s.name.chars().next().unwrap_or('?').to_string();
+    let face = ui! {
+        Picture(
+            test_id = "rail-server-icon",
+            src = s.icon_url.clone().unwrap_or_default(),
+            style = StyleRules {
+                width: Some(px(48.0)),
+                height: Some(px(48.0)),
+                flex_shrink: Some(grow(0.0)),
+                object_fit: Some(ObjectFit::Cover),
+                ..Default::default()
+            },
+            instead = move || {
+                let lit = rx!(if hovered.get() || active.get() { RailLetterLit::On } else { RailLetterLit::Off });
+                ui! { text(style = RailLetter().lit(lit)) { initial.clone() } }
+            },
+        )
     };
     ui! {
         RailTile(

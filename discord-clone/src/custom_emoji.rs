@@ -9,6 +9,7 @@ use discord_server::server_emoji::name_ok;
 use crate::backend::ServerEmoji;
 use runtime_core::{ui, AlignSelf, Element, ObjectFit, StyleRules};
 
+use crate::picture::Picture;
 use crate::style_helpers::px;
 
 thread_local! {
@@ -189,36 +190,35 @@ pub(crate) fn token_emoji(s: &str) -> Option<ServerEmoji> {
     (len == s.len()).then(|| by_id(id)).flatten()
 }
 
-/// One emoji image at `size` px, or its `:name:` when this server doesn't
-/// have it.
+/// One emoji in a message at `size` px, or its `:name:` when this server
+/// doesn't have it or its picture cannot be shown.
 pub(crate) fn emoji_view(id: i64, name: &str, size: f32) -> Element {
-    match by_id(id) {
-        Some(e) => ui! {
-            image(
-                src = crate::auth::media_url(e.image.clone()),
-                alt = format!(":{}:", e.name),
-                test_id = "emoji-image",
-                style = StyleRules {
-                    width: Some(px(size)),
-                    height: Some(px(size)),
-                    object_fit: Some(ObjectFit::Contain),
-                    // The body flow baseline-aligns children, which parks an
-                    // inline image high on the line (its bottom edge sits on
-                    // the text baseline). Center it on the line instead: the
-                    // text keeps its own baseline slot, so the line height is
-                    // unchanged and the image reads mid-text like Discord's.
-                    align_self: Some(AlignSelf::Center),
-                    // The spaces around it collapse in the flow.
-                    margin_left: Some(px(3.0)),
-                    margin_right: Some(px(3.0)),
-                    ..Default::default()
-                },
-            )
-        },
-        None => {
-            let label = format!(":{name}:");
-            ui! { text(style = crate::styles::BodyText()) { label } }
-        }
+    let (word, image) = match by_id(id) {
+        Some(e) => (format!(":{}:", e.name), e.image),
+        None => (format!(":{name}:"), String::new()),
+    };
+    ui! {
+        Picture(
+            test_id = "emoji-image",
+            src = image,
+            alt = word.clone(),
+            style = StyleRules {
+                width: Some(px(size)),
+                height: Some(px(size)),
+                object_fit: Some(ObjectFit::Contain),
+                // The body flow baseline-aligns children, which parks an
+                // inline image high on the line (its bottom edge sits on
+                // the text baseline). Center it on the line instead: the
+                // text keeps its own baseline slot, so the line height is
+                // unchanged and the image reads mid-text like Discord's.
+                align_self: Some(AlignSelf::Center),
+                // The spaces around it collapse in the flow.
+                margin_left: Some(px(3.0)),
+                margin_right: Some(px(3.0)),
+                ..Default::default()
+            },
+            instead = move || ui! { text(style = crate::styles::BodyText(), test_id = "emoji-image") { word.clone() } },
+        )
     }
 }
 

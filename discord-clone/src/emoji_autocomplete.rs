@@ -6,10 +6,11 @@
 //! a URL, or a colon inside an inline code span or fenced block open nothing.
 //! `app/completions.rs` shows them.
 
-use runtime_core::{ui, Element, StyleRules};
+use runtime_core::{ui, Element, ObjectFit, StyleRules};
 
 use crate::backend::ServerEmoji;
 use crate::emoji_data::{self, Emoji};
+use crate::picture::{NameTile, Picture};
 use crate::style_helpers::px;
 
 /// Whether `b` may appear in a shortcode: an ASCII letter, a digit or `_`.
@@ -145,7 +146,23 @@ impl EmojiSuggestion {
                     ..Default::default()
                 }) { *glyph }
             },
-            Self::Custom { id, name, .. } => crate::custom_emoji::emoji_view(*id, name, size),
+            Self::Custom { name, image, .. } => {
+                let tile = name.clone();
+                ui! {
+                    Picture(
+                        test_id = "own-emoji",
+                        src = image.clone(),
+                        alt = format!(":{name}:"),
+                        style = StyleRules {
+                            width: Some(px(size)),
+                            height: Some(px(size)),
+                            object_fit: Some(ObjectFit::Contain),
+                            ..Default::default()
+                        },
+                        instead = move || ui! { NameTile(name = tile.clone(), size = size) },
+                    )
+                }
+            }
         }
     }
 

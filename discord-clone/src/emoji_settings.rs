@@ -10,8 +10,11 @@ use runtime_core::{
 };
 
 use crate::controls::{button_view, text_field, ButtonKind};
+use crate::picture::{NameTile, Picture};
 use crate::style_helpers::{col, px};
 use crate::theme;
+
+const FACE_PX: f32 = 32.0;
 
 fn reload(server_id: i64, list: Signal<Vec<ServerEmoji>>, alive: runtime_core::ScopeAlive) {
     runtime_core::spawn_then_in(&alive, crate::backend::list_server_emoji(server_id), move |result| {
@@ -75,17 +78,20 @@ fn emoji_row(
             },
         );
     };
+    let said = e.name.clone();
     let img = ui! {
-        image(
-            src = crate::auth::media_url(e.image.clone()),
+        Picture(
+            test_id = "emoji-row-picture",
+            src = e.image.clone(),
             alt = format!(":{}:", e.name),
             style = StyleRules {
-                width: Some(px(32.0)),
-                height: Some(px(32.0)),
+                width: Some(px(FACE_PX)),
+                height: Some(px(FACE_PX)),
                 flex_shrink: Some(Tokenized::Literal(0.0)),
                 object_fit: Some(ObjectFit::Contain),
                 ..Default::default()
             },
+            instead = move || ui! { NameTile(name = said.clone(), size = FACE_PX) },
         )
     };
     ui! {

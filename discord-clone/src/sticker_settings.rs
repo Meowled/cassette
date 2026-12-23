@@ -11,8 +11,11 @@ use runtime_core::{
 };
 
 use crate::controls::{button_view, text_field, ButtonKind};
+use crate::picture::{NameTile, Picture};
 use crate::style_helpers::{col, px};
 use crate::theme;
+
+const FACE_PX: f32 = 64.0;
 
 fn reload(server_id: i64, list: Signal<Vec<Sticker>>, alive: runtime_core::ScopeAlive) {
     runtime_core::spawn_then_in(&alive, crate::backend::list_stickers(server_id), move |result| {
@@ -86,17 +89,20 @@ fn StickerRow(
             Err(err) => error.set(err),
         });
     };
+    let said = name.get();
     let img = ui! {
-        image(
-            src = crate::auth::media_url(image),
+        Picture(
+            test_id = "sticker-row-picture",
+            src = image,
             alt = name.get(),
             style = StyleRules {
-                width: Some(px(64.0)),
-                height: Some(px(64.0)),
+                width: Some(px(FACE_PX)),
+                height: Some(px(FACE_PX)),
                 flex_shrink: Some(Tokenized::Literal(0.0)),
                 object_fit: Some(ObjectFit::Contain),
                 ..Default::default()
             },
+            instead = move || ui! { NameTile(name = said.clone(), size = FACE_PX) },
         )
     };
     ui! {

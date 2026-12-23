@@ -416,6 +416,7 @@ stylesheet! {
     pub ReactionEmoji<()> {
         base(_t) {
             font_size: 14.0,
+            color: col(theme::TEXT_NORMAL),
         }
     }
 }

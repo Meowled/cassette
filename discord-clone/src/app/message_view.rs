@@ -5,6 +5,7 @@
 use crate::icon_button::Press;
 use crate::menu::MenuItem;
 use crate::message_action_bar::MessageActionBar;
+use crate::picture::Picture;
 use crate::text_button::{ButtonKind, ButtonSize, TextButton};
 use crate::file_card::FileCard;
 use crate::spoiler_tag::SpoilerTag;
@@ -56,28 +57,36 @@ pub(super) fn attachment_box(size: Option<(u32, u32)>, max_w: f32, max_h: f32) -
     }
 }
 
-/// One attached file. An image gets a definite box from the pixel size stored
-/// with it (`attachment_box`), so the row has its height before the image has
-/// loaded. An image stored without a size takes its own once it has loaded in a
+/// One attached file: an image as itself, any other file (and an image that
+/// does not load) as a card with its name and type, which opens the file. An
+/// image gets a definite box from the pixel size stored with it
+/// (`attachment_box`), so the row has its height before the image has loaded. An image stored without a size takes its own once it has loaded in a
 /// browser, and the whole box on the other platforms, which lay an image out
 /// only by the size they are given.
 pub(super) fn attachment_cell(a: &discord_server::server_settings::MessageAttachment, max_w: f32, max_h: f32) -> Element {
     let name = a.filename.clone();
-    if !a.mime.starts_with("image/") {
-        // Any other file: a card with its name and type; a tap opens (downloads) it.
+    let card = {
+        let name = name.clone();
         // "PDF file", "TXT file": the extension says more than the mime's tail ("plain", "octet-stream").
         let kind = match name.rsplit('.').next().filter(|e| *e != name.as_str() && e.len() <= 5) {
             Some(ext) => format!("{} file", ext.to_ascii_uppercase()),
             None => "File".to_string(),
         };
         let href = crate::auth::media_url(a.url.clone());
-        return ui! { FileCard(name = name, kind = kind, on_press = move || { crate::open_url::open(&href); }) };
+        move || {
+            let href = href.clone();
+            ui! { FileCard(name = name.clone(), kind = kind.clone(), on_press = move || { crate::open_url::open(&href); }) }
+        }
+    };
+    if !a.mime.starts_with("image/") {
+        return card();
     }
     let size = a.width.zip(a.height);
     let (w, h) = attachment_box(size, mobile::media_max_width(max_w), max_h);
     let fixed = size.is_some() || cfg!(not(target_arch = "wasm32"));
     ui! {
-        image(
+        Picture(
+            test_id = "attached-picture",
             src = super::outbox::picture_address(a),
             alt = name,
             style = StyleRules {
@@ -89,6 +98,7 @@ pub(super) fn attachment_cell(a: &discord_server::server_settings::MessageAttach
                 object_fit: Some(ObjectFit::Contain),
                 ..rounded(8.0)
             },
+            instead = card,
         )
     }
 }

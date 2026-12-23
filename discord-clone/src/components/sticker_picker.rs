@@ -10,6 +10,7 @@ use crate::avatar_chip::grow;
 use crate::backend::Sticker;
 use crate::hint::{Hint, HintPlace};
 use crate::picker_card::{PickerCard, PickerTitle};
+use crate::picture::{NameTile, Picture};
 use crate::style_helpers::px;
 use crate::styles::{
     PickerFoot, PickerFootName, StickerGrid, StickerGroup, StickerTileBox, StickerTileBoxMarked, STICKER_FACE_PX,
@@ -151,9 +152,11 @@ fn StickerTile(
     #[prop(required)] pointed: Signal<Option<Sticker>>,
     #[prop(required)] on_pick: Rc<dyn Fn(Sticker)>,
 ) -> Element {
+    let name = sticker.name.clone();
     let picture = ui! {
-        image(
-            src = crate::auth::media_url(sticker.image.clone()),
+        Picture(
+            test_id = "sticker-picture",
+            src = sticker.image.clone(),
             alt = sticker.name.clone(),
             style = StyleRules {
                 width: Some(px(STICKER_FACE_PX)),
@@ -161,6 +164,7 @@ fn StickerTile(
                 object_fit: Some(ObjectFit::Contain),
                 ..Default::default()
             },
+            instead = move || ui! { NameTile(name = name.clone(), size = STICKER_FACE_PX) },
         )
     };
     let id = sticker.id;

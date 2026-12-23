@@ -12,10 +12,10 @@
 //! The web backend refuses to mount an `image()` src it cannot resolve and
 //! removes the `src` attribute, so the browser paints a broken-image
 //! placeholder whose `alt` text leaks onto the row. The gate here (plus the
-//! non-empty base64 body check) keeps such users on the initial chip instead.
-//! A URL that passes this gate but fails to paint at runtime (a 404 image) is
-//! the only residual gap.
+//! non-empty base64 body check) keeps such users on the initial chip instead,
+//! and so does a picture that passes the gate but does not load (a 404).
 
+use crate::picture::Picture;
 use crate::theme;
 use crate::style_helpers::{col, px, rounded};
 use runtime_core::{
@@ -212,6 +212,29 @@ fn AvatarFrame(#[prop(static)] name: String, #[prop(static)] size: f32, children
     }
 }
 
+/// The first letter of a name, on a circle of the colour `tint`.
+#[component]
+fn Initial(#[prop(static)] letter: char, #[prop(static)] tint: String, #[prop(static)] size: f32) -> Element {
+    ui! {
+        view(style = StyleRules {
+            width: Some(px(size)),
+            height: Some(px(size)),
+            flex_shrink: Some(grow(0.0)),
+            align_items: Some(AlignItems::Center),
+            justify_content: Some(JustifyContent::Center),
+            background: Some(col(&tint)),
+            ..rounded(size / 2.0)
+        }) {
+            text(style = StyleRules {
+                font_size: Some(px(size * 0.44)),
+                font_weight: Some(FontWeight::Bold),
+                color: Some(col(theme::TEXT_STRONG)),
+                ..Default::default()
+            }) { letter.to_uppercase().to_string() }
+        }
+    }
+}
+
 /// The chip at a given box size (px): the picture of the handle `name`, or the
 /// first letter of the name they show on `tint` while there is none to mount.
 /// Every avatar is a CIRCLE — the radius
@@ -219,7 +242,6 @@ fn AvatarFrame(#[prop(static)] name: String, #[prop(static)] size: f32, children
 /// rounded square; a surface that wants the chip bigger just passes a bigger
 /// size.
 pub fn avatar_chip(name: &str, tint: &str, size: f32) -> Element {
-    let radius = size / 2.0;
     let alt = format!("{name} avatar");
     let tint = tint.to_string();
     let username = name.to_string();
@@ -230,38 +252,23 @@ pub fn avatar_chip(name: &str, tint: &str, size: f32) -> Element {
             let initial = crate::auth::shown_name(&username).chars().next().unwrap_or('?');
             (crate::auth::avatar_for(&username), initial)
         },
-        move |(url, initial)| match url.as_deref().filter(|url| mountable_avatar_url(url)) {
-            Some(url) => ui! {
-                image(
-                    src = crate::auth::media_url(url.to_string()),
+        move |(url, initial)| {
+            let (initial, tint) = (*initial, tint.clone());
+            ui! {
+                Picture(
+                    test_id = "avatar-picture",
+                    src = url.clone().filter(|url| mountable_avatar_url(url)).unwrap_or_default(),
                     alt = alt.clone(),
                     style = StyleRules {
                         width: Some(px(size)),
                         height: Some(px(size)),
                         flex_shrink: Some(grow(0.0)),
                         object_fit: Some(ObjectFit::Cover),
-                        ..rounded(radius)
+                        ..rounded(size / 2.0)
                     },
+                    instead = move || ui! { Initial(letter = initial, tint = tint.clone(), size = size) },
                 )
-            },
-            None => ui! {
-                view(style = StyleRules {
-                    width: Some(px(size)),
-                    height: Some(px(size)),
-                    flex_shrink: Some(grow(0.0)),
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::Center),
-                    background: Some(col(&tint)),
-                    ..rounded(radius)
-                }) {
-                    text(style = StyleRules {
-                        font_size: Some(px(size * 0.44)),
-                        font_weight: Some(FontWeight::Bold),
-                        color: Some(col(theme::TEXT_STRONG)),
-                        ..Default::default()
-                    }) { initial.to_uppercase().to_string() }
-                }
-            },
+            }
         },
     );
     ui! { AvatarFrame(name = name, size = size) { face } }

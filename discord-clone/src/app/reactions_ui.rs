@@ -3,6 +3,7 @@
 //! colors/helpers in scope.
 
 use crate::icon_button::{IconButton, IconButtonSize};
+use crate::picture::Picture;
 use super::*;
 use runtime_core::accessibility::AccessibilityTraits;
 use runtime_core::{pressable, IntoElement};
@@ -168,20 +169,22 @@ pub(super) fn reaction_area(
 /// pills appear and disappear as reactions change.
 fn reaction_pill(emoji: &str, count: u32, reacted_by_me: bool, key: MessageKey, picker: Signal<Option<MessageKey>>) -> Element {
     let em = emoji.to_string();
-    let face = match crate::custom_emoji::token_emoji(&em) {
-        Some(e) => ui! {
-            image(
-                src = crate::auth::media_url(e.image.clone()),
-                alt = format!(":{}:", e.name),
-                style = StyleRules {
-                    width: Some(px(18.0)),
-                    height: Some(px(18.0)),
-                    object_fit: Some(ObjectFit::Contain),
-                    ..Default::default()
-                },
-            )
-        },
-        None => ui! { text(style = crate::styles::ReactionEmoji()) { em.clone() } },
+    // The glyph, or the `:name:` of a server's own emoji.
+    let word = crate::custom_emoji::plain(&em);
+    let said = word.clone();
+    let face = ui! {
+        Picture(
+            test_id = "reaction-emoji",
+            src = crate::custom_emoji::token_emoji(&em).map(|e| e.image).unwrap_or_default(),
+            alt = word,
+            style = StyleRules {
+                width: Some(px(18.0)),
+                height: Some(px(18.0)),
+                object_fit: Some(ObjectFit::Contain),
+                ..Default::default()
+            },
+            instead = move || ui! { text(style = crate::styles::ReactionEmoji()) { said.clone() } },
+        )
     };
     let reacted = if reacted_by_me { crate::styles::ReactionPillReacted::On } else { crate::styles::ReactionPillReacted::Off };
     let content = vec![face, ui! { text(style = crate::styles::ReactionCount()) { count.to_string() } }];
