@@ -4,8 +4,8 @@
 use crate::dialog::DialogField;
 use crate::icon_button::Press;
 use crate::styles::{
-    LoginAbout, LoginField, LoginFields, LoginLink, LoginNote, LoginNoteTone, LoginSend, LoginSwitch, LoginSwitchText,
-    LoginTabBox, LoginTabBoxOpen, LoginTabName, LoginTabNameTone, LoginTabs, LoginTitle,
+    LoginAbout, LoginField, LoginFields, LoginLink, LoginNote, LoginNoteTone, LoginScroll, LoginSend, LoginStage,
+    LoginSwitch, LoginSwitchText, LoginTabBox, LoginTabBoxOpen, LoginTabName, LoginTabNameTone, LoginTabs, LoginTitle,
 };
 use crate::text_button::{ButtonKind, TextButton};
 use crate::theme;
@@ -248,9 +248,7 @@ pub(super) fn login_screen(authed: Signal<bool>, busy: Signal<bool>) -> Element 
     }
 
     let card_style = StyleRules {
-        // Above the washes behind it, which reach under the card on a phone: a browser draws a
-        // positioned view over its siblings that are not.
-        position: Some(Position::Relative),
+        flex_shrink: Some(grow(0.0)),
         width: Some(px(crate::app::mobile::fit_width(480.0))),
         padding_top: Some(px(32.0)),
         padding_bottom: Some(px(36.0)),
@@ -725,8 +723,6 @@ pub(super) fn login_screen(authed: Signal<bool>, busy: Signal<bool>) -> Element 
             width: Some(pct(100.0)),
             height: Some(pct(100.0)),
             background: Some(col(BG_RAIL)),
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::Center),
             overflow: Some(Overflow::Hidden),
             position: Some(Position::Relative),
             ..Default::default()
@@ -758,16 +754,20 @@ pub(super) fn login_screen(authed: Signal<bool>, busy: Signal<bool>) -> Element 
             }) {}
             cassette_motif(-460.0, -60.0)
             cassette_motif(420.0, 80.0)
-            view(style = card_style) {
-                login_lockup()
-                // One column for the whole form, so the card reads as a single
-                // grid.
-                view(style = StyleRules {
-                    width: Some(px(mobile::fit_width(312.0))),
-                    ..Default::default()
-                }) {
-                    tabs
-                    form
+            scroll_view(style = LoginScroll()) {
+                view(style = LoginStage()) {
+                    view(style = card_style) {
+                        login_lockup()
+                        // One column for the whole form, so the card reads as
+                        // a single grid.
+                        view(style = StyleRules {
+                            width: Some(px(mobile::fit_width(312.0))),
+                            ..Default::default()
+                        }) {
+                            tabs
+                            form
+                        }
+                    }
                 }
             }
         }

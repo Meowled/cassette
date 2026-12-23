@@ -1786,6 +1786,33 @@ const LOGIN_NOTE_GAP: f32 = 6.0;
 const LOGIN_ABOUT_GAP: f32 = 4.0;
 
 stylesheet! {
+    /// Holds the card of the log-in page and scrolls in a window that is too
+    /// low for it. It is placed, so that it is drawn over the washes behind it:
+    /// a browser draws a placed view over its siblings that are not.
+    pub LoginScroll<()> {
+        base(_t) {
+            position: Position::Relative,
+            width: Length::pct(100.0),
+            height: Length::pct(100.0),
+        }
+    }
+}
+
+stylesheet! {
+    /// What it scrolls: the card in the middle of at least the whole window.
+    pub LoginStage<()> {
+        base(_t) {
+            min_height: Length::pct(100.0),
+            flex_shrink: 0.0,
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            padding_vertical: LIST_EDGE,
+        }
+    }
+}
+
+stylesheet! {
     /// The two tabs over a form on the log-in page.
     pub LoginTabs<()> {
         base(_t) {
