@@ -7,7 +7,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use discord_server::permissions::Rank;
 use discord_server::server_roles::{CustomRole, RolesSnapshot};
 use icons_lucide::{ARROW_DOWN, ARROW_UP, CHEVRON_DOWN, CHEVRON_RIGHT, TRASH_2};
 use runtime_core::accessibility::{AccessibilityTraits, Role};
@@ -21,6 +20,7 @@ use crate::confirm::Question;
 use crate::controls::on_enter;
 use crate::dialog::DialogPart;
 use crate::icon_button::{IconButton, Press};
+use crate::mentions::reaches;
 use crate::style_helpers::{col, px, rounded, text_field_style};
 use crate::styles::{
     ChoiceAbout, ChoiceRow, DialogList, RoleBox, RoleCard, RoleGap, RoleHead, RoleHeadFill, RoleNote, RoleNoteTone,
@@ -115,13 +115,6 @@ impl Draft {
         let permissions = if self.has(flag) { self.permissions.minus(flag) } else { self.permissions.union(flag) };
         Draft { permissions, ..self.clone() }
     }
-}
-
-/// Whether the signed-in user may change a role at `position`: the owner any,
-/// everybody else those below their own.
-fn reaches(position: i64) -> bool {
-    let mine = crate::mentions::my_rank();
-    mine == Rank::Owner || mine.outranks(Rank::Role(position))
 }
 
 /// Why the signed-in user can't change `which`, if they can't.

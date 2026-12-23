@@ -2369,6 +2369,69 @@ stylesheet! {
     }
 }
 
+/// The buttons that say what goes for a permission in a channel.
+const RULE_W: f32 = 36.0;
+const RULE_H: f32 = 28.0;
+
+stylesheet! {
+    /// A permission, with those buttons at its end.
+    pub RuleLine<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: DIALOG_PAD,
+            padding_vertical: 4.0,
+        }
+    }
+}
+
+stylesheet! {
+    pub RuleButtons<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            gap: 2.0,
+        }
+    }
+}
+
+stylesheet! {
+    pub RuleButton<()> {
+        base(_t) {
+            width: RULE_W,
+            height: RULE_H,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            border_radius: 4.0,
+            cursor: Cursor::Pointer,
+            background: col(theme::BG_TERTIARY),
+        }
+        variant fill {
+            #[default]
+            rest(_t) {}
+            deny(_t) { background: col(theme::DANGER_STRONG) }
+            as_server(_t) { background: col(theme::BUTTON_SECONDARY) }
+            allow(_t) { background: col(theme::SUCCESS_STRONG) }
+        }
+        // For a thumb.
+        variant tall {
+            #[default]
+            no(_t) {}
+            yes(_t) { width: 40.0, height: 36.0 }
+        }
+        state hovered(_t) {
+            opacity: 0.8,
+        }
+        state disabled(_t) {
+            opacity: 0.5,
+            cursor: Cursor::Default,
+        }
+        transitions {
+            background: 120ms EaseOut,
+        }
+    }
+}
+
 stylesheet! {
     /// The box that shows what is picked, and opens the list to pick from.
     pub SelectBox<()> {

@@ -292,6 +292,12 @@ pub fn my_rank() -> Rank {
     with(|c| c.perms.as_ref().map_or(Rank::Everyone, |p| p.rank))
 }
 
+/// Whether the signed-in user may change a role at `position`: the owner any,
+/// everybody else those below their own.
+pub fn reaches(position: i64) -> bool {
+    my_rank().outranks(Rank::Role(position))
+}
+
 /// `user_id`'s standing in the active server: owner, else their highest
 /// role's position, else plain member.
 pub fn rank_of(user_id: i64) -> Rank {
