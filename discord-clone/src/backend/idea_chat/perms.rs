@@ -82,10 +82,12 @@ impl PermissionsApi for IdeaChatBackend {
             Target::Everyone => return Err(ServerError::failed("only per-role overwrites exist on this server")),
             Target::Member(_) => return Err(ServerError::failed("only per-role overwrites exist on this server")),
         };
-        let allow_bits = perms_map::to_idea(allow);
-        let deny_bits = perms_map::to_idea(deny);
         let channel_wire = live::wire_of(channel_id);
-        let cleared = allow_bits == 0 && deny_bits == 0;
+        let held = live::snapshot().channels.get(&channel_wire).and_then(|channel| channel.overwrites.get(&role_wire).cloned());
+        let (held_allow, held_deny) = held.map_or((0, 0), |held| (held.allow, held.deny));
+        let cleared = perms_map::to_idea(allow) == 0 && perms_map::to_idea(deny) == 0;
+        let allow_bits = perms_map::onto(held_allow, allow);
+        let deny_bits = perms_map::onto(held_deny, deny);
         let mut args = Vec::new();
         args.push(client::arg(channel_wire));
         args.push(client::arg(role_wire));
@@ -103,9 +105,14 @@ impl PermissionsApi for IdeaChatBackend {
     // `set_everyone(space, permissions)` answers unit; the translated set goes
     // back through the table so what reads out is exactly what was written.
     async fn set_everyone_permissions(server_id: i64, permissions: Permissions) -> Result<Permissions, ServerError> {
+        let space_id = live::wire_of(server_id);
+        let held = match live::snapshot().spaces.get(&space_id) {
+            None => return Err(ServerError::failed("that space is not on this server")),
+            Some(space) => space.everyone,
+        };
         let mut args = Vec::new();
-        args.push(client::arg(live::wire_of(server_id)));
-        args.push(client::arg::<u64>(perms_map::to_idea(permissions)));
+        args.push(client::arg(space_id));
+        args.push(client::arg::<u64>(perms_map::onto(held, permissions)));
         match client::post("set_everyone", args).await {
             Err(e) => Err(e),
             Ok(_) => Ok(permissions),

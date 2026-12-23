@@ -74,7 +74,7 @@ impl RolesApi for IdeaChatBackend {
                 };
                 let new_perms = match permissions {
                     None => held,
-                    Some(permissions) => perms_map::to_idea(permissions),
+                    Some(permissions) => perms_map::onto(held, permissions),
                 };
                 let colour = match idea_color_of(color) {
                     Err(why) => return Err(ServerError::failed(why)),
