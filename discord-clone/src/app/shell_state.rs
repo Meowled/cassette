@@ -143,8 +143,10 @@ pub(super) fn enter_live_server(
     unread_buf: Rc<RefCell<HashMap<i64, (i64, i64)>>>,
     land_on: Option<i64>,
 ) {
-    // Picking a server from the rail while the DM screen is open leaves it.
+    // Picking a server from the rail while the DM screen or the stage of a call
+    // is open leaves it.
     s.live_dm_mode.set(false);
+    s.voice_stage.set(None);
     if let (Some(server), Some(channel)) = (s.active_live_server.get(), s.active_live_channel.get()) {
         s.channels_left.borrow_mut().insert(server, channel);
     }
