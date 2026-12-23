@@ -304,6 +304,16 @@ pub fn reaches(position: i64) -> bool {
     my_rank().outranks(Rank::Role(position))
 }
 
+/// Whether the signed-in user may change `user_id`'s roles: the owner
+/// everybody's, their own too, and others those of whoever stands below them.
+/// The server also wants the permission to kick for it.
+pub(crate) fn gives_roles_to(user_id: i64) -> bool {
+    let mine = my_rank();
+    can(Permissions::MANAGE_ROLES)
+        && can(Permissions::KICK_MEMBERS)
+        && (mine == Rank::Owner || mine.outranks(rank_of(user_id)))
+}
+
 /// `user_id`'s standing in the active server: owner, else their highest
 /// role's position, else plain member.
 pub fn rank_of(user_id: i64) -> Rank {

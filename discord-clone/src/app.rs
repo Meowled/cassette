@@ -545,6 +545,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
         Rc::new(RefCell::new(HashMap::new()));
     let live_revision: Signal<u32> = signal(0);
     crate::mentions::install(live_revision);
+    crate::member_roles::install();
 
     // --- message reactions (shared by the MOCK and the LIVE message lists) --
     // Per-message reaction state: `reactions` is the pill map (see the `ReactionMap`

@@ -289,7 +289,7 @@ pub trait MembersApi {
 }
 
 /// Named roles: the snapshot, and create / rename / recolour / reorder /
-/// delete, plus giving or taking a role from a member.
+/// delete, and which of them a member holds.
 pub trait RolesApi {
     async fn server_roles(server_id: i64) -> Result<RolesSnapshot, ServerError>;
     async fn create_role(server_id: i64, name: String, color: String, mentionable: bool) -> Result<CustomRole, ServerError>;
@@ -297,7 +297,8 @@ pub trait RolesApi {
     async fn set_role_hoist(role_id: i64, hoist: bool) -> Result<CustomRole, ServerError>;
     async fn move_role(role_id: i64, position: i64) -> Result<CustomRole, ServerError>;
     async fn delete_role(role_id: i64) -> Result<(), ServerError>;
-    async fn assign_role(role_id: i64, user_id: i64, assigned: bool) -> Result<(), ServerError>;
+    /// The member holds `role_ids` from now on, and no other role.
+    async fn set_member_roles(server_id: i64, user_id: i64, role_ids: Vec<i64>) -> Result<(), ServerError>;
 }
 
 /// What the caller may do: the server-wide answer and per-channel overwrites.
@@ -1133,8 +1134,8 @@ pub fn screen_share_ended(channel_id: i64) -> bool {
     call_media::screen_share_ended(channel_id)
 }
 
-pub async fn assign_role(role_id: i64, user_id: i64, assigned: bool) -> Result<(), String> {
-    IdeaChatBackend::assign_role(role_id, user_id, assigned).await
+pub async fn set_member_roles(server_id: i64, user_id: i64, role_ids: Vec<i64>) -> Result<(), String> {
+    IdeaChatBackend::set_member_roles(server_id, user_id, role_ids).await
         .map_err(|e| crate::errors::friendly(&e))
 }
 

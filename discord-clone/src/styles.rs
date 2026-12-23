@@ -3184,6 +3184,73 @@ stylesheet! {
             font_size: 12.0,
             color: col(theme::TEXT_NORMAL),
         }
+        variant tone {
+            #[default]
+            rest(_t) {}
+            faint(_t) { color: col(theme::TEXT_MUTED) }
+        }
+    }
+}
+
+stylesheet! {
+    /// A role that can be given and taken.
+    pub RoleSwitchBox<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            max_width: Length::pct(100.0),
+            height: 24.0,
+            gap: 5.0,
+            padding_horizontal: 6.0,
+            border_radius: 4.0,
+            border_width: 1.0,
+            border_color: col(theme::DIVIDER),
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        variant held {
+            #[default]
+            no(_t) {}
+            yes(_t) { background: col(theme::BG_TERTIARY) }
+        }
+        variant tall {
+            #[default]
+            no(_t) {}
+            yes(_t) {
+                height: 34.0,
+                padding_horizontal: 10.0,
+            }
+        }
+        state hovered(_t) {
+            background: col(theme::BG_HOVER),
+        }
+        transitions {
+            background: 120ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    /// A label on a profile card with a button at its right, in the middle of
+    /// the label's own height (it has more room above it than below).
+    pub CardHeading<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::FlexEnd,
+            justify_content: JustifyContent::SpaceBetween,
+        }
+    }
+}
+
+stylesheet! {
+    /// The roles on a profile card.
+    pub CardRoles<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
+            align_items: AlignItems::Center,
+            gap: 4.0,
+        }
     }
 }
 

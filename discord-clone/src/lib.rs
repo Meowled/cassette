@@ -68,6 +68,7 @@ mod profile_settings;
 mod picture_part;
 mod overview_settings;
 mod members_settings;
+mod member_roles;
 mod profile_effects;
 mod picture_size;
 mod backend;

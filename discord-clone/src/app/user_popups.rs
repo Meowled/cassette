@@ -9,10 +9,11 @@
 //! profile fetch can always write its result.
 
 use crate::card_head::{CardHead, CardNames, CardPart};
+use crate::member_roles::RolesPart;
 use crate::menu::MenuItem;
 use crate::moderation::{Act, Case};
 use crate::presence_dot::{DotSize, PresenceDot};
-use crate::styles::{CardBody, CardLabel, CardScroll, CARD_PX};
+use crate::styles::{CardBody, CardScroll, CARD_PX};
 use crate::text_button::{ButtonKind, TextButton};
 use crate::theme;
 use super::*;
@@ -172,18 +173,24 @@ pub(super) fn build(s: &ShellState) -> UserPopupsParts {
     let ctx = UserPopupCtx::of(s);
     // Rebuilding a card starts its decoration and its effect over, so the key
     // holds what the popup shows and nothing that moves for other reasons (a
-    // new message, someone coming online: the dot on the card reads that by
-    // itself). `names_version` covers names, members and roles.
+    // new message; the dot and the roles on a card follow by themselves). What
+    // a menu offers depends on roles, which `names_version` covers.
     let presence_role = s.presence_role();
     let user_popup_el = switch(
         move || {
             let popup = user_popup.get()?;
             let profile = user_profile.get().filter(|p| p.user_id == popup.user_id());
-            crate::mentions::revision();
-            Some((popup, profile, crate::mentions::names_version()))
+            let roles = match popup {
+                UserPopup::Card { .. } => 0,
+                UserPopup::Menu { .. } => {
+                    crate::mentions::revision();
+                    crate::mentions::names_version()
+                }
+            };
+            Some((popup, profile, roles))
         },
         move |open: &Option<(UserPopup, Option<UserProfile>, u64)>| {
-            let Some((popup, profile, _names_version)) = open.clone() else {
+            let Some((popup, profile, _roles)) = open.clone() else {
                 return ui! { view(style = StyleRules { width: Some(px(0.0)), height: Some(px(0.0)), ..Default::default() }) {} };
             };
             let body = match popup {
@@ -262,6 +269,8 @@ fn profile_card(
     let user_id = p.user_id;
     let name = p.username.clone();
     let shown = p.display_name.clone().unwrap_or_else(|| p.username.clone());
+    // The server that they are in, if it is in front.
+    let server = ctx.server.get().filter(|_| p.server_role.is_some());
     // The action row: your own card edits your profile; anyone else's
     // offers Message plus the friend action that fits.
     let actions: Element = if p.relationship == "self" {
@@ -323,7 +332,9 @@ fn profile_card(
                     if let Some(role) = &p.server_role {
                         text(style = StyleRules { font_size: Some(px(12.0)), color: Some(col(TEXT_MUTED)), margin_top: Some(px(2.0)), ..Default::default() }) { role.clone() }
                     }
-                    { role_chips(user_id, p.server_role.is_some()) }
+                    if let Some(server) = server {
+                        RolesPart(server = server, person = user_id)
+                    }
                     CardPart(title = "About me", says = p.about.clone())
                     CardPart(title = "Member since", says = since.unwrap_or_default())
                     CardPart(title = mutual_title, says = mutual)
@@ -335,91 +346,6 @@ fn profile_card(
         }
         .on_mount(measure)
         .on_touch(|_| TouchResponse::CONSUMED)
-    }
-}
-
-/// The member's named roles as chips. Admins can take one away (×) or give
-/// any role they lack (the dimmed "+" chips).
-fn role_chips(user_id: i64, in_server: bool) -> Element {
-    use discord_server::server_roles::CustomRole;
-    let held = crate::mentions::roles_of(user_id);
-    let manage = in_server && crate::mentions::can(discord_server::permissions::Permissions::MANAGE_ROLES);
-    let mine = crate::mentions::my_rank();
-    let missing: Vec<CustomRole> = if manage {
-        // Only roles below the user's own can be handed out.
-        crate::mentions::roles()
-            .roles
-            .into_iter()
-            .filter(|r| !held.iter().any(|h| h.id == r.id))
-            .filter(|r| mine.outranks(discord_server::permissions::Rank::Role(r.position)))
-            .collect()
-    } else {
-        Vec::new()
-    };
-    if !in_server || (held.is_empty() && missing.is_empty()) {
-        return ui! { view {} };
-    }
-    let chip = |r: &CustomRole, add: bool| -> Element {
-        let role_id = r.id;
-        let fill = if r.color.is_empty() { col(theme::TEXT_MUTED) } else { theme::fixed(&r.color) };
-        let text = if add { format!("+ {}", r.name) } else if manage { format!("{}  ×", r.name) } else { r.name.clone() };
-        // The "+ role" chip the robot suite presses to hand the role out.
-        let test_id: &'static str = if add { "card-role-give" } else { "card-role-hold" };
-        ui! {
-            view(style = StyleRules {
-                flex_direction: Some(FlexDirection::Row),
-                align_items: Some(AlignItems::Center),
-                gap: Some(px(5.0)),
-                height: Some(px(22.0)),
-                padding_left: Some(px(6.0)),
-                padding_right: Some(px(8.0)),
-                background: Some(col(if add { theme::BG_USER_PANEL } else { theme::BG_TERTIARY })),
-                ..rounded(4.0)
-            }, test_id = test_id) {
-                view(style = StyleRules {
-                    width: Some(px(10.0)),
-                    height: Some(px(10.0)),
-                    background: Some(fill),
-                    ..rounded(5.0)
-                }) {}
-                text(style = StyleRules {
-                    font_size: Some(px(12.0)),
-                    color: Some(col(if add { TEXT_MUTED } else { TEXT_CHANNEL })),
-                    ..Default::default()
-                }) { text }
-            }
-            .on_touch(move |ev| {
-                if ev.phase == TouchPhase::Ended && manage {
-                    runtime_core::spawn_then_in(
-                        // Anchored on the app shell: the success path refetches
-                        // roles into shared state via mentions::load_roles.
-                        &crate::app::shell_alive(),
-                        crate::backend::assign_role(role_id, user_id, add),
-                        move |result| match result {
-                            Ok(()) => {
-                                if let Some(sid) = crate::mentions::server_id() {
-                                    crate::mentions::load_roles(sid);
-                                }
-                            }
-                            Err(why) => crate::toast::failed(why),
-                        },
-                    );
-                }
-                TouchResponse::CONSUMED
-            })
-        }
-    };
-    let chips: Vec<Element> = held.iter().map(|r| chip(r, false)).chain(missing.iter().map(|r| chip(r, true))).collect();
-    ui! {
-        view(style = StyleRules { flex_direction: Some(FlexDirection::Column), ..Default::default() }) {
-            text(style = CardLabel()) { "Roles" }
-            view(style = StyleRules {
-                flex_direction: Some(FlexDirection::Row),
-                flex_wrap: Some(runtime_core::FlexWrap::Wrap),
-                gap: Some(px(4.0)),
-                ..Default::default()
-            }) { chips }
-        }
     }
 }
 

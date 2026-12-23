@@ -171,40 +171,16 @@ impl RolesApi for IdeaChatBackend {
         }
     }
 
-    // `set_roles(space, member, roles)` restates the whole list, so giving
-    // one role is the member's current list plus it, and taking one is the
-    // list without it. The server gates the act itself (Manage Roles, only
-    // roles below the caller's own).
-    async fn assign_role(role_id: i64, user_id: i64, assigned: bool) -> Result<(), ServerError> {
-        let role_wire = live::wire_of(role_id);
-        let member_wire = live::wire_of(user_id);
-        match space_of_role(live::snapshot(), role_wire) {
-            None => Err(ServerError::failed("that role is not on this server")),
-            Some(space_id) => {
-                let current: Vec<Id> = match live::snapshot().spaces.get(&space_id).and_then(move |space| space.members.get(&member_wire)) {
-                    None => Vec::new(),
-                    Some(member) => member.roles.clone(),
-                };
-                let roles: Vec<Id> = match assigned {
-                    true => {
-                        let mut roles = current;
-                        if !roles.contains(&role_wire) {
-                            roles.push(role_wire)
-                        }
-                        roles
-                    }
-                    false => current.iter().filter(move |held| **held != role_wire).copied().collect(),
-                };
-                let mut args = Vec::new();
-                args.push(client::arg(space_id));
-                args.push(client::arg(member_wire));
-                args.push(client::arg(roles));
-                match client::post("set_roles", args).await {
-                    Err(e) => Err(e),
-                    Ok(_) => Ok(()),
-                }
-            },
-        }
+    // `set_roles(space, member, roles)`: the server gates the act itself (Manage
+    // Roles, only roles below the caller's own).
+    async fn set_member_roles(server_id: i64, user_id: i64, role_ids: Vec<i64>) -> Result<(), ServerError> {
+        let roles: Vec<Id> = role_ids.into_iter().map(live::wire_of).collect();
+        let args = vec![
+            client::arg(live::wire_of(server_id)),
+            client::arg(live::wire_of(user_id)),
+            client::arg(roles),
+        ];
+        client::post("set_roles", args).await.map(|_| ())
     }
 }
 
