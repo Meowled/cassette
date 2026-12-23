@@ -142,6 +142,9 @@ fn PhoneSearch() -> Element {
     }
 }
 
+/// The server menu's row "Mark Server As Read".
+const MARK_READ: &str = "menu-mark-server-read";
+
 /// An open server: its name with its menu, the phone's search field, and the
 /// channels, which scroll.
 fn server_column(s: &ShellState, server: i64) -> Element {
@@ -216,17 +219,22 @@ fn server_dropdown(
     create: Rc<dyn Fn(&str)>,
     anchor: Ref<ViewHandle>,
 ) -> Element {
+    // The channels of the open server that hold something unread. What came or
+    // was read while the menu is open only turns its row on or off: a row that
+    // comes or goes would move the ones under the pointer.
+    let counts = unread.clone();
+    let unread_channels = memo(move || {
+        unread_rev.get();
+        channels.with(|all| super::unread::channels_to_mark(&counts.borrow(), &all.iter().map(|c| c.id).collect::<Vec<i64>>()))
+    });
     // The mute row the menu shows reads the prefs, so the revision must be in
     // the key: an open menu redraws when a setting change or a timed mute's
     // deadline moves the mute.
     switch(
         // The permissions ride in the key: a menu opened before they arrived (the first second on a server) rebuilds with the
         // owner and manager items once they do, instead of keeping the reduced list until it is reopened.
-        // The active server and both unread revisions ride in the key too: the "Mark Server As Read"
-        // item is gated on the active server's channels carrying unread state, so it must appear and
-        // disappear as that state moves while the menu is open.
-        move || (open.get(), server.get(), crate::notif_prefs::revision(), crate::mentions::perms_known(), format!("{:?}", crate::mentions::my_rank()), unread_rev.get(), mention_rev.get()),
-        move |(is_open, _server, _rev, _known, _rank, _u_rev, _m_rev): &(bool, Option<i64>, u32, bool, String, u32, u32)| {
+        move || (open.get(), server.get(), crate::notif_prefs::revision(), crate::mentions::perms_known(), format!("{:?}", crate::mentions::my_rank())),
+        move |(is_open, _server, _rev, _known, _rank): &(bool, Option<i64>, u32, bool, String)| {
             if !*is_open {
                 return ui! { view(style = StyleRules { width: Some(px(0.0)), height: Some(px(0.0)), ..Default::default() }) {} };
             }
@@ -238,34 +246,17 @@ fn server_dropdown(
             // (label, test_id, icon, red, action); `None` is a divider.
             type Item = (&'static str, &'static str, IconData, bool, Rc<dyn Fn()>);
             let mut items: Vec<Option<Item>> = Vec::new();
-            // Everyone: "Mark Server As Read" when some channel of the active
-            // server still carries unread state, cleared through the shared
-            // batch helper — one pass over the channels, each revision signal
-            // bumped once at the end, one backend mark per channel that had
-            // unread state. The server's channel ids are what the sidebar
-            // already renders for it, so the set is exactly the rows whose
-            // badges the item clears.
-            let sid = server.get();
-            let to_mark = super::unread::channels_to_mark(
-                &unread.borrow(),
-                &channels.get().iter().map(|c| c.id).collect::<Vec<i64>>(),
-            );
-            if sid.is_some() && !to_mark.is_empty() {
-                let ids = to_mark;
-                let u = unread.clone();
-                let ur = unread_rev;
-                let m = mentioned.clone();
-                let mr = mention_rev;
-                items.push(Some((
-                    "Mark Server As Read",
-                    "menu-mark-server-read",
-                    icons_lucide::CHECK_CHECK,
-                    false,
-                    Rc::new(move || {
-                        super::unread::mark_channels_read(&u, ur, &m, mr, &ids);
-                    }),
-                )));
-            }
+            // Cleared through the shared batch helper: one pass over the
+            // channels, each revision signal bumped once at the end, one
+            // backend mark per channel that had unread state.
+            let (u, m) = (unread.clone(), mentioned.clone());
+            items.push(Some((
+                "Mark Server As Read",
+                MARK_READ,
+                icons_lucide::CHECK_CHECK,
+                false,
+                Rc::new(move || super::unread::mark_channels_read(&u, unread_rev, &m, mention_rev, &unread_channels.get())),
+            )));
             if crate::mentions::can(P::CREATE_INVITE) {
                 items.push(Some(("Invite People", "menu-invite", USER_PLUS, false, invite.clone())));
             }
@@ -323,6 +314,7 @@ fn server_dropdown(
                         label = label,
                         glyph = Some(glyph),
                         danger = red,
+                        disabled = rx!(test_id == MARK_READ && unread_channels.with(Vec::is_empty)),
                         on_press = move || {
                             (action)();
                             open.set(false);

@@ -6,7 +6,7 @@
 //! something away.
 
 use runtime_core::accessibility::Role;
-use runtime_core::{component, icon, pressable, rx, signal, ui, Element, IconData, IntoElement};
+use runtime_core::{component, icon, memo, pressable, rx, signal, ui, Element, IconData, IntoElement};
 
 use crate::icon_button::Press;
 use crate::styles::{MenuHint, MenuHintTone, MenuLabel, MenuLabelTone, MenuRow, MenuRowFill};
@@ -16,7 +16,7 @@ const GLYPH_PX: f32 = 16.0;
 
 /// A menu row saying `label`, with `hint` in small print under it. `children`
 /// (a status dot) go before the label and `glyph` at the row's end.
-/// `selected` marks the choice in force.
+/// `selected` marks the choice in force; a `disabled` row is dimmed and still.
 #[component]
 pub fn MenuItem(
     #[prop(static, default = "menu-row")] test_id: &'static str,
@@ -25,10 +25,13 @@ pub fn MenuItem(
     #[prop(static)] glyph: Option<IconData>,
     #[prop(static)] danger: bool,
     #[prop(static)] selected: bool,
+    disabled: bool,
     #[prop(static)] on_press: Press,
     children: Vec<Element>,
 ) -> Element {
-    let hovered = signal(false);
+    let over = signal(false);
+    let off = memo(move || disabled.get());
+    let hovered = memo(move || over.get() && !off.get());
     let fill = rx!(match (hovered.get(), danger) {
         (true, true) => MenuRowFill::Danger,
         (true, false) => MenuRowFill::Lit,
@@ -66,7 +69,8 @@ pub fn MenuItem(
         content.push(icon(glyph).color(color).size(GLYPH_PX).into_element());
     }
     pressable(content, move || on_press.run())
-        .on_hover(move |over| hovered.set(over))
+        .on_hover(move |on| over.set(on))
+        .disabled(move || off.get())
         .with_style(MenuRow().fill(fill))
         .test_id(test_id)
         .a11y_role(Role::MenuItem)

@@ -1151,6 +1151,10 @@ stylesheet! {
         state pressed(_t) {
             transform: vec![Transform::Scale(0.98)],
         }
+        state disabled(_t) {
+            opacity: 0.5,
+            cursor: Cursor::Default,
+        }
     }
 }
 
