@@ -27,22 +27,29 @@ const NOTE: &str = "PNG, JPEG, WebP or GIF, up to 20 MB. You can position it in 
 #[cfg(not(target_arch = "wasm32"))]
 const NOTE: &str = "PNG, JPEG, WebP or GIF, up to 256 KB.";
 
-/// Let the user pick a picture. `None` when they closed the file dialog.
-async fn pick() -> Result<Option<Picked>, String> {
+/// Let the user pick a picture: its kind as the platform names it, and its
+/// bytes. `None` when they closed the file dialog.
+pub(crate) async fn pick_file() -> Result<Option<(String, Vec<u8>)>, String> {
     let picked = FilePicker::new().pick(PickRequest::media(MediaKind::Images)).await;
     let PickOutcome::Picked(files) = picked.map_err(|e| format!("file picker: {e}"))? else { return Ok(None) };
     let Some(file) = files.first() else { return Ok(None) };
     let bytes = file.read_all().await.map_err(|e| format!("could not read the file: {e}"))?;
+    Ok(Some((file.mime().to_string(), bytes)))
+}
+
+/// Let the user pick a picture for the part.
+async fn pick() -> Result<Option<Picked>, String> {
+    let Some((mime, bytes)) = pick_file().await? else { return Ok(None) };
     #[cfg(target_arch = "wasm32")]
     let picture = {
-        let mime = accepted_mime(file.mime(), &bytes).ok_or(WRONG_KIND)?;
+        let mime = accepted_mime(&mime, &bytes).ok_or(WRONG_KIND)?;
         if bytes.len() > crate::avatar_crop::MAX_SOURCE_BYTES {
             return Err("That picture is over 20 MB.".to_string());
         }
         crate::avatar_crop::load(bytes, mime).await?
     };
     #[cfg(not(target_arch = "wasm32"))]
-    let picture = crate::profile_settings::encode_small_image(file.mime(), &bytes)?;
+    let picture = crate::profile_settings::encode_small_image(&mime, &bytes)?;
     Ok(Some(picture))
 }
 

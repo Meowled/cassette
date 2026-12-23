@@ -260,22 +260,16 @@ pub trait EmojiApi {
     async fn delete_emoji(emoji_id: i64) -> Result<(), ServerError>;
 }
 
-/// A server's stickers: the list, upload, edit and delete.
+/// A server's stickers: the list, upload, rename and delete.
 pub trait StickersApi {
     async fn list_stickers(server_id: i64) -> Result<Vec<Sticker>, ServerError>;
     async fn upload_sticker(
         server_id: i64,
         name: String,
         description: String,
-        related_emoji: String,
         data_url: String,
     ) -> Result<Sticker, ServerError>;
-    async fn edit_sticker(
-        sticker_id: i64,
-        name: String,
-        description: String,
-        related_emoji: String,
-    ) -> Result<Sticker, ServerError>;
+    async fn rename_sticker(sticker_id: i64, name: String) -> Result<(), ServerError>;
     async fn delete_sticker(sticker_id: i64) -> Result<(), ServerError>;
 }
 
@@ -958,20 +952,14 @@ pub async fn upload_sticker(
     server_id: i64,
     name: String,
     description: String,
-    related_emoji: String,
     data_url: String,
 ) -> Result<Sticker, String> {
-    IdeaChatBackend::upload_sticker(server_id, name, description, related_emoji, data_url).await
+    IdeaChatBackend::upload_sticker(server_id, name, description, data_url).await
         .map_err(|e| crate::errors::friendly(&e))
 }
 
-pub async fn edit_sticker(
-    sticker_id: i64,
-    name: String,
-    description: String,
-    related_emoji: String,
-) -> Result<Sticker, String> {
-    IdeaChatBackend::edit_sticker(sticker_id, name, description, related_emoji).await
+pub async fn rename_sticker(sticker_id: i64, name: String) -> Result<(), String> {
+    IdeaChatBackend::rename_sticker(sticker_id, name).await
         .map_err(|e| crate::errors::friendly(&e))
 }
 

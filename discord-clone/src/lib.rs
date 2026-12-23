@@ -195,6 +195,8 @@ mod picker_card;
 mod picture;
 #[path = "components/emoji_picker.rs"]
 pub mod emoji_picker;
+#[path = "components/expression_row.rs"]
+mod expression_row;
 #[path = "components/gif_picker.rs"]
 pub mod gif_picker;
 #[path = "components/sticker_picker.rs"]

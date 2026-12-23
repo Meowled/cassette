@@ -3449,6 +3449,36 @@ stylesheet! {
 }
 
 stylesheet! {
+    /// One of a server's own emoji or stickers on its settings page. The
+    /// buttons go under the name where the row is too narrow for both.
+    pub ExpressionLine<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::FlexEnd,
+            column_gap: DIALOG_PAD,
+            row_gap: DIALOG_GAP,
+            padding_vertical: DIALOG_GAP,
+            padding_horizontal: LINE_PAD_X,
+        }
+    }
+}
+
+stylesheet! {
+    pub ExpressionName<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            flex_basis: FORM_NOTE_MIN,
+            min_width: 0.0,
+            gap: 4.0,
+        }
+    }
+}
+
+stylesheet! {
     /// The line over each row of the friends page.
     pub FriendRule<()> {
         base(_t) {

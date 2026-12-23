@@ -12,12 +12,14 @@ use runtime_core::{
 };
 
 use crate::backend::Permissions;
+use crate::emoji_settings::EmojiPage;
 use crate::members_settings::MembersPage;
 use crate::moderation::MemberInfo;
 use crate::overview_settings::OverviewPage;
 use crate::roles_settings::RolesPage;
 use crate::servers::ServerSummary;
 use crate::settings_suite::{nav_heading, nav_id, open_section, settings_layout, NavRow, SettingsPane};
+use crate::sticker_settings::StickersPage;
 use crate::style_helpers::{col, pct, px};
 use crate::theme;
 
@@ -83,8 +85,8 @@ pub fn ServerSettingsPanel(
                     SECTION_OVERVIEW => ui! { OverviewPage(server = server, servers = servers) },
                     SECTION_ROLES => ui! { RolesPage(server = server) },
                     SECTION_MEMBERS => ui! { MembersPage(members = members) },
-                    SECTION_EMOJI => crate::emoji_settings::emoji_section(Some(server)),
-                    _ => crate::sticker_settings::StickerSection(Some(server)),
+                    SECTION_EMOJI => ui! { EmojiPage(server = server) },
+                    _ => ui! { StickersPage(server = server) },
                 };
                 ui! {
                     SettingsPane(title = SECTIONS[section]) {

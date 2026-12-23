@@ -1,10 +1,10 @@
-//! Small shared controls: a text button and a text field.
+//! Small shared controls, and what a press or a key does on them.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use runtime_core::{
-    long_press, rx, ui, Element, KeyEvent, KeyOutcome, LongPressRecognizer, Position, Signal, StyleRules, TouchEvent,
+    long_press, rx, ui, Element, KeyEvent, KeyOutcome, LongPressRecognizer, Position, StyleRules, TouchEvent,
     TouchPhase, TouchResponse,
 };
 
@@ -44,20 +44,6 @@ pub fn modal_close_button(on_press: impl Fn() + 'static) -> Element {
         }) {
             IconButton(label = "Close", glyph = icons_lucide::X, size = IconButtonSize::Large, on_press = on_press)
         }
-    }
-}
-
-/// A text input bound to `value` both ways: it shows `value`, and every
-/// keystroke writes back into it (`value =` alone only fills the box).
-pub fn text_field(value: Signal<String>, placeholder: &str, style: StyleRules) -> Element {
-    let placeholder = placeholder.to_string();
-    ui! {
-        text_input(
-            value = value,
-            on_change = move |v: String| value.set(v),
-            placeholder = placeholder,
-            style = style,
-        )
     }
 }
 
