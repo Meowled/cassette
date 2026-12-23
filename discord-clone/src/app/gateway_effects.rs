@@ -535,11 +535,13 @@ pub(super) fn build(s: &ShellState) -> Element {
             if let Some(discord_server::server_settings::WsServerMsg::RolesChanged { server_id, .. }) = frame {
                 if crate::mentions::server_id() == Some(*server_id) {
                     crate::mentions::load_roles(*server_id);
-                } else if active_live_server.get() == Some(*server_id) {
-                    // The server is on screen but the permissions context never learned of it: entering a server
-                    // just made reads its members before the idea-chat snapshot that carries it has arrived, so that
-                    // fetch fails and nothing ever records the active server (the owner then has no Invite action).
-                    // This frame comes after the snapshot, so fetch the roster now; recording it loads the roles.
+                }
+                // Its members too. The frame also stands for a new owner, whom the roster names, and for a new
+                // snapshot: people may have come and gone while there was no connection. And the first snapshot with
+                // a server just made comes after that server was entered: its members could not be read by then, so
+                // the permissions context does not know the server yet. Recording the roster tells it, and loads the
+                // roles.
+                if active_live_server.get() == Some(*server_id) {
                     let sid = *server_id;
                     runtime_core::spawn_then_in(
                         &crate::app::shell_alive(),

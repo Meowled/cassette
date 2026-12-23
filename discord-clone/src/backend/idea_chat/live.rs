@@ -324,8 +324,9 @@ pub(crate) fn frames_for(event: Event) -> Vec<WsServerMsg> {
         Event::SpaceRemoved { space } => out.push(settings_changed(space)),
         Event::MemberJoined { space, user, .. } => out.push(member_changed(space, user.id, true)),
         Event::MemberRoles { space, .. } => out.push(roles_changed(space)),
-        // Ownership moved: the space's settings row (its owner) re-reads.
-        Event::OwnerChanged { space, owner: _ } => out.push(settings_changed(space)),
+        // Ownership moved, and with it what people may do: the members (the roster names the owner) are read again
+        // with the roles.
+        Event::OwnerChanged { space, owner: _ } => out.push(roles_changed(space)),
         // The space's role set restated: the roles screen and the channel list
         // (roles and their masks decide which channels a person sees) re-read.
         Event::RolesChanged { space, .. } => out.push(roles_changed(space)),
@@ -378,9 +379,9 @@ pub(crate) fn frames_for(event: Event) -> Vec<WsServerMsg> {
 /// a fresh snapshot rather than a space event). The screens re-read the state only
 /// when a frame tells them to, so each space and each direct conversation in the
 /// new world gets the frame its event would have produced: the server list
-/// re-reads on a settings frame, and the open server's channels on a roles frame
-/// (roles and overwrites decide which channels a person sees, which is exactly
-/// what a restated world may have changed).
+/// re-reads on a settings frame, and the open server's members and channels on a
+/// roles frame (roles and overwrites decide which channels a person sees, which is
+/// exactly what a restated world may have changed).
 pub(crate) fn frames_for_world(world: &State) -> Vec<WsServerMsg> {
     let mut out: Vec<WsServerMsg> = Vec::new();
     for space in world.space_order.iter() {
@@ -1545,6 +1546,16 @@ mod tests {
         match &frames[0] {
             WsServerMsg::ServerSettingsChanged { server_id, .. } => assert_eq!(*server_id, see(uid(20))),
             other => panic!("wrong frame from a restated space: {:?}", other),
+        }
+    }
+
+    #[test]
+    fn another_owner_answers_one_roles_frame() {
+        let frames = frames_for(Event::OwnerChanged { space: uid(20), owner: uid(2) });
+        assert_eq!(frames.len(), 1);
+        match &frames[0] {
+            WsServerMsg::RolesChanged { server_id, .. } => assert_eq!(*server_id, see(uid(20))),
+            other => panic!("wrong frame from another owner: {:?}", other),
         }
     }
 
