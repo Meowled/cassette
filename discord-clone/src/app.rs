@@ -581,7 +581,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // The header search panel's results (see `search`): the panel is open
     // while they are set, and `popups` closes it — outside click, Escape,
     // navigation, Settings — by clearing them.
-    let search_results: Signal<Option<discord_server::search::SearchResults>> = signal(None);
+    let search_results: Signal<Option<search::Search>> = signal(None);
     // The member list: `None` = automatic (shown when the window is wide
     // enough, see `members_visible`), `Some` = the header toggle's choice.
     let members_pref: Signal<Option<bool>> = signal(None);

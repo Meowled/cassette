@@ -68,7 +68,6 @@ pub use discord_server::notification_settings::{
 pub use discord_server::server_emoji::ServerEmoji;
 pub use discord_server::stickers::{Sticker, MAX_PER_SERVER as STICKERS_MAX_PER_SERVER};
 pub use discord_server::gifs::GifPage;
-pub use discord_server::search::SearchResults;
 pub use discord_server::server_settings::{MemberInfo, MemberResult};
 pub use discord_server::server_roles::{RolesSnapshot, CustomRole};
 pub use discord_server::permissions::{Permissions, Target, MyPermissions, Overwrite};
@@ -280,7 +279,14 @@ pub trait GifApi {
 
 /// Text search over one server's messages.
 pub trait SearchApi {
-    async fn search_messages(server_id: i64, query: String, tz_offset_minutes: i64, offset: i64) -> Result<SearchResults, ServerError>;
+    async fn search_messages(server_id: i64, query: String, tz_offset_minutes: i64, offset: i64) -> Result<SearchPage, ServerError>;
+}
+
+/// One page of a text search.
+pub struct SearchPage {
+    pub hits: Vec<discord_server::search::SearchHit>,
+    /// The offset of the next page, while there may be one.
+    pub next: Option<i64>,
 }
 
 /// A server's members: the roster, and kicking, banning or timing out a
@@ -983,7 +989,7 @@ pub async fn gif_search(query: String, offset: u32) -> Result<GifPage, String> {
         .map_err(|e| crate::errors::friendly(&e))
 }
 
-pub async fn search_messages(server_id: i64, query: String, tz_offset_minutes: i64, offset: i64) -> Result<SearchResults, String> {
+pub async fn search_messages(server_id: i64, query: String, tz_offset_minutes: i64, offset: i64) -> Result<SearchPage, String> {
     IdeaChatBackend::search_messages(server_id, query, tz_offset_minutes, offset).await
         .map_err(|e| crate::errors::friendly(&e))
 }

@@ -118,7 +118,7 @@ pub(super) struct ShellState {
     pub(super) direct_picker: Signal<Option<super::message_box::BoxPicker>>,
     /// What friends are being picked for, while the dialog for it is open.
     pub(super) friend_picker: Signal<Option<super::friend_picker::PickFor>>,
-    pub(super) search_results: Signal<Option<discord_server::search::SearchResults>>,
+    pub(super) search_results: Signal<Option<search::Search>>,
     /// The server in front of the user, `None` while the direct messages are.
     pub(super) server_in_front: Memo<Option<i64>>,
     pub(super) msg_menu: Signal<Option<MessageKey>>,
