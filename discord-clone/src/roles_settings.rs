@@ -5,6 +5,7 @@
 //! edits roles below their own; everyone else sees the list. Members are
 //! given roles from their profile card.
 
+use crate::confirm::Question;
 use crate::style_helpers::{col, px, rounded};
 use crate::switch_row::SwitchRow;
 use crate::text_button::TextButton;
@@ -225,6 +226,7 @@ fn role_row(cx: &RolesCx, list: &[CustomRole], i: usize, sel: Option<Selected>) 
     // Copy).
     let al_toggle = al_row.clone();
     let al_del = al_row.clone();
+    let deleted = r.name.clone();
     ui! {
         view(style = StyleRules {
             flex_direction: Some(FlexDirection::Row),
@@ -316,21 +318,18 @@ fn role_row(cx: &RolesCx, list: &[CustomRole], i: usize, sel: Option<Selected>) 
                 {
                     icon_button("×", can_edit, format!("role-delete-{slug}"), move || {
                         let al = al_del.clone();
-                        runtime_core::spawn_then_in(
-                            &al.clone(),
-                            crate::backend::delete_role(id),
-                            move |result| {
-                                match result {
-                                    Ok(()) => {
-                                        if selected.get() == Some(Selected::Role(id)) {
-                                            selected.set(None);
-                                        }
-                                        reload(sid, roles, everyone, al);
-                                    }
-                                    Err(e) => error.set(e),
-                                }
-                            },
+                        let question = Question::new(
+                            "Delete Role",
+                            "Deleting…",
+                            format!("Delete {deleted}? Whoever has it loses its colour and what it lets them do, and this can't be undone."),
+                            move || crate::backend::delete_role(id),
                         );
+                        crate::confirm::ask(question.then(move || {
+                            if selected.get() == Some(Selected::Role(id)) {
+                                selected.set(None);
+                            }
+                            reload(sid, roles, everyone, al.clone());
+                        }));
                     })
                 }
             }

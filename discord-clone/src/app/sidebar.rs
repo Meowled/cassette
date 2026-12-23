@@ -1,6 +1,7 @@
 //! `app_shell` section, split out of `app.rs`. Reads the shared state
 //! through `ShellState`; returns the elements the final layout places.
 
+use crate::confirm::Question;
 use crate::hint::Hint;
 use crate::menu::MenuItem;
 use crate::skeleton::{Skeleton, SkeletonKind};
@@ -244,9 +245,9 @@ fn server_column(s: &ShellState, server: i64) -> Element {
 
 /// The live server dropdown under the sidebar header (Discord's server
 /// menu): Invite People, Server Settings, Create Channel, Create Category,
-/// and Leave Server (not for the owner; a second click confirms). `invite`,
-/// `settings` and `create` open the existing modals with their per-open
-/// resets; a press anywhere else closes it (the catcher in `user_popups`).
+/// and Leave Server (not for the owner). `invite`, `settings` and `create`
+/// open the existing modals with their per-open resets; a press anywhere else
+/// closes it (the catcher in `user_popups`).
 #[allow(clippy::too_many_arguments)]
 fn server_dropdown(
     open: Signal<bool>,
@@ -262,7 +263,6 @@ fn server_dropdown(
     create: Rc<dyn Fn(&str)>,
     anchor: Ref<ViewHandle>,
 ) -> Element {
-    let confirm_leave = signal(false);
     // The mute row the menu shows reads the prefs, so the revision must be in
     // the key: an open menu redraws when a setting change or a timed mute's
     // deadline moves the mute.
@@ -272,15 +272,18 @@ fn server_dropdown(
         // The active server and both unread revisions ride in the key too: the "Mark Server As Read"
         // item is gated on the active server's channels carrying unread state, so it must appear and
         // disappear as that state moves while the menu is open.
-        move || (open.get(), server.get(), confirm_leave.get(), crate::notif_prefs::revision(), crate::mentions::perms_known(), format!("{:?}", crate::mentions::my_rank()), unread_rev.get(), mention_rev.get()),
-        move |(is_open, _server, confirming, _rev, _known, _rank, _u_rev, _m_rev): &(bool, Option<i64>, bool, u32, bool, String, u32, u32)| {
+        move || (open.get(), server.get(), crate::notif_prefs::revision(), crate::mentions::perms_known(), format!("{:?}", crate::mentions::my_rank()), unread_rev.get(), mention_rev.get()),
+        move |(is_open, _server, _rev, _known, _rank, _u_rev, _m_rev): &(bool, Option<i64>, u32, bool, String, u32, u32)| {
             if !*is_open {
                 return ui! { view(style = StyleRules { width: Some(px(0.0)), height: Some(px(0.0)), ..Default::default() }) {} };
             }
             use discord_server::permissions::Permissions as P;
             let is_owner = crate::mentions::my_rank() == discord_server::permissions::Rank::Owner;
-            // (label, test_id, icon, red, close after, action); `None` is a divider.
-            type Item = (String, &'static str, IconData, bool, bool, Rc<dyn Fn()>);
+            let name_of = move |sid: i64| {
+                servers.get().into_iter().find(|s| s.id == sid).map(|s| s.name).unwrap_or_default()
+            };
+            // (label, test_id, icon, red, action); `None` is a divider.
+            type Item = (&'static str, &'static str, IconData, bool, Rc<dyn Fn()>);
             let mut items: Vec<Option<Item>> = Vec::new();
             // Everyone: "Mark Server As Read" when some channel of the active
             // server still carries unread state, cleared through the shared
@@ -301,74 +304,67 @@ fn server_dropdown(
                 let m = mentioned.clone();
                 let mr = mention_rev;
                 items.push(Some((
-                    "Mark Server As Read".to_string(),
+                    "Mark Server As Read",
                     "menu-mark-server-read",
                     icons_lucide::CHECK_CHECK,
                     false,
-                    true,
                     Rc::new(move || {
                         super::unread::mark_channels_read(&u, ur, &m, mr, &ids);
                     }),
                 )));
             }
             if crate::mentions::can(P::CREATE_INVITE) {
-                items.push(Some(("Invite People".to_string(), "menu-invite", USER_PLUS, false, true, invite.clone())));
+                items.push(Some(("Invite People", "menu-invite", USER_PLUS, false, invite.clone())));
             }
             if let Some(sid) = server.get() {
                 use discord_server::notification_settings::{NotificationSetting, Scope};
-                let name = servers.get().into_iter().find(|s| s.id == sid).map(|s| s.name).unwrap_or_default();
+                let name = name_of(sid);
                 if crate::notif_prefs::muted(Scope::Server, sid) {
-                    items.push(Some(("Unmute Server".to_string(), "menu-unmute-server", icons_lucide::BELL, false, true, Rc::new(move || {
+                    items.push(Some(("Unmute Server", "menu-unmute-server", icons_lucide::BELL, false, Rc::new(move || {
                         let s = crate::notif_prefs::get(Scope::Server, sid);
                         crate::notif_prefs::set(NotificationSetting { muted_until: None, ..s });
                     }))));
                 } else {
                     let n = name.clone();
-                    items.push(Some(("Mute Server".to_string(), "menu-mute-server", BELL_OFF, false, true, Rc::new(move || {
+                    items.push(Some(("Mute Server", "menu-mute-server", BELL_OFF, false, Rc::new(move || {
                         crate::notif_menu::open_for(Scope::Server, sid, n.clone())
                     }))));
                 }
-                items.push(Some(("Notification Settings".to_string(), "menu-notification-settings", icons_lucide::BELL, false, true, Rc::new(move || {
+                items.push(Some(("Notification Settings", "menu-notification-settings", icons_lucide::BELL, false, Rc::new(move || {
                     crate::notif_menu::open_for(Scope::Server, sid, name.clone())
                 }))));
             }
             if crate::server_settings_panel::any_section() {
-                items.push(Some(("Server Settings".to_string(), "menu-server-settings", SETTINGS, false, true, settings.clone())));
+                items.push(Some(("Server Settings", "menu-server-settings", SETTINGS, false, settings.clone())));
             }
             if crate::mentions::can(P::MANAGE_CHANNELS) {
                 let c1 = create.clone();
-                items.push(Some(("Create Channel".to_string(), "menu-create-channel", icons_lucide::CIRCLE_PLUS, false, true, Rc::new(move || (c1)("text")))));
+                items.push(Some(("Create Channel", "menu-create-channel", icons_lucide::CIRCLE_PLUS, false, Rc::new(move || (c1)("text")))));
             }
             // Categories are server-level rows: the server's `create_category`
             // requires `ManageSpaceSettings`, which the client's table maps
             // from `MANAGE_SERVER` — not the channel gate above.
             if crate::mentions::can(P::MANAGE_SERVER) {
                 let c2 = create.clone();
-                items.push(Some(("Create Category".to_string(), "menu-create-category", icons_lucide::FOLDER_PLUS, false, true, Rc::new(move || (c2)("category")))));
+                items.push(Some(("Create Category", "menu-create-category", icons_lucide::FOLDER_PLUS, false, Rc::new(move || (c2)("category")))));
             }
             if !is_owner {
                 items.push(None);
-                let label = if *confirming { "Click again to leave" } else { "Leave Server" };
-                items.push(Some((label.to_string(), "menu-leave-server", icons_lucide::LOG_OUT, true, *confirming, Rc::new(move || {
-                    if !confirm_leave.get() {
-                        confirm_leave.set(true);
-                        return;
-                    }
-                    confirm_leave.set(false);
+                items.push(Some(("Leave Server", "menu-leave-server", icons_lucide::LOG_OUT, true, Rc::new(move || {
                     let Some(sid) = server.get() else { return };
-                    // The menu that started this closes, so anchor to the
-                    // shell. The server goes off the screen as it does for
-                    // somebody who was taken out of it (`start::told_servers`).
-                    runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::leave_server(sid), |left| {
-                        if let Err(why) = left {
-                            crate::toast::failed(why);
-                        }
-                    });
+                    // It goes off the screen as it does for somebody who was
+                    // taken out of it (`start::told_servers`).
+                    crate::confirm::ask(Question::new(
+                        "Leave Server",
+                        "Leaving…",
+                        format!("Leave {}? You can only come back with an invite.", name_of(sid)),
+                        move || crate::backend::leave_server(sid),
+                    ));
                 }))));
             }
             let rows: Vec<Element> = items.into_iter().map(|item| match item {
                 None => ui! { view(style = crate::styles::MenuDivider()) {} },
-                Some((label, test_id, glyph, red, close_after, action)) => ui! {
+                Some((label, test_id, glyph, red, action)) => ui! {
                     MenuItem(
                         test_id = test_id,
                         label = label,
@@ -376,9 +372,7 @@ fn server_dropdown(
                         danger = red,
                         on_press = move || {
                             (action)();
-                            if close_after || !red {
-                                open.set(false);
-                            }
+                            open.set(false);
                         },
                     )
                 },

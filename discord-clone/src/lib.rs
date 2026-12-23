@@ -14,6 +14,7 @@ mod auth;
 mod identity;
 mod servers;
 mod moderation;
+mod confirm;
 mod invite;
 mod pins;
 // Client-side wrapper for the backend's message-reaction `#[server]` RPCs
@@ -172,8 +173,6 @@ mod create_server_modal;
 mod create_channel_modal;
 #[path = "components/rename_channel_modal.rs"]
 mod rename_channel_modal;
-#[path = "components/delete_channel_modal.rs"]
-mod delete_channel_modal;
 #[path = "components/server_settings_panel.rs"]
 mod server_settings_panel;
 #[path = "components/picker_card.rs"]

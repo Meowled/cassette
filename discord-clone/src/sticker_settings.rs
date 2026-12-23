@@ -10,6 +10,7 @@ use runtime_core::{
     component, signal, ui, AlignItems, Element, FlexDirection, FontWeight, ObjectFit, Signal, StyleRules, Tokenized,
 };
 
+use crate::confirm::Question;
 use crate::controls::{button_view, text_field, ButtonKind};
 use crate::picture::{NameTile, Picture};
 use crate::style_helpers::{col, px};
@@ -81,15 +82,20 @@ fn StickerRow(
             Err(err) => error.set(err),
         });
     };
-    let al_delete = al_rows.clone();
-    let delete = move || {
-        let al = al_delete.clone();
-        runtime_core::spawn_then_in(&al.clone(), crate::backend::delete_sticker(id), move |result| match result {
-            Ok(()) => reload(sid, list, al),
-            Err(err) => error.set(err),
-        });
-    };
     let said = name.get();
+    let named = said.clone();
+    let delete = move || {
+        let al = al_rows.clone();
+        crate::confirm::ask(
+            Question::new(
+                "Delete Sticker",
+                "Deleting…",
+                format!("Delete {named}? This can't be undone."),
+                move || crate::backend::delete_sticker(id),
+            )
+            .then(move || reload(sid, list, al.clone())),
+        );
+    };
     let img = ui! {
         Picture(
             test_id = "sticker-row-picture",

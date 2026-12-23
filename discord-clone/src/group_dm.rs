@@ -3,13 +3,13 @@
 //! `app::friend_picker` makes a group and adds people to one.
 
 use icons_lucide::{CROWN, LOG_OUT};
-use runtime_core::{
-    icon, signal, ui, AlignItems, Element, FlexDirection, FontWeight, Signal, StyleRules, TouchPhase, TouchResponse,
-};
+use runtime_core::{icon, ui, AlignItems, Element, FlexDirection, FontWeight, Signal, StyleRules};
 
 use crate::dms::Dm;
 use crate::app::dm_history::DmHistory;
 use crate::avatar_chip::grow;
+use crate::confirm::Question;
+use crate::menu::MenuItem;
 use crate::style_helpers::{col, px};
 use crate::theme;
 
@@ -96,7 +96,15 @@ pub(crate) fn members_panel(dm: &Dm) -> Element {
     let me = me();
     let dm_id = dm.channel_id;
     let owner = dm.owner_id;
-    let error = signal(String::new());
+    let title = dm_title(dm);
+    let leave = move || {
+        crate::confirm::ask(Question::new(
+            "Leave Group",
+            "Leaving…",
+            format!("Leave {title}? You can only come back when somebody in it adds you again."),
+            move || crate::backend::remove_group_dm_member(dm_id, me),
+        ))
+    };
     ui! {
         view(style = StyleRules {
             width: Some(px(240.0)),
@@ -120,34 +128,10 @@ pub(crate) fn members_panel(dm: &Dm) -> Element {
             for p in dm.participants.iter(), key = p.user_id {
                 { member_row(p, owner) }
             }
-            if !error.get().is_empty() {
-                text(style = StyleRules { font_size: Some(px(12.0)), color: Some(col(theme::DANGER)), padding_left: Some(px(8.0)), ..Default::default() }) {
-                    move || error.get()
-                }
-            }
             view(style = StyleRules { flex_grow: Some(grow(1.0)), ..Default::default() }) {}
-            view(style = StyleRules {
-                flex_direction: Some(FlexDirection::Row),
-                align_items: Some(AlignItems::Center),
-                gap: Some(px(8.0)),
-                height: Some(px(40.0)),
-                padding_left: Some(px(8.0)),
-                margin_bottom: Some(px(8.0)),
-                ..Default::default()
-            }) {
-                icon(LOG_OUT).color(|| theme::live(theme::DANGER)).size(16.0)
-                text(style = StyleRules { font_size: Some(px(14.0)), color: Some(col(theme::DANGER)), ..Default::default() }) { "Leave Group".to_string() }
+            view(style = StyleRules { margin_bottom: Some(px(8.0)), ..Default::default() }) {
+                MenuItem(test_id = "group-leave", label = "Leave Group", glyph = Some(LOG_OUT), danger = true, on_press = leave)
             }
-            .on_touch(move |ev| {
-                if ev.phase == TouchPhase::Ended {
-                    runtime_core::spawn_then(crate::backend::remove_group_dm_member(dm_id, me), move |result| {
-                        if let Err(e) = result {
-                            error.set(e);
-                        }
-                    });
-                }
-                TouchResponse::CONSUMED
-            })
         }
     }
 }

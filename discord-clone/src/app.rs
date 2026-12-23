@@ -73,7 +73,6 @@ use crate::join_modal::JoinServerModal;
 use crate::create_server_modal::CreateServerModal;
 use crate::create_channel_modal::CreateChannelModal;
 use crate::rename_channel_modal::RenameChannelModal;
-use crate::delete_channel_modal::DeleteChannelModal;
 use crate::typing_indicator::TypingIndicator;
 use crate::invite_link_display::InviteLinkDisplay;
 use crate::invite_expiry_selector::InviteExpirySelector;
@@ -451,6 +450,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     crate::notif_prefs::install();
     crate::notif_menu::install();
     crate::moderation::install();
+    crate::confirm::install();
     crate::toast::install();
     drafts::install();
     pages::install();
@@ -820,12 +820,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let rc_name: Signal<String> = signal(String::new());
     let rc_busy: Signal<bool> = signal(false);
     let rc_err: Signal<String> = signal(String::new());
-    let dc_open: Signal<bool> = signal(false);
-    let dc_cid: Signal<Option<i64>> = signal(None);
-    let dc_is_category: Signal<bool> = signal(false);
-    let dc_name: Signal<String> = signal(String::new());
-    let dc_busy: Signal<bool> = signal(false);
-    let dc_err: Signal<String> = signal(String::new());
     // --- "Invite People" (mint a server invite) ------------------------------
     // LIVE mode only: the USERS icon in the live sidebar header opens this
     // full-screen overlay. `server_id` is `active_live_server` (read at submit
@@ -940,12 +934,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         cc_name: cc_name.clone(),
         cc_open: cc_open.clone(),
         composer: composer.clone(),
-        dc_busy: dc_busy.clone(),
-        dc_cid: dc_cid.clone(),
-        dc_is_category: dc_is_category.clone(),
-        dc_err: dc_err.clone(),
-        dc_name: dc_name.clone(),
-        dc_open: dc_open.clone(),
         deafened: deafened.clone(),
         camera: camera.clone(),
         screen_share: screen_share.clone(),
@@ -1045,11 +1033,12 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // (`popups::entries`), so Back never closes a smaller set; the share layers
     // and the phone's settings nav / DM screen stay Back-only.
     mobile::install_back(&s);
-    let modals::ModalsParts { join_el, create_el, cc_el, rc_el, dc_el, invite_el, ss_el, viewer_el, dialog_el } = modals::build(&s);
+    let modals::ModalsParts { join_el, create_el, cc_el, rc_el, invite_el, ss_el, viewer_el, dialog_el } = modals::build(&s);
     let friend_picker_el = friend_picker::dialog(&s);
     let channel_perms_el = crate::channel_permissions::dialog();
     let notif_menu_el = crate::notif_menu::dialog();
     let moderation_el = crate::moderation::dialog();
+    let confirm_el = crate::confirm::dialog();
     let avatar_crop_el = crate::avatar_crop::dialog();
     let user_popups::UserPopupsParts { user_popup_el } = user_popups::build(&s);
     let sidebar::SidebarParts { sidebar } = sidebar::build(&s);
@@ -1217,13 +1206,12 @@ fn app_shell(authed: Signal<bool>) -> Element {
             // "Create a Server" overlay: same full-screen, paint-last idiom.
             create_el
             friend_picker_el
-            // Live channel management overlays (create / rename / delete): same
+            // Live channel management overlays (create / rename): same
             // full-screen, paint-last idiom. Each collapses to zero size when
             // closed; `server_id` is read from `active_live_server` at submit
             // time, so they're inert outside live mode.
             cc_el
             rc_el
-            dc_el
             ss_el
             invite_el
             viewer_el
@@ -1231,6 +1219,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
             channel_perms_el
             notif_menu_el
             moderation_el
+            confirm_el
             avatar_crop_el
             // Reaction picker (mock, session-local): full-window emoji grid,
             // painted last so it covers everything while open (collapses to

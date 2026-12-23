@@ -110,10 +110,12 @@ fn popups(s: &ShellState) -> Rc<Vec<Entry>> {
 /// Dialogs and full-screen panes Escape closes when no popup is open.
 fn dialogs(s: &ShellState) -> Rc<Vec<Entry>> {
     let ShellState {
-        cc_open, create_open, dc_open, friend_picker, invite_mode, join_open, live_invite_mode,
+        cc_open, create_open, friend_picker, invite_mode, join_open, live_invite_mode,
         notif_mode, profile_mode, rc_open, share_dialog_open, share_viewer_open, shortcuts_mode, ss_open, ..
     } = s.clone();
     Rc::new(vec![
+        // It is asked over any of the others.
+        opt(crate::confirm::open_signal()),
         // The crop dialog's close also releases its object URL.
         Entry {
             open: Rc::new(|| crate::avatar_crop::open_signal().get().is_some()),
@@ -121,7 +123,6 @@ fn dialogs(s: &ShellState) -> Rc<Vec<Entry>> {
         },
         flag(cc_open),
         flag(rc_open),
-        flag(dc_open),
         flag(ss_open),
         flag(create_open),
         flag(join_open),

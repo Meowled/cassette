@@ -2,6 +2,7 @@
 //! shared buffer a section reads, gathered once in `app_shell`.
 
 use super::*;
+use crate::confirm::Question;
 
 #[derive(Clone)]
 pub(super) struct ShellState {
@@ -18,14 +19,6 @@ pub(super) struct ShellState {
     pub(super) cc_name: Signal<String>,
     pub(super) cc_open: Signal<bool>,
     pub(super) composer: Signal<String>,
-    pub(super) dc_busy: Signal<bool>,
-    pub(super) dc_cid: Signal<Option<i64>>,
-    /// Whether the row `dc_cid` names is a category, captured when the Delete
-    /// dialog is armed (see `rc_is_category`).
-    pub(super) dc_is_category: Signal<bool>,
-    pub(super) dc_err: Signal<String>,
-    pub(super) dc_name: Signal<String>,
-    pub(super) dc_open: Signal<bool>,
     pub(super) deafened: Signal<bool>,
     pub(super) camera: Signal<bool>,
     pub(super) screen_share: Signal<bool>,
@@ -289,15 +282,34 @@ impl ShellState {
         self.rc_open.set(true);
     }
 
-    /// Open the dialog that asks before the channel `id`, or with `category`
-    /// the category, is deleted.
+    /// Ask before the channel `id`, or with `category` the category, is
+    /// deleted.
     pub(super) fn ask_delete(&self, id: i64, name: &str, category: bool) {
-        self.dc_cid.set(Some(id));
-        self.dc_is_category.set(category);
-        self.dc_name.set(name.to_string());
-        self.dc_busy.set(false);
-        self.dc_err.set(String::new());
-        self.dc_open.set(true);
+        let (open_server, channels) = (self.active_live_server, self.live_channels);
+        let Some(server) = open_server.get() else { return };
+        let (title, text) = if category {
+            ("Delete Category", format!("Delete {name}? The channels in it stay, and move to the top of the list."))
+        } else {
+            ("Delete Channel", format!("Delete {name}? Its messages are deleted with it, and this can't be undone."))
+        };
+        let delete = move || async move {
+            if category {
+                crate::backend::delete_category(server, id).await
+            } else {
+                crate::backend::delete_channel(server, id).await.map(|_| ())
+            }
+        };
+        crate::confirm::ask(Question::new(title, "Deleting…", text, delete).then(move || {
+            // The gateway reads the channels again too, but it passes over an
+            // empty list: this may have been the last one.
+            let read = crate::backend::list_channels(server);
+            runtime_core::spawn_then_in(&crate::app::shell_alive(), read, move |list| match list {
+                Ok(list) if open_server.get() == Some(server) => channels.set(list),
+                _ => {}
+            });
+            // What may be done in the channels is known by channel.
+            crate::mentions::reload_perms(server);
+        }));
     }
 
     /// See [`PresenceRole`].

@@ -18,7 +18,6 @@ pub(super) struct ModalsParts {
     pub(super) create_el: Element,
     pub(super) cc_el: Element,
     pub(super) rc_el: Element,
-    pub(super) dc_el: Element,
     pub(super) invite_el: Element,
     pub(super) ss_el: Element,
     pub(super) viewer_el: Element,
@@ -26,7 +25,7 @@ pub(super) struct ModalsParts {
 }
 
 pub(super) fn build(s: &ShellState) -> ModalsParts {
-    let ShellState { active_live_channel, active_live_server, cc_busy, cc_err, cc_kind, cc_name, cc_open, create_busy, create_error, create_name, create_open, dc_busy, dc_cid, dc_err, dc_is_category, dc_name, dc_open, gateway, invite_created, invite_err, invite_expiry, invite_mode, join_busy, join_code, join_error, join_open, join_result, live_channels, live_members, live_servers, live_unread, live_unread_rev, rc_busy, rc_cid, rc_err, rc_is_category, rc_name, rc_open, ss_add_user_id, ss_busy, ss_err, ss_icon, ss_name, ss_open, ss_owner, share_viewer_open, share_watch, joined_voice, live_voice_rev, live_voice_roster, ..} = s.clone();
+    let ShellState { active_live_channel, active_live_server, cc_busy, cc_err, cc_kind, cc_name, cc_open, create_busy, create_error, create_name, create_open, gateway, invite_created, invite_err, invite_expiry, invite_mode, join_busy, join_code, join_error, join_open, join_result, live_channels, live_members, live_servers, live_unread, live_unread_rev, rc_busy, rc_cid, rc_err, rc_is_category, rc_name, rc_open, ss_add_user_id, ss_busy, ss_err, ss_icon, ss_name, ss_open, ss_owner, share_viewer_open, share_watch, joined_voice, live_voice_rev, live_voice_roster, ..} = s.clone();
     // A successful redeem auto-enters the joined server: select it, clear
     // stale channel/moderation state, and pull its channels + roster + unread
     // counts (the enter-live pattern the rail's tile handler and Create modal
@@ -229,20 +228,6 @@ pub(super) fn build(s: &ShellState) -> ModalsParts {
             )
         }
     };
-    let dc_el = ui! {
-        if dc_open.get() {
-            DeleteChannelModal(
-                open = dc_open,
-                server_id = active_live_server,
-                channel_id = dc_cid,
-                is_category = dc_is_category,
-                channel_name = dc_name,
-                busy = dc_busy,
-                error = dc_err,
-                channels = live_channels,
-            )
-        }
-    };
     let invite_el = ui! {
         if invite_mode.get() {
             InviteModal(
@@ -295,5 +280,5 @@ pub(super) fn build(s: &ShellState) -> ModalsParts {
             }
         },
     );
-    ModalsParts { join_el, create_el, cc_el, rc_el, dc_el, invite_el, ss_el, viewer_el, dialog_el }
+    ModalsParts { join_el, create_el, cc_el, rc_el, invite_el, ss_el, viewer_el, dialog_el }
 }

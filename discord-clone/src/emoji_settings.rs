@@ -9,6 +9,7 @@ use runtime_core::{
     signal, ui, AlignItems, Element, FlexDirection, FontWeight, ObjectFit, Signal, StyleRules, Tokenized,
 };
 
+use crate::confirm::Question;
 use crate::controls::{button_view, text_field, ButtonKind};
 use crate::picture::{NameTile, Picture};
 use crate::style_helpers::{col, px};
@@ -66,16 +67,17 @@ fn emoji_row(
             },
         );
     };
-    let al_delete = al_rows.clone();
+    let said = e.name.clone();
     let delete = move || {
-        let al = al_delete.clone();
-        runtime_core::spawn_then_in(
-            &al.clone(),
-            crate::backend::delete_emoji(id),
-            move |result| match result {
-                Ok(()) => reload(sid, list, al),
-                Err(err) => error.set(err),
-            },
+        let al = al_rows.clone();
+        crate::confirm::ask(
+            Question::new(
+                "Delete Emoji",
+                "Deleting…",
+                format!("Delete :{said}:? Messages show its name in its place, and this can't be undone."),
+                move || crate::backend::delete_emoji(id),
+            )
+            .then(move || reload(sid, list, al.clone())),
         );
     };
     let said = e.name.clone();
