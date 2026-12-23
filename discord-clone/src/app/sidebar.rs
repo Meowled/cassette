@@ -220,6 +220,7 @@ fn server_dropdown(
     create: Rc<dyn Fn(&str)>,
     anchor: Ref<ViewHandle>,
 ) -> Element {
+    use discord_server::permissions::Permissions as P;
     // The channels of the open server that hold something unread. What came or
     // was read while the menu is open only turns its row on or off: a row that
     // comes or goes would move the ones under the pointer.
@@ -232,14 +233,18 @@ fn server_dropdown(
     // the key: an open menu redraws when a setting change or a timed mute's
     // deadline moves the mute.
     switch(
-        // The permissions ride in the key: a menu opened before they arrived (the first second on a server) rebuilds with the
-        // owner and manager items once they do, instead of keeping the reduced list until it is reopened.
-        move || (open.get(), server.get(), crate::notif_prefs::revision(), crate::mentions::perms_known(), format!("{:?}", crate::mentions::my_rank())),
-        move |(is_open, _server, _rev, _known, _rank): &(bool, Option<i64>, u32, bool, String)| {
+        // What the user may do rides in the key: a menu opened before the permissions arrived (the first second on a server),
+        // or while somebody changes them, rebuilds with the items they allow, instead of keeping the old ones until it is
+        // reopened.
+        move || {
+            let may = [P::CREATE_INVITE, P::MANAGE_CHANNELS, P::MANAGE_SERVER].map(crate::mentions::can);
+            let has_settings = crate::server_settings_panel::any_section();
+            (open.get(), server.get(), crate::notif_prefs::revision(), may, has_settings, format!("{:?}", crate::mentions::my_rank()))
+        },
+        move |(is_open, _server, _rev, _may, _has_settings, _rank): &(bool, Option<i64>, u32, [bool; 3], bool, String)| {
             if !*is_open {
                 return ui! { view(style = StyleRules { width: Some(px(0.0)), height: Some(px(0.0)), ..Default::default() }) {} };
             }
-            use discord_server::permissions::Permissions as P;
             let is_owner = crate::mentions::my_rank() == discord_server::permissions::Rank::Owner;
             let name_of = move |sid: i64| {
                 servers.get().into_iter().find(|s| s.id == sid).map(|s| s.name).unwrap_or_default()
