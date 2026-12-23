@@ -575,7 +575,7 @@ impl ThemeName {
 /// custom palette when one is installed. `name` is the built-in the surface
 /// falls back to for any role the custom colours do not cover.
 #[derive(Clone)]
-struct Theme {
+pub(crate) struct Theme {
     name: ThemeName,
     accent: Option<String>,
     custom: Option<Vec<String>>,
@@ -590,6 +590,15 @@ impl Theme {
             Some(v) if !v.is_empty() => v.as_str(),
             _ => self.name.palette()[i],
         }
+    }
+
+    /// The 30 colours in role order, the user's accent among them.
+    pub(crate) fn colors(&self) -> Vec<String> {
+        (0..ROLES.len()).map(|i| self.value(i).to_string()).collect()
+    }
+
+    pub(crate) fn accent(&self) -> &str {
+        self.value(ACCENT_INDEX)
     }
 }
 
@@ -642,6 +651,17 @@ pub fn current() -> ThemeName {
 /// The custom palette in force, or None when a built-in theme is active.
 pub fn current_custom() -> Option<Vec<String>> {
     active_theme().downcast_ref::<Theme>().and_then(|t| t.custom.clone())
+}
+
+/// The whole theme the app wears, for [`wear`] to put back after a preview.
+pub(crate) fn worn() -> Theme {
+    let active = runtime_core::untrack(active_theme);
+    active.downcast_ref::<Theme>().cloned().unwrap_or(Theme { name: current(), accent: None, custom: None })
+}
+
+pub(crate) fn wear(theme: Theme) {
+    CURRENT.with(|c| c.set(theme.name));
+    set_theme(theme);
 }
 
 /// Switch themes. The accent goes back to the theme's own and the custom
@@ -807,6 +827,21 @@ mod tests {
                 assert_eq!(current_custom(), Some(copy.clone()));
             });
         }
+    }
+
+    #[test]
+    fn a_preview_leaves_no_trace_once_the_worn_theme_is_back() {
+        __with_fresh_world(|| {
+            install(Some(ThemeName::Vhs), Some("#ff00ff".into()));
+            let before = worn();
+            assert_eq!(before.accent(), "#ff00ff");
+            assert!(set_custom("light", &before.colors()));
+            assert_eq!(worn().accent(), "#ff00ff");
+            wear(before);
+            assert_eq!(current(), ThemeName::Vhs);
+            assert_eq!(current_custom(), None);
+            assert_eq!(worn().accent(), "#ff00ff");
+        });
     }
 
     #[test]

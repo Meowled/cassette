@@ -15,6 +15,7 @@ mod identity;
 mod servers;
 mod moderation;
 mod account_settings;
+mod appearance_settings;
 mod confirm;
 mod form;
 mod invite;
@@ -59,10 +60,10 @@ mod cassette_pair;
 mod avatar_crop;
 mod mentions;
 mod roles_settings;
-// The full-screen, three-tab user-settings screen (Notifications / Account /
-// Appearance) opened by the settings gear.
+// The full-screen user-settings screen opened by the settings gear.
 mod settings_suite;
 mod theme_editor;
+mod theme_import;
 mod profile_settings;
 mod profile_effects;
 mod picture_size;

@@ -3,10 +3,10 @@
 
 use std::future::Future;
 
-use runtime_core::{component, rx, signal, ui, Element, Signal};
+use runtime_core::{component, memo, rx, signal, ui, Element, Signal};
 
 use crate::icon_button::Press;
-use crate::styles::{FormFootBox, FormNote, FormNoteTone};
+use crate::styles::{FormButtons, FormFootBox, FormNote, FormNoteTone};
 use crate::text_button::TextButton;
 
 #[derive(Clone, Copy)]
@@ -22,13 +22,13 @@ impl Form {
         Form { busy: signal(false), error: signal(String::new()) }
     }
 
-    /// Wait for `sent`. A toast says `done` when it worked, and `then` runs
-    /// while the page is still open; the form says why it did not.
-    pub(crate) fn send(
+    /// Wait for `sent`. A toast says `done` when it worked, and `then` gets
+    /// the answer while the page is still open; the form says why it did not.
+    pub(crate) fn send<T: 'static>(
         self,
-        sent: impl Future<Output = Result<(), String>> + 'static,
+        sent: impl Future<Output = Result<T, String>> + 'static,
         done: &'static str,
-        then: impl FnOnce() + 'static,
+        then: impl FnOnce(T) + 'static,
     ) {
         if self.busy.get() {
             return;
@@ -42,10 +42,10 @@ impl Form {
                 self.busy.set(false);
             }
             match answer {
-                Ok(()) => {
+                Ok(answer) => {
                     crate::toast::done(done);
                     if open {
-                        then();
+                        then(answer);
                     }
                 }
                 Err(why) if open => self.error.set(why),
@@ -56,7 +56,8 @@ impl Form {
 }
 
 /// What stands under a form's fields: why the last try failed, or else a
-/// `hint`, and the button that sends it once it is `ready`.
+/// `hint`, other buttons (`children`), and the one that sends it once it is
+/// `ready`.
 #[component]
 pub(crate) fn FormFoot(
     #[prop(static)] test_id: &'static str,
@@ -65,20 +66,27 @@ pub(crate) fn FormFoot(
     #[prop(static)] label: &'static str,
     ready: bool,
     #[prop(static)] on_press: Press,
+    children: Vec<Element>,
 ) -> Element {
     let Form { busy, error } = form;
-    let tone = rx!(if error.get().is_empty() { FormNoteTone::Hint } else { FormNoteTone::Error });
+    let failed = memo(move || error.with(|why| !why.is_empty()));
+    let tone = rx!(if failed.get() { FormNoteTone::Error } else { FormNoteTone::Hint });
     ui! {
         view(style = FormFootBox()) {
-            text(style = FormNote().tone(tone)) {
-                move || Some(error.get()).filter(|why| !why.is_empty()).unwrap_or_else(|| hint.to_string())
+            if failed.get() || !hint.is_empty() {
+                text(style = FormNote().tone(tone.clone())) {
+                    move || if failed.get() { error.get() } else { hint.to_string() }
+                }
             }
-            TextButton(
-                test_id = test_id,
-                label = rx!(if busy.get() { "Saving…" } else { label }.to_string()),
-                disabled = rx!(busy.get() || !ready.get()),
-                on_press = on_press,
-            )
+            view(style = FormButtons()) {
+                children
+                TextButton(
+                    test_id = test_id,
+                    label = rx!(if busy.get() { "Saving…" } else { label }.to_string()),
+                    disabled = rx!(busy.get() || !ready.get()),
+                    on_press = on_press,
+                )
+            }
         }
     }
 }

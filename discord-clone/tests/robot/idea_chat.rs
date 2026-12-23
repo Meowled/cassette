@@ -2653,9 +2653,9 @@ fn themes_export_then_import_round_trips_the_colours(_app: &mut App) {
     browser.app.test_id("user-settings").click();
     browser.app.test_id("settings-nav-appearance").click();
 
-    // Press the dark card's Copy chip, then read back the same payload the
-    // chip writes to the clipboard through the export hook.
-    browser.app.locate(Selector::test_id("theme-copy").within(Selector::test_id("theme-card-dark"))).click();
+    // Press Copy while the dark theme is worn, then read back the same payload
+    // it writes to the clipboard through the export hook.
+    browser.app.test_id("theme-copy").click();
     let exported = robot_string_with(&mut browser.app, "cassette.theme_export", json!({ "name": "dark" }));
     let mut copied: Value = serde_json::from_str(&exported).expect("the export hook answers JSON");
 

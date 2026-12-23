@@ -70,7 +70,7 @@ fn UsernameForm() -> Element {
         if changed.get() {
             let wanted = username.get().trim().to_string();
             let sent = async move { crate::auth::rename_handle(&wanted).await.map(|_| ()) };
-            form.send(sent, "Username changed", || {});
+            form.send(sent, "Username changed", |_| {});
         }
     });
     let field = ui! {
@@ -112,7 +112,7 @@ fn PasswordForm() -> Element {
             return;
         }
         let sent = async move { crate::identity::apply_password_change(&current, &new).await };
-        form.send(sent, "Password changed", move || all.iter().for_each(|typed| typed.set(String::new())));
+        form.send(sent, "Password changed", move |_| all.iter().for_each(|typed| typed.set(String::new())));
     });
     let field = |test_id: &'static str, label: &'static str, value: Signal<String>| {
         let save = save.clone();

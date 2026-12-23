@@ -2081,6 +2081,8 @@ stylesheet! {
 stylesheet! {
     pub ChoicePictureName<()> {
         base(_t) {
+            max_width: Length::pct(100.0),
+            max_lines: 1u32,
             font_size: CHOICE_PX,
             color: col(theme::TEXT_NORMAL),
         }
@@ -2088,6 +2090,26 @@ stylesheet! {
             #[default]
             rest(_t) {}
             lit(_t) { color: col(theme::TEXT_STRONG) }
+        }
+    }
+}
+
+stylesheet! {
+    /// Pictures to choose from, side by side.
+    pub ChoicePictures<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
+            gap: DIALOG_PAD,
+        }
+    }
+}
+
+stylesheet! {
+    /// The room of one theme's picture, which a longer name is cut to.
+    pub ThemeSlot<()> {
+        base(_t) {
+            width: 144.0,
         }
     }
 }
@@ -2395,6 +2417,16 @@ stylesheet! {
 }
 
 stylesheet! {
+    pub FormButtons<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            gap: DIALOG_GAP,
+        }
+    }
+}
+
+stylesheet! {
     pub FormNote<()> {
         base(_t) {
             flex_grow: 1.0,
@@ -2416,6 +2448,115 @@ stylesheet! {
         base(_t) {
             flex_direction: FlexDirection::Column,
             gap: DIALOG_PAD,
+        }
+    }
+}
+
+stylesheet! {
+    /// The title of a card with buttons at its right.
+    pub SettingsCardHead<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
+            align_items: AlignItems::Center,
+            gap: DIALOG_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    /// What a card is about, under its title.
+    pub SettingsNote<()> {
+        base(_t) {
+            font_size: CHOICE_ABOUT_PX,
+            color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
+/// What the lines of a theme's colours need to stand in two columns.
+const COLOR_COLUMN_MIN: f32 = 270.0;
+
+stylesheet! {
+    pub ColorColumns<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
+            column_gap: 24.0,
+            row_gap: DIALOG_PAD,
+        }
+    }
+}
+
+stylesheet! {
+    pub ColorColumn<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            flex_basis: COLOR_COLUMN_MIN,
+            gap: DIALOG_PAD,
+        }
+    }
+}
+
+stylesheet! {
+    pub ColorGroup<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            gap: 6.0,
+        }
+    }
+}
+
+stylesheet! {
+    pub ColorLine<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: DIALOG_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    pub ColorToken<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            flex_basis: 0.0,
+            max_lines: 1u32,
+            font_size: CHOICE_ABOUT_PX,
+            color: col(theme::TEXT_NORMAL),
+        }
+    }
+}
+
+stylesheet! {
+    /// A colour in an edge of its own: it may be the card's.
+    pub ColorSwatch<()> {
+        base(_t) {
+            width: 24.0,
+            height: 24.0,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Stretch,
+            overflow: Overflow::Hidden,
+            border_radius: 6.0,
+            border_width: 1.0,
+            border_color: col(theme::TEXT_FAINT),
+        }
+    }
+}
+
+stylesheet! {
+    /// The buttons under a long editor. They stay at the window's lower edge
+    /// while the lines above them pass under them.
+    pub EditorFoot<()> {
+        base(_t) {
+            position: Position::Sticky,
+            bottom: 0.0,
+            padding_vertical: PINS_PAD,
+            background: col(theme::BG_SECONDARY),
         }
     }
 }

@@ -82,24 +82,6 @@ pub fn borderless_input() -> StyleRules {
     }
 }
 
-/// The surface of a card that a page opens in place (the theme editor, the
-/// theme import): `BG_FLOATING`, lifted off the page by a drop shadow. A dialog
-/// over the whole window is a `crate::dialog::Dialog`. Callers add their own
-/// padding.
-pub fn modal_card(width: f32) -> StyleRules {
-    with_radius(
-        StyleRules {
-            position: Some(runtime_core::Position::Relative),
-            width: Some(px(width)),
-            background: Some(col(theme::BG_FLOATING)),
-            shadow: Some(Shadow { x: 0.0, y: 8.0, blur: 16.0, color: col(theme::SHADOW) }),
-            flex_direction: Some(FlexDirection::Column),
-            ..Default::default()
-        },
-        8.0,
-    )
-}
-
 /// The single **popover** (floating menu) surface: the emoji / GIF picker
 /// cards, the profile card, context menus and the server dropdown all share
 /// this — `BG_FLOATING` fill, radius 8, the same drop shadow as the dialogs,
