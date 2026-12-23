@@ -12,12 +12,13 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use runtime_core::{
-    after_ms_detached, component, on_scope_drop, signal, ui, Element, FlexDirection, Overflow,
-    Position, Ref, ScrollViewHandle, Signal, StyleRules, Tokenized, ViewHandle,
+    after_ms_detached, component, on_scope_drop, signal, ui, Element, FlexDirection, JustifyContent,
+    Overflow, Position, Ref, ScrollViewHandle, Signal, StyleRules, Tokenized, ViewHandle,
 };
 
 use crate::app::pages::{self, Pages};
 use crate::jump_to_bottom_button::JumpToBottomButton;
+use crate::style_helpers::pct;
 
 /// How far above its end a list still counts as being there.
 const NEAR_END_PX: f32 = 48.0;
@@ -196,9 +197,13 @@ pub fn MessageScroller(
                 flex_grow: Some(Tokenized::Literal(1.0)),
                 ..Default::default()
             }, test_id = test_id) {
-                // Sizes to its rows, so its height is all there is to scroll.
+                // As tall as its rows, so its height is all there is to
+                // scroll. A few of them stand at the bottom of the window.
                 view(style = StyleRules {
                     flex_direction: Some(FlexDirection::Column),
+                    flex_shrink: Some(Tokenized::Literal(0.0)),
+                    min_height: Some(pct(100.0)),
+                    justify_content: Some(JustifyContent::FlexEnd),
                     ..Default::default()
                 }) { children }
                     .bind(follow.list)

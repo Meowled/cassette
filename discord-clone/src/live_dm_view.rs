@@ -38,7 +38,6 @@ use crate::app::dm_history::DmHistory;
 use crate::app::friend_picker::PickFor;
 use crate::app::member_list::{MembersButton, MembersPlace, People};
 use crate::app::message_box::{BoxPicker, MessageField, PickerButton, PickerPanel};
-use crate::app::pages::Pages;
 use crate::app::user_popups::UserPopupCtx;
 use crate::app::{
     drafts, format_day_label, format_full_when, format_when, local_day_clock, message_row, outbox, pages, row_key,
@@ -47,6 +46,7 @@ use crate::app::{
 use crate::dms::Dm;
 use crate::connection_bar::ConnectionBar;
 use crate::controls::{on_press_key, on_press_or_menu};
+use crate::conversation_start::ConversationStart;
 use crate::count_badge::CountBadge;
 use crate::day_line::DayLine;
 use crate::group_dm::GroupMembers;
@@ -334,6 +334,7 @@ mod tests {
         rows.iter()
             .map(|row| match row {
                 DmRow::Missing(_) => "missing".to_string(),
+                DmRow::Start(_) => "start".to_string(),
                 DmRow::Day(_) => "day".to_string(),
                 DmRow::Hidden(ids) => format!("hidden {ids:?}"),
                 DmRow::Message { id, grouped, .. } => format!("{}{id}", if *grouped { "+" } else { "" }),
@@ -375,8 +376,30 @@ mod tests {
     }
 }
 
-/// The size of the picture before a conversation's title.
+/// The size of a conversation's picture in the list, and where it starts.
 const DIRECT_FACE_PX: f32 = 32.0;
+const START_FACE_PX: f32 = 80.0;
+
+/// The picture of a conversation: the other person's, or a group's icon.
+#[component]
+fn DirectFace(#[prop(required)] dm: Dm, #[prop(static)] size: f32) -> Element {
+    if let Some((_, handle)) = other_person(&dm) {
+        return crate::avatar_chip::avatar_chip(&handle, theme::ACCENT, size);
+    }
+    ui! {
+        view(style = StyleRules {
+            width: Some(px(size)),
+            height: Some(px(size)),
+            flex_shrink: Some(grow(0.0)),
+            align_items: Some(AlignItems::Center),
+            justify_content: Some(JustifyContent::Center),
+            background: Some(col(theme::ACCENT)),
+            ..rounded(size / 2.0)
+        }) {
+            icon(icons_lucide::USERS).color(|| theme::live(theme::TEXT_ON_ACCENT)).size(size * 0.56)
+        }
+    }
+}
 
 /// One conversation of the list: the other person's picture with their
 /// presence, or a group's icon, its title, and how many messages wait there. A
@@ -393,10 +416,7 @@ fn DirectLine(
     #[prop(required)] friends_open: Signal<bool>,
 ) -> Element {
     let dm_id = dm.channel_id;
-    // Nobody in a group is "the other person".
-    let me = current_user_id();
-    let person = dm.participants.iter().find(|p| p.user_id != me && !dm.is_group).cloned();
-    let menu_of = person.as_ref().map(|p| p.user_id);
+    let person = other_person(&dm).map(|(user_id, _)| user_id);
 
     let hovered = signal(false);
     let selected = memo(move || active.get() == Some(dm_id) && !friends_open.get());
@@ -411,38 +431,7 @@ fn DirectLine(
     } else {
         HomeRowNameTone::Rest
     });
-    let face = match person {
-        Some(person) => ui! {
-            view(style = StyleRules {
-                position: Some(Position::Relative),
-                flex_shrink: Some(grow(0.0)),
-                ..Default::default()
-            }) {
-                { crate::avatar_chip::avatar_chip(&person.username, theme::ACCENT, DIRECT_FACE_PX) }
-                PresenceDot(
-                    role = rx!(presence_role(person.user_id)),
-                    ring = rx!(match (selected.get(), hovered.get()) {
-                        (true, _) => theme::BG_SELECTED,
-                        (false, true) => theme::BG_HOVER,
-                        (false, false) => theme::BG_SECONDARY,
-                    }),
-                )
-            }
-        },
-        None => ui! {
-            view(style = StyleRules {
-                width: Some(px(DIRECT_FACE_PX)),
-                height: Some(px(DIRECT_FACE_PX)),
-                flex_shrink: Some(grow(0.0)),
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
-                background: Some(col(theme::ACCENT)),
-                ..rounded(DIRECT_FACE_PX / 2.0)
-            }) {
-                icon(icons_lucide::USERS).color(|| theme::live(theme::TEXT_ON_ACCENT)).size(18.0)
-            }
-        },
-    };
+    let face = dm.clone();
     let members = dm.is_group.then(|| format!("{} Members", dm.participants.len()));
     let (way_out, go): (&'static str, Press) = if dm.is_group {
         let dm = dm.clone();
@@ -466,7 +455,23 @@ fn DirectLine(
                 .tall(rx!(if crate::app::mobile::is_phone() { HomeRowTall::Yes } else { HomeRowTall::No })),
             test_id = "live-dm-row",
         ) {
-            face
+            view(style = StyleRules {
+                position: Some(Position::Relative),
+                flex_shrink: Some(grow(0.0)),
+                ..Default::default()
+            }) {
+                DirectFace(dm = face, size = DIRECT_FACE_PX)
+                if let Some(person) = person {
+                    PresenceDot(
+                        role = rx!(presence_role(person)),
+                        ring = rx!(match (selected.get(), hovered.get()) {
+                            (true, _) => theme::BG_SELECTED,
+                            (false, true) => theme::BG_HOVER,
+                            (false, false) => theme::BG_SECONDARY,
+                        }),
+                    )
+                }
+            }
             view(style = HomeRowTexts()) {
                 text(style = HomeRowName().tone(tone)) {
                     move || {
@@ -500,7 +505,7 @@ fn DirectLine(
         .on_touch(on_press_or_menu(
             move |_, _| open(),
             move |x, y| {
-                if let Some(person) = menu_of {
+                if let Some(person) = person {
                     crate::mentions::open_user_menu(person, x, y);
                 }
             },
@@ -604,6 +609,8 @@ fn live_dm_list(
 enum DmRow {
     /// This conversation has older messages, or none could be loaded.
     Missing(i64),
+    /// The start of the conversation.
+    Start(Dm),
     /// The line over the first message of a day.
     Day(String),
     /// A run of blocked people's messages, by id.
@@ -631,6 +638,10 @@ impl DmRow {
             DmRow::Missing(conversation) => {
                 let (conversation, msgs) = (*conversation, msgs.clone());
                 ui! { MissingMessages(conversation = conversation, on_press = move || msgs.load_missing(conversation)) }
+            }
+            DmRow::Start(dm) => {
+                let dm = dm.clone();
+                ui! { DirectStart(dm = dm) }
             }
             DmRow::Day(day) => {
                 let day = day.clone();
@@ -773,6 +784,8 @@ fn live_dm_conversation(
         );
         if page.more || (page.lost && !page.here) {
             rows.insert(0, DmRow::Missing(open));
+        } else if let Some(dm) = open_dm.get().filter(|_| page.here) {
+            rows.insert(0, DmRow::Start(dm));
         }
         rows
     });
@@ -796,7 +809,7 @@ fn live_dm_conversation(
             }) {
                 if active.get().is_some() {
                     DmHeader(dm = open_dm, friend_picker = friend_picker, members_pref = members_pref, popup = popup, rename = rename.clone())
-                    DmMessages(rows = rows, pages = pages, follow = follow.clone(), revealed = revealed, msgs = msgs.clone())
+                    DmMessages(rows = rows, follow = follow.clone(), revealed = revealed, msgs = msgs.clone())
                     TypingIndicator(conversation = active)
                     DmComposer(active = active, dm = open_dm, follow = follow.clone(), picker = message_picker)
                 } else {
@@ -812,11 +825,10 @@ fn live_dm_conversation(
     }
 }
 
-/// The open conversation's messages, or a hint when there are none.
+/// The open conversation's messages, or grey shapes while they are on their way.
 #[component]
 fn DmMessages(
     #[prop(required)] rows: Memo<Vec<DmRow>>,
-    #[prop(required)] pages: Memo<Pages>,
     #[prop(required)] follow: Follow,
     #[prop(required)] revealed: Signal<Vec<i64>>,
     #[prop(required)] msgs: DmHistory,
@@ -831,12 +843,36 @@ fn DmMessages(
                     }
                 }
             }
-        }} else if pages.get().here {
-            Hint(text = "No messages yet")
-        } else {
+        }} else {
             view(style = StyleRules { position: Some(Position::Relative), flex_grow: Some(grow(1.0)), ..Default::default() }) {
                 Skeleton(kind = SkeletonKind::Messages)
             }
+        }
+    }
+}
+
+/// What stands over the first message of `dm`.
+#[component]
+fn DirectStart(#[prop(required)] dm: Dm) -> Element {
+    let title = {
+        let dm = dm.clone();
+        memo(move || {
+            crate::mentions::people_revision();
+            crate::group_dm::dm_title(&dm)
+        })
+    };
+    let is_group = dm.is_group;
+    let about = rx!(if is_group {
+        format!("Welcome to the beginning of the {} group.", title.get())
+    } else {
+        format!("This is the beginning of your direct message history with {}.", title.get())
+    });
+    let handle = other_person(&dm).map(|(_, handle)| handle).unwrap_or_default();
+    // Whoever has no other name shows the username once.
+    let handle = rx!(if title.get() == handle { String::new() } else { handle.clone() });
+    ui! {
+        ConversationStart(title = title, handle = handle, about = about) {
+            DirectFace(dm = dm, size = START_FACE_PX)
         }
     }
 }

@@ -36,7 +36,7 @@ use runtime_core::{
     after_ms_detached, AlignItems, Cursor, Element,
     FlexDirection, FlexWrap, FontFamily, FontWeight, JustifyContent, KeyEvent, KeyOutcome, Overflow,
     Memo, PanEvent, PanRecognizer, Position, Ref, Signal, StyleRules,
-    TextAlign, TextAreaHandle, Tokenized, TouchEvent, TouchPhase, TouchResponse, ViewHandle, memo,
+    TextAreaHandle, Tokenized, TouchEvent, TouchPhase, TouchResponse, ViewHandle, memo,
     pan, signal, switch, ui, viewport_size, ObjectFit,
 };
 use runtime_core::{icon, rx};
@@ -144,10 +144,6 @@ const BG_SIDEBAR: &str = theme::BG_SECONDARY;
 const BG_MAIN: &str = theme::BG_PRIMARY;
 /// Discord's row hover colour (lighter than `#2b2d31`, darker than active).
 const BG_HOVER: &str = theme::BG_HOVER;
-/// Discord's elevated surface — one step above `BG_MAIN`, for the channel
-/// anchor chip and other small raised elements that should sit visually above
-/// the message pane background.
-const BG_ELEVATED: &str = theme::BG_INPUT;
 const TEXT: &str = theme::TEXT_STRONG;
 const TEXT_MUTED: &str = theme::TEXT_MUTED;
 const TEXT_CHANNEL: &str = theme::TEXT_NORMAL;

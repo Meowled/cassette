@@ -1,6 +1,7 @@
 //! `app_shell` section, split out of `app.rs`. Reads the shared state
 //! through `ShellState`; returns the elements the final layout places.
 
+use crate::conversation_start::{ConversationStart, StartGlyph};
 use crate::day_line::DayLine;
 use crate::hint::{Hint, HintPlace};
 use crate::icon_button::{IconButton, IconButtonSize};
@@ -305,7 +306,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
         let mine: Vec<LiveMsg> = live_read.borrow().get(&live_id).filter(|_| page.here).cloned().unwrap_or_default();
         let unsent = outbox::waiting_in(live_id);
         let lost = page.lost && !page.here;
-        if mine.is_empty() && unsent.is_empty() && !lost {
+        if !page.here && unsent.is_empty() && !lost {
             return Vec::new();
         }
         let now = crate::data::now_secs();
@@ -426,53 +427,31 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
         None if !loaded.get() => Feed::Coming,
         None => Feed::NoChannel,
         Some(_) if !rows.get().is_empty() => Feed::Rows,
-        Some(id) if pages::of(id).here => Feed::Empty,
         Some(_) => Feed::Coming,
     });
-    // The empty-channel welcome block names the channel, so it must be rebuilt when the open channel (or its name)
-    // changes, not only when the feed does: two empty channels in a row are both `Feed::Empty`. The message list
-    // must NOT rebuild on a channel switch, so the name is only part of the key for the empty channel.
-    let welcome_name = move || {
-        active_live_channel
-            .get()
-            .and_then(|cid| live_channels.get().iter().find(|c| c.id == cid).map(|c| c.name.clone()))
-            .unwrap_or_default()
-    };
-    let sent_messages = switch(
-        move || {
-            let feed = feed.get();
-            (feed, if feed == Feed::Empty { welcome_name() } else { String::new() })
-        },
-        move |(feed, name): &(Feed, String)| {
-            if *feed == Feed::Rows {
-                let ctx = ctx.clone();
-                return ui! {
-                    view(style = StyleRules {
-                        flex_direction: Some(FlexDirection::Column),
-                        ..Default::default()
-                    }) {
-                        for row in rows, key = row_key(&row) {
-                            { ctx.render(&row) }
-                        }
+    // Another channel only changes the rows: the list and its place stay.
+    let sent_messages = ui! {
+        if feed.get() == Feed::Rows {{
+            let ctx = ctx.clone();
+            ui! {
+                view(style = StyleRules {
+                    flex_direction: Some(FlexDirection::Column),
+                    ..Default::default()
+                }) {
+                    for row in rows, key = row_key(&row) {
+                        { ctx.render(&row) }
                     }
-                };
+                }
             }
-            // An empty channel opens with Discord's "Welcome to #name!" block
-            // pinned to the top of the feed: a big # in a circle, the heading
-            // and a muted line, with the composer left bottom-pinned below.
-            if *feed == Feed::Empty {
-                return welcome_block(name);
-            }
-            runtime_core::fragment(Vec::new())
-        },
-    );
+        }}
+    };
 
     let shell = s.clone();
     let instead = ui! {
         match feed.get() {
             Feed::Coming => { Skeleton(kind = SkeletonKind::Messages) },
             Feed::NoChannel => { NoChannel(shell = shell.clone()) },
-            Feed::Empty | Feed::Rows => {}
+            Feed::Rows => {}
         }
     };
 
@@ -608,8 +587,6 @@ enum Feed {
     /// The open channel's messages are on their way, or which one is open is
     /// not known yet.
     Coming,
-    /// The open channel has none.
-    Empty,
     Rows,
 }
 
@@ -684,7 +661,13 @@ impl RowCtx {
                 let (gateway, channel, oldest) = (self.gateway, *channel_id, *oldest);
                 ui! { MissingMessages(conversation = channel, on_press = move || gateway.request_history(channel, oldest)) }
             }
-            ListRow::Start { channel } => channel_anchor(channel),
+            ListRow::Start { channel } => {
+                let title = format!("Welcome to #{channel}!");
+                let about = format!("This is the start of the #{channel} channel.");
+                ui! {
+                    ConversationStart(title = title, about = about) { StartGlyph(glyph = HASH) }
+                }
+            }
             ListRow::Day(day) => {
                 let day = day.clone();
                 ui! { DayLine(day = day) }

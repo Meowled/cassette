@@ -1453,7 +1453,7 @@ fn scrolling_back_pulls_earlier_pages_of_a_busy_channel(_app: &mut App) {
         "the earlier page never loaded");
     again.app.text("filler 11").assert_in_viewport();
     again.app.test_id("msg-scroll").scroll_to(0.0, 0.0);
-    again.app.text("filler 1").assert_in_viewport();
+    again.app.label("filler 1").assert_in_viewport();
     shot(&mut again.app, "chat-scrollback-loaded");
 }
 
@@ -2522,13 +2522,16 @@ fn a_group_dm_seeded_by_the_chat_server_shows_in_the_dm_list(_app: &mut App) {
     browser_a.app.text("2 Members").assert_visible();
     shot(&mut browser_a.app, "chat-group-dm");
 
-    // A press on its title asks for another name, which the list says too.
+    // A press on its title asks for another name, which the list and the
+    // start of the conversation say too.
     let renamed = fresh_name("Crew ");
     browser_a.app.test_id("group-rename").click();
     browser_a.app.test_id("rename-channel-name-input").fill(&renamed);
     browser_a.app.test_id("rename-channel-rename").click();
-    assert!(eventually(20, || browser_a.app.text(&renamed).count() == 2 && browser_a.app.text(&grp).count() == 0),
-        "the list and the title do not both say the group's new name");
+    let places = ["live-dm-row", "group-rename", "conversation-start"];
+    assert!(eventually(20, || browser_a.app.text(&grp).count() == 0
+        && places.iter().all(|place| browser_a.app.text(&renamed).within(Selector::test_id(place)).count() > 0)),
+        "the list, the title and the start of the conversation do not all say the group's new name");
 
     // The friend can be picked for another group; Escape closes the dialog.
     browser_a.app.test_id("new-group-dm").click();

@@ -328,6 +328,77 @@ stylesheet! {
     }
 }
 
+const START_ABOVE: f32 = 24.0;
+const START_GAP: f32 = 8.0;
+const START_TITLE_PX: f32 = 32.0;
+const START_TITLE_PHONE_PX: f32 = 24.0;
+const START_HANDLE_PX: f32 = 20.0;
+const START_ABOUT_PX: f32 = 15.0;
+
+stylesheet! {
+    /// Where a conversation starts, over its first message.
+    pub StartBox<()> {
+        base(_t) {
+            align_items: AlignItems::FlexStart,
+            gap: START_GAP,
+            padding_horizontal: ROW_PAD,
+            padding_top: START_ABOVE,
+            padding_bottom: START_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    /// The disc behind the sign of a channel.
+    pub StartDisc<()> {
+        base(_t) {
+            width: 68.0,
+            height: 68.0,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            border_radius: 34.0,
+            background: col(theme::BG_SELECTED),
+        }
+    }
+}
+
+stylesheet! {
+    pub StartTitle<()> {
+        base(_t) {
+            font_size: START_TITLE_PX,
+            line_height: 40.0,
+            font_weight: FontWeight::Bold,
+            color: col(theme::TEXT_STRONG),
+        }
+        variant narrow {
+            #[default]
+            no(_t) {}
+            yes(_t) { font_size: START_TITLE_PHONE_PX, line_height: 30.0 }
+        }
+    }
+}
+
+stylesheet! {
+    /// The username under a person's name.
+    pub StartHandle<()> {
+        base(_t) {
+            font_size: START_HANDLE_PX,
+            line_height: 26.0,
+            color: col(theme::TEXT_NORMAL),
+        }
+    }
+}
+
+stylesheet! {
+    pub StartAbout<()> {
+        base(_t) {
+            font_size: START_ABOUT_PX,
+            line_height: 20.0,
+            color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
 const DAY_PX: f32 = 12.0;
 const DAY_GAP: f32 = 8.0;
 const DAY_ABOVE: f32 = 16.0;
