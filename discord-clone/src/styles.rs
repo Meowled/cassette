@@ -6,7 +6,7 @@
 
 use runtime_core::stylesheet;
 use runtime_core::{
-    AlignItems, Color, Cursor, FlexDirection, FlexWrap, FontWeight, JustifyContent, Length, ObjectFit, Overflow,
+    AlignItems, AlignSelf, Color, Cursor, FlexDirection, FlexWrap, FontWeight, JustifyContent, Length, ObjectFit, Overflow,
     PointerEvents, Position, Shadow, TextAlign, TextTransform, Tokenized, Transform, UserSelect,
 };
 
@@ -2420,6 +2420,7 @@ stylesheet! {
     pub FormButtons<()> {
         base(_t) {
             flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
             flex_shrink: 0.0,
             gap: DIALOG_GAP,
         }
@@ -3921,6 +3922,125 @@ stylesheet! {
         base(_t) {
             flex_shrink: 1.0,
             min_height: 0.0,
+        }
+    }
+}
+
+/// How wide a profile card is.
+pub const CARD_PX: f32 = 300.0;
+
+stylesheet! {
+    pub CardBody<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            padding_top: 8.0,
+            padding_bottom: CARD_PAD,
+            padding_horizontal: CARD_PAD,
+        }
+    }
+}
+
+stylesheet! {
+    pub CardName<()> {
+        base(_t) {
+            font_size: 20.0,
+            font_weight: FontWeight::Bold,
+            color: col(theme::TEXT_STRONG),
+        }
+    }
+}
+
+stylesheet! {
+    pub CardHandle<()> {
+        base(_t) {
+            font_size: 14.0,
+            color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
+stylesheet! {
+    /// The title of a part of a card, like its roles.
+    pub CardLabel<()> {
+        base(_t) {
+            margin_top: 12.0,
+            margin_bottom: 4.0,
+            font_size: 12.0,
+            font_weight: FontWeight::Bold,
+            text_transform: TextTransform::Uppercase,
+            color: col(theme::TEXT_STRONG),
+        }
+    }
+}
+
+stylesheet! {
+    pub CardText<()> {
+        base(_t) {
+            font_size: 14.0,
+            color: col(theme::TEXT_NORMAL),
+        }
+    }
+}
+
+stylesheet! {
+    /// The account's own card on a settings page, under its title.
+    pub PreviewBox<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            flex_shrink: 0.0,
+            gap: DIALOG_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    pub PreviewCard<()> {
+        base(_t) {
+            position: Position::Relative,
+            width: CARD_PX,
+            border_radius: 8.0,
+            overflow: Overflow::Hidden,
+            background: col(theme::BG_USER_PANEL),
+        }
+    }
+}
+
+/// What the fields of the profile page need beside the preview before it goes
+/// under them.
+const PROFILE_FORM_MIN: f32 = 300.0;
+
+stylesheet! {
+    pub ProfileColumns<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
+            align_items: AlignItems::FlexStart,
+            gap: DIALOG_PAD,
+        }
+    }
+}
+
+stylesheet! {
+    pub ProfileForm<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            flex_basis: PROFILE_FORM_MIN,
+        }
+    }
+}
+
+stylesheet! {
+    /// How much of what may be written is used up, under the field.
+    pub LengthNote<()> {
+        base(_t) {
+            align_self: AlignSelf::FlexEnd,
+            font_size: CHOICE_ABOUT_PX,
+        }
+        variant tone {
+            #[default]
+            fits(_t) { color: col(theme::TEXT_MUTED) }
+            over(_t) { color: col(theme::DANGER) }
         }
     }
 }

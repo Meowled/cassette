@@ -54,6 +54,8 @@ pub use discord_server::auth::{
 };
 pub use discord_server::password_resets::ResetPasswordResult;
 pub use discord_server::profiles::{ProfileFields, UserProfile};
+/// How many characters an "About me" may have.
+pub use chat_model::text::ABOUT_MAX;
 pub use discord_server::notification_settings::NotificationSetting;
 /// Notification rows the settings screens draw: RWND's own vocabulary, so
 /// only the Cassette build reads them.

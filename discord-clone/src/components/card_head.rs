@@ -1,12 +1,12 @@
-//! The top of a profile card: a strip in the person's colour, and their
-//! picture over its lower edge. The card and its preview in the settings both
-//! begin with it.
+//! What a profile card and its preview in the settings are made of: the strip
+//! in the person's colour with their picture over its lower edge, their names,
+//! and titled parts.
 
 use crate::avatar_chip::avatar_chip;
 use crate::style_helpers::{col, px};
-use crate::styles::{CardFace, CardFaceRing, CARD_FACE_PX, CARD_STRIP_PX};
+use crate::styles::{CardFace, CardFaceRing, CardHandle, CardLabel, CardName, CardText, CARD_FACE_PX, CARD_STRIP_PX};
 use crate::theme;
-use runtime_core::{component, ui, Element, StyleRules};
+use runtime_core::{component, memo, ui, Element, StyleRules};
 
 /// The person's highest role colour, or else one of a few tones picked from
 /// the name, so that somebody always has the same one.
@@ -45,9 +45,50 @@ pub(crate) fn CardHead(#[prop(static)] name: String, children: Vec<Element>) -> 
     }
 }
 
+/// The name a person goes by over their username.
+#[component]
+pub(crate) fn CardNames(shown: String, #[prop(static)] username: String) -> Element {
+    ui! {
+        view {
+            text(style = CardName()) { move || shown.get() }
+            text(style = CardHandle()) { username }
+        }
+    }
+}
+
+/// The lines of `text`, for a `text` each: one alone would run them together.
+/// An empty line keeps its height.
+fn lines(text: &str) -> Vec<String> {
+    let line = |line: &str| if line.trim().is_empty() { "\u{a0}" } else { line }.to_string();
+    text.lines().map(line).collect()
+}
+
+/// A part of a card under its `title`. There is none while it `says` nothing.
+#[component]
+pub(crate) fn CardPart(#[prop(static)] title: String, says: String) -> Element {
+    let lines = memo(move || lines(&says.get()).into_iter().enumerate().collect::<Vec<_>>());
+    ui! {
+        if !lines.with(|lines| lines.is_empty()) {
+            view {
+                text(style = CardLabel()) { title.clone() }
+                for line in lines, key = format!("{} {}", line.0, line.1) {
+                    text(style = CardText()) { line.1 }
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::strip_color;
+    use super::{lines, strip_color};
+
+    #[test]
+    fn a_text_keeps_its_lines() {
+        assert_eq!(lines("tapes"), ["tapes"]);
+        assert_eq!(lines("tapes\r\n\nand cats\n"), ["tapes", "\u{a0}", "and cats"]);
+        assert!(lines("").is_empty());
+    }
 
     #[test]
     fn a_name_always_gets_the_same_strip() {

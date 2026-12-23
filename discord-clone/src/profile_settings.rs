@@ -1,50 +1,33 @@
-//! `profile_settings` — the Profile screen: a circular avatar (uploaded image
-//! when set, else the colored circle + first letter of the name), the display
-//! name and "about me" (loaded from the server, stored with `set_profile`),
-//! and the avatar controls: "Change avatar" (opens the `file-picker` SDK's
-//! native file-open UI, reads the chosen image, validates its type and size
-//! against the backend's cap, base64-encodes it into a `data:image/…;base64,`
-//! URL and fires the `set_avatar` server fn) and "Remove".
+//! `profile_settings` — the Profile page of the settings: the display name and
+//! "About me" (stored with `set_profile` from the bar that shows up once one
+//! of them was changed), and the avatar: "Change Avatar" opens the
+//! `file-picker` SDK's native file-open UI, on the web lets the user position
+//! the picture in the circle (`avatar_crop`), and stores it with `set_avatar`.
+//! Beside the fields stands the card that others see (`ProfilePreview`).
 //!
-//! The avatar on this page is the shared chip (`crate::avatar_chip`), drawn
-//! from the people registry like everywhere else, so what it shows is what
-//! others see. The registry follows what the server says about the account.
+//! Also the encoding of picked files, which the message box and the server's
+//! icon share.
 
-use crate::controls::ButtonKind;
+use crate::backend::ABOUT_MAX;
+use crate::dialog::{DialogField, DialogPart};
 use crate::form::Form;
 use crate::icon_button::Press;
-use crate::style_helpers::{col, px};
-use crate::text_button::TextButton;
-use crate::theme;
-use runtime_core::{
-    component,
-    memo,
-    rx,
-    ui,
-    Element,
-    FlexDirection,
-    JustifyContent,
-    StyleRules,
-    Tokenized,
-    TouchPhase,
-    TouchResponse,
-    signal,
-};
+use crate::profile_preview::ProfilePreview;
+use crate::settings_suite::settings_card;
+use crate::style_helpers::{px, text_field_style};
+use crate::styles::{FormButtons, LengthNote, LengthNoteTone, ProfileColumns, ProfileForm, SettingsNote, SettingsPage};
+use crate::text_button::{ButtonKind, TextButton};
+use crate::unsaved_bar::UnsavedBar;
+use runtime_core::accessibility::AccessibilityProps;
+use runtime_core::{component, memo, rx, signal, ui, untrack, Element, IntoElement, Signal, StyleRules};
 
-// The file-picker SDK: "Change avatar" presents the platform's native
+// The file-picker SDK: "Change Avatar" presents the platform's native
 // file-open UI. Imperative API only — no scene handler — so it needs NO
 // `register_scene_extensions` entry (unlike the markdown SDK).
 use file_picker::{FilePicker, PickRequest, PickOutcome, MediaKind};
 
-// The same Discord dark palette as `app.rs`, kept local so the screen is
-// self-contained.
-
-/// The avatar preview's size on the Profile screen.
-const AVATAR_PREVIEW: f32 = 112.0;
-
-fn grow(v: f32) -> Tokenized<f32> {
-    Tokenized::Literal(v)
-}
+const ABOUT_ROWS: u32 = 5;
+const ABOUT_PAD: f32 = 8.0;
 
 /// A picture the user picked: on the web to be positioned first, which also
 /// shrinks it under the cap, elsewhere ready to be stored.
@@ -61,9 +44,9 @@ async fn pick_picture() -> Result<Option<Picture>, String> {
     let bytes = file.read_all().await.map_err(|e| format!("could not read the file: {e}"))?;
     #[cfg(target_arch = "wasm32")]
     let picture = {
-        let mime = accepted_mime(file.mime(), &bytes).ok_or("Pick a PNG, JPEG, WebP or GIF picture")?;
+        let mime = accepted_mime(file.mime(), &bytes).ok_or("Pick a PNG, JPEG, WebP or GIF picture.")?;
         if bytes.len() > crate::avatar_crop::MAX_SOURCE_BYTES {
-            return Err("That picture is over 20 MB".to_string());
+            return Err("That picture is over 20 MB.".to_string());
         }
         crate::avatar_crop::load(bytes, mime).await?
     };
@@ -286,55 +269,69 @@ runtime_vocabulary::robot_only! {
     use std::rc::Rc;
 }
 
+/// The display name and "About me" that a profile has, as the fields show them:
+/// without a display name the username stands in for it.
+fn fields_of(display_name: Option<String>, about: String) -> (String, String) {
+    (display_name.unwrap_or_default(), about)
+}
+
 #[component]
 pub fn ProfileSettings() -> Element {
-    // The display name and "about me", loaded from the server; Save stores
-    // them with `set_profile`. An empty display name shows the username.
-    let username = crate::auth::current_username();
-    let display_name = signal(String::new());
-    let about = signal(String::new());
-    let profile_note = signal(String::new());
-    let profile_busy = signal(false);
+    let form = Form::new();
+    let (name, about) = (signal(String::new()), signal(String::new()));
+    let effect = signal(None);
+    // What the server has, once it is known.
+    let saved: Signal<Option<(String, String)>> = signal(None);
+    let changed = memo(move || saved.get().is_some_and(|saved| saved != (name.get(), about.get())));
+    // The server says who is here soon after the start of the app, which may
+    // be after this page was opened.
+    let page = runtime_core::ScopeAlive::current();
+    runtime_core::effect!({
+        crate::mentions::people_revision();
+        if untrack(move || saved.get().is_some()) {
+            return;
+        }
+        let me = crate::auth::CURRENT_USER_ID.load(std::sync::atomic::Ordering::SeqCst);
+        runtime_core::spawn_then_in(&page, crate::backend::get_user_profile(me, None), move |profile| {
+            let (Ok(profile), None) = (profile, saved.get()) else { return };
+            let fields = fields_of(profile.display_name, profile.about);
+            name.set(fields.0.clone());
+            about.set(fields.1.clone());
+            saved.set(Some(fields));
+            effect.set(profile.profile_effect);
+        });
+    });
+    let save = Press::from(move || {
+        if !changed.get() {
+            return;
+        }
+        let sent = (name.get(), about.get());
+        form.send(crate::backend::set_profile(sent.0.clone(), sent.1.clone()), "Changes saved", move |stored| {
+            let stored = fields_of(stored.display_name, stored.about);
+            // What was typed since then is the next change.
+            if name.get() == sent.0 {
+                name.set(stored.0.clone());
+            }
+            if about.get() == sent.1 {
+                about.set(stored.1.clone());
+            }
+            saved.set(Some(stored));
+        });
+    });
+    let reset = move || {
+        if let Some((saved_name, saved_about)) = saved.get() {
+            name.set(saved_name);
+            about.set(saved_about);
+        }
+        form.error.set(String::new());
+    };
+
     let has_avatar = memo(|| {
         crate::mentions::people_revision();
         crate::auth::avatar_for(&crate::mentions::my_username()).is_some()
     });
-    // Replies land in this page's signals, so they are anchored to it.
-    let alive = runtime_core::ScopeAlive::current();
-    {
-        let me = crate::auth::CURRENT_USER_ID.load(std::sync::atomic::Ordering::SeqCst);
-        runtime_core::spawn_then_in(&alive, crate::backend::get_user_profile(me, None), move |result| {
-            if let Ok(p) = result {
-                display_name.set(p.display_name.unwrap_or_default());
-                about.set(p.about);
-            }
-        });
-    }
-    let do_save = move || {
-        if profile_busy.get() {
-            return;
-        }
-        profile_busy.set(true);
-        profile_note.set(String::new());
-        let dn = display_name.get();
-        let ab = about.get();
-        runtime_core::spawn_then_in(&alive, crate::backend::set_profile(dn, ab), move |result| {
-            match result {
-                Ok(_) => profile_note.set("Saved.".to_string()),
-                Err(e) => profile_note.set(e),
-            }
-            profile_busy.set(false);
-        });
-    };
-    let input_style = StyleRules {
-        // Full width, like the labels above the fields.
-        align_self: Some(runtime_core::AlignSelf::Stretch),
-        flex_grow: Some(grow(1.0)),
-        ..crate::style_helpers::text_field_style()
-    };
-
     let avatar = Form::new();
-    let Form { busy: av_busy, error: av_error } = avatar;
+    let saving = avatar.busy;
 
     // Register the robot test hook so an MCP E2E can call `avatar.upload
     // {mime, data_b64}`, which stores a picture without the native file dialog.
@@ -345,11 +342,11 @@ pub fn ProfileSettings() -> Element {
     };
 
     let page = runtime_core::ScopeAlive::current();
-    let do_change = Press::from(move || {
-        if av_busy.get() {
+    let change = move || {
+        if saving.get() {
             return;
         }
-        av_error.set(String::new());
+        avatar.error.set(String::new());
         // Nothing comes of the picture when the page was closed meanwhile.
         runtime_core::spawn_then_in(&page, pick_picture(), move |picked| match picked {
             #[cfg(target_arch = "wasm32")]
@@ -357,99 +354,80 @@ pub fn ProfileSettings() -> Element {
             #[cfg(not(target_arch = "wasm32"))]
             Ok(Some(url)) => save_avatar(avatar, Some(url)),
             Ok(None) => {}
-            Err(why) => av_error.set(why),
+            Err(why) => avatar.error.set(why),
         });
-    });
-    let tap = do_change.clone();
-    let do_remove = move || save_avatar(avatar, None);
+    };
 
-    ui! {
-        view(style = StyleRules {
-            flex_direction: Some(FlexDirection::Column),
-            gap: Some(px(16.0)),
-            background: Some(col(theme::BG_PRIMARY)),
-            padding_top: Some(px(24.0)),
-            padding_left: Some(px(20.0)),
-            padding_right: Some(px(20.0)),
-            ..Default::default()
-        }) {
-            view(style = StyleRules { justify_content: Some(JustifyContent::Center), ..Default::default() }) {
-            view(style = StyleRules { cursor: Some(runtime_core::Cursor::Pointer), ..Default::default() }) {
-                { crate::avatar_chip::avatar_chip(&username, theme::ACCENT, AVATAR_PREVIEW) }
-            }
-            .on_touch(move |ev| {
-                if ev.phase == TouchPhase::Ended {
-                    tap.run();
-                }
-                TouchResponse::CONSUMED
-            })
-            }
-            view(style = StyleRules {
-                flex_direction: Some(FlexDirection::Row),
-                gap: Some(px(12.0)),
-                ..Default::default()
-            }) {
+    let name_part = ui! {
+        DialogField(
+            test_id = "profile-display-name",
+            label = "Display name",
+            value = name,
+            placeholder = crate::auth::current_username(),
+            takes_caret = false,
+            on_submit = save.clone(),
+        )
+    };
+    let avatar_part = ui! {
+        DialogPart(label = "Avatar", error = avatar.error) {
+            view(style = FormButtons()) {
                 TextButton(
                     test_id = "profile-change-avatar",
-                    label = rx!(if av_busy.get() { "Saving…" } else { "Change avatar" }.to_string()),
-                    disabled = av_busy,
-                    on_press = do_change,
+                    label = rx!(if saving.get() { "Saving…" } else { "Change Avatar" }.to_string()),
+                    disabled = saving,
+                    on_press = change,
                 )
                 if has_avatar.get() {
                     TextButton(
                         test_id = "profile-remove-avatar",
-                        label = "Remove",
-                        kind = ButtonKind::Destructive,
-                        disabled = av_busy,
-                        on_press = do_remove,
+                        label = "Remove Avatar",
+                        kind = ButtonKind::Link,
+                        disabled = saving,
+                        on_press = move || save_avatar(avatar, None),
                     )
                 }
             }
-            text(style = StyleRules {
-                font_size: Some(px(12.0)),
-                color: Some(col(theme::TEXT_MUTED)),
-                ..Default::default()
-            }) { "PNG, JPEG, WebP or GIF, up to 20 MB. You can position it in the circle after picking.".to_string() }
-            if !av_error.get().is_empty() {
-                text(style = StyleRules {
-                    font_size: Some(px(12.0)),
-                    color: Some(col(theme::DANGER)),
-                    ..Default::default()
-                }) { move || av_error.get().clone() }
+            text(style = SettingsNote()) {
+                "PNG, JPEG, WebP or GIF, up to 20 MB. You can position it in the circle after picking."
             }
-            { crate::settings_suite::settings_card("Display name".to_string(), vec![
-                ui! {
-                    text_input(
-                        value = display_name,
-                        on_change = move |v: String| display_name.set(v),
-                        placeholder = username.to_string(),
-                        style = input_style.clone(),
-                        test_id = "profile-display-name",
-                    )
+        }
+    };
+    let about_field = runtime_vocabulary::builders::text_area()
+        .value(about)
+        .on_change(move |typed: String| about.set(typed))
+        .placeholder("Tell people about yourself")
+        .min_rows(ABOUT_ROWS)
+        .max_rows(ABOUT_ROWS)
+        .style(StyleRules {
+            height: None,
+            padding_top: Some(px(ABOUT_PAD)),
+            padding_bottom: Some(px(ABOUT_PAD)),
+            ..text_field_style()
+        })
+        .a11y(AccessibilityProps { label: Some("About me".into()), ..Default::default() })
+        .test_id("profile-about")
+        .build()
+        .into_element();
+    let length = memo(move || about.with(|about| about.trim().chars().count()));
+    let about_part = ui! {
+        DialogPart(label = "About me") {
+            { about_field }
+            text(style = LengthNote().tone(rx!(if length.get() > ABOUT_MAX { LengthNoteTone::Over } else { LengthNoteTone::Fits }))) {
+                move || format!("{}/{ABOUT_MAX}", length.get())
+            }
+        }
+    };
+
+    ui! {
+        view(style = SettingsPage()) {
+            view(style = ProfileColumns()) {
+                view(style = ProfileForm()) {
+                    { settings_card(String::new(), vec![name_part, avatar_part, about_part]) }
                 }
-            ]) }
-            { crate::settings_suite::settings_card("About me".to_string(), vec![
-                ui! {
-                    text_input(
-                        value = about,
-                        on_change = move |v: String| about.set(v),
-                        placeholder = "A line about yourself",
-                        style = input_style.clone(),
-                        test_id = "profile-about",
-                    )
-                }
-            ]) }
-            { let save_profile_btn = crate::controls::button_view_live("profile-save", ButtonKind::Primary, {
-                let profile_busy = profile_busy.clone();
-                move || if profile_busy.get() { "Saving…".to_string() } else { "Save Profile".to_string() }
-            }, do_save);
-                save_profile_btn }
-            if !profile_note.get().is_empty() {
-                text(style = StyleRules {
-                    font_size: Some(px(12.0)),
-                    color: Some(col(theme::TEXT_MUTED)),
-                    ..Default::default()
-                }) { move || profile_note.get().clone() }
+                ProfilePreview(name = name, about = about, effect = effect)
+            }
+            if changed.get() {
+                UnsavedBar(error = form.error, busy = form.busy, on_reset = reset, on_save = save.clone())
             }
         }
     }

@@ -2265,8 +2265,8 @@ fn profile_fields_saved_on_the_settings_page_show_on_the_others_card(_app: &mut 
     browser_a.app.test_id("settings-nav-profile").click();
     browser_a.app.test_id("profile-display-name").fill(&disp);
     browser_a.app.test_id("profile-about").fill(&about);
-    browser_a.app.test_id("profile-save").click();
-    browser_a.app.text("Saved.").assert_visible();
+    browser_a.app.test_id("unsaved-save").click();
+    browser_a.app.text("Changes saved").assert_visible();
     shot(&mut browser_a.app, "chat-profile-saved");
 
     // B (already watching the crew) opens A's card from the member rail:
@@ -2285,7 +2285,7 @@ fn profile_fields_saved_on_the_settings_page_show_on_the_others_card(_app: &mut 
     // Both can be emptied: the username stands in for the name.
     browser_a.app.test_id("profile-display-name").fill("");
     browser_a.app.test_id("profile-about").fill("");
-    browser_a.app.test_id("profile-save").click();
+    browser_a.app.test_id("unsaved-save").click();
     let stored = format!("select display_name || '|' || bio from users where handle = {}", q(&a.handle));
     assert!(eventually(10, || db_row(&stored) == format!("{}|", a.handle)),
         "emptied profile fields are still on the chat database: {}", db_row(&stored));

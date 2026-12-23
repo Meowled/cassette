@@ -136,6 +136,8 @@ mod text_button;
 mod dialog;
 #[path = "components/card_head.rs"]
 mod card_head;
+#[path = "components/profile_preview.rs"]
+mod profile_preview;
 #[path = "components/choice.rs"]
 mod choice;
 #[path = "components/switch_row.rs"]

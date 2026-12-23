@@ -8,11 +8,11 @@
 //! (`user_popup` / `user_profile`), owned by `app_shell`, so the async
 //! profile fetch can always write its result.
 
-use crate::card_head::CardHead;
+use crate::card_head::{CardHead, CardNames, CardPart};
 use crate::menu::MenuItem;
 use crate::moderation::{Act, Case};
 use crate::presence_dot::{DotSize, PresenceDot};
-use crate::styles::CardScroll;
+use crate::styles::{CardBody, CardLabel, CardScroll, CARD_PX};
 use crate::text_button::{ButtonKind, TextButton};
 use crate::theme;
 use super::*;
@@ -78,7 +78,7 @@ impl UserPopupCtx {
     /// where there is no room for a card, at its right.
     pub(super) fn open_beside(self, user_id: i64, row: Ref<ViewHandle>) {
         let row = row.with(|r| r.absolute_frame()).flatten().unwrap_or_default();
-        let left = row.x - CARD_W - 2.0 * WINDOW_EDGE;
+        let left = row.x - CARD_PX - 2.0 * WINDOW_EDGE;
         let x = if left > 0.0 { left } else { row.x + row.width + 2.0 * WINDOW_EDGE };
         self.open(user_id, x - PRESS_X, row.y + PRESS_Y, false);
     }
@@ -221,7 +221,6 @@ pub(super) fn build(s: &ShellState) -> UserPopupsParts {
     UserPopupsParts { user_popup_el }
 }
 
-const CARD_W: f32 = 300.0;
 /// How tall a card is taken to be until it has been laid out.
 const CARD_FIRST_H: f32 = 360.0;
 
@@ -239,12 +238,12 @@ fn profile_card(
     // goes follows the height it really has.
     let height = signal(CARD_FIRST_H);
     let frame = move || {
-        let (left, top) = place(x, y, CARD_W, height.get());
+        let (left, top) = place(x, y, CARD_PX, height.get());
         StyleRules {
             position: Some(Position::Absolute),
             left: Some(px(left)),
             top: Some(px(top)),
-            width: Some(px(CARD_W)),
+            width: Some(px(CARD_PX)),
             max_height: Some(px(viewport_size().get().height - 2.0 * WINDOW_EDGE)),
             background: Some(col(theme::BG_USER_PANEL)),
             overflow: Some(Overflow::Hidden),
@@ -263,37 +262,12 @@ fn profile_card(
             .on_touch(|_| TouchResponse::CONSUMED)
         };
     };
-    let label = StyleRules {
-        font_size: Some(px(12.0)),
-        font_weight: Some(FontWeight::Bold),
-        color: Some(col(TEXT)),
-        text_transform: Some(TextTransform::Uppercase),
-        margin_top: Some(px(12.0)),
-        margin_bottom: Some(px(4.0)),
-        ..Default::default()
-    };
-    let value = StyleRules { font_size: Some(px(14.0)), color: Some(col(TEXT_CHANNEL)), ..Default::default() };
     let since = member_since(p.created_at, p.joined_server_at);
-    let mutual = if p.mutual_servers.is_empty() {
-        None
-    } else {
-        Some((
-            format!("Mutual servers — {}", p.mutual_servers.len()),
-            p.mutual_servers.iter().map(|s| s.1.clone()).collect::<Vec<_>>().join(", "),
-        ))
-    };
+    let mutual = p.mutual_servers.iter().map(|s| s.1.clone()).collect::<Vec<_>>().join(", ");
+    let mutual_title = format!("Mutual servers — {}", p.mutual_servers.len());
     let user_id = p.user_id;
     let name = p.username.clone();
     let shown = p.display_name.clone().unwrap_or_else(|| p.username.clone());
-    let about_el = (!p.about.is_empty()).then(|| {
-        let (about_label, about_value, about) = (label.clone(), value.clone(), p.about.clone());
-        ui! {
-            view(style = StyleRules { flex_direction: Some(FlexDirection::Column), ..Default::default() }) {
-                text(style = about_label) { "About me".to_string() }
-                text(style = about_value) { about }
-            }
-        }
-    });
     // The action row: your own card edits your profile; anyone else's
     // offers Message plus the friend action that fits.
     let actions: Element = if p.relationship == "self" {
@@ -349,31 +323,15 @@ fn profile_card(
                 CardHead(name = name.clone()) {
                     PresenceDot(size = DotSize::Card, role = rx!(presence_role(user_id)), ring = theme::BG_USER_PANEL)
                 }
-                view(style = StyleRules {
-                    flex_direction: Some(FlexDirection::Column),
-                    padding_top: Some(px(8.0)),
-                    padding_bottom: Some(px(16.0)),
-                    padding_left: Some(px(16.0)),
-                    padding_right: Some(px(16.0)),
-                    ..Default::default()
-                }) {
-                    text(style = StyleRules { font_size: Some(px(20.0)), font_weight: Some(FontWeight::Bold), color: Some(col(TEXT)), ..Default::default() }) { shown.clone() }
-                    text(style = StyleRules { font_size: Some(px(14.0)), color: Some(col(TEXT_MUTED)), ..Default::default() }) { name.clone() }
+                view(style = CardBody()) {
+                    CardNames(shown = shown.clone(), username = name.clone())
                     if let Some(role) = &p.server_role {
                         text(style = StyleRules { font_size: Some(px(12.0)), color: Some(col(TEXT_MUTED)), margin_top: Some(px(2.0)), ..Default::default() }) { role.clone() }
                     }
-                    { role_chips(user_id, p.server_role.is_some(), label.clone()) }
-                    if let Some(el) = about_el {
-                        el
-                    }
-                    if let Some(since) = &since {
-                        text(style = label.clone()) { "Member since".to_string() }
-                        text(style = value.clone()) { since.clone() }
-                    }
-                    if let Some((title, names)) = &mutual {
-                        text(style = label.clone()) { title.clone() }
-                        text(style = value.clone()) { names.clone() }
-                    }
+                    { role_chips(user_id, p.server_role.is_some()) }
+                    CardPart(title = "About me", says = p.about.clone())
+                    CardPart(title = "Member since", says = since.unwrap_or_default())
+                    CardPart(title = mutual_title, says = mutual)
                     view(style = StyleRules { height: Some(px(16.0)), ..Default::default() }) {}
                     { actions }
                 }
@@ -387,7 +345,7 @@ fn profile_card(
 
 /// The member's named roles as chips. Admins can take one away (×) or give
 /// any role they lack (the dimmed "+" chips).
-fn role_chips(user_id: i64, in_server: bool, label: StyleRules) -> Element {
+fn role_chips(user_id: i64, in_server: bool) -> Element {
     use discord_server::server_roles::CustomRole;
     let held = crate::mentions::roles_of(user_id);
     let manage = in_server && crate::mentions::can(discord_server::permissions::Permissions::MANAGE_ROLES);
@@ -459,7 +417,7 @@ fn role_chips(user_id: i64, in_server: bool, label: StyleRules) -> Element {
     let chips: Vec<Element> = held.iter().map(|r| chip(r, false)).chain(missing.iter().map(|r| chip(r, true))).collect();
     ui! {
         view(style = StyleRules { flex_direction: Some(FlexDirection::Column), ..Default::default() }) {
-            text(style = label) { "Roles".to_string() }
+            text(style = CardLabel()) { "Roles" }
             view(style = StyleRules {
                 flex_direction: Some(FlexDirection::Row),
                 flex_wrap: Some(runtime_core::FlexWrap::Wrap),

@@ -5,17 +5,17 @@
 
 use crate::app_icon::svg_data_url;
 use crate::avatar_chip::{decoration_svg, decoration_url};
-use crate::card_head::CardHead;
 use crate::icon_button::Press;
-use crate::style_helpers::{col, pct, px, rounded};
+use crate::profile_preview::ProfilePreview;
+use crate::style_helpers::{pct, px};
 use crate::styles::{
     PictureChoice, PictureChoiceFill, PictureFrame, PictureGround, PictureGroundShape, PictureName, PictureNameTone,
+    SettingsPage,
 };
-use crate::theme;
 use runtime_core::accessibility::{AccessibilityTraits, Role};
 use runtime_core::{
-    component, pressable, rx, signal, ui, Element, FlexDirection, FlexWrap, FontWeight, IntoElement, ObjectFit,
-    Overflow, PointerEvents, Position, Signal, StyleRules,
+    component, pressable, rx, signal, ui, Element, FlexDirection, FlexWrap, IntoElement, ObjectFit, PointerEvents,
+    Position, Signal, StyleRules,
 };
 use std::future::Future;
 
@@ -36,9 +36,6 @@ static EFFECT_CHOICES: [(&str, &str, Option<&str>); 4] = [
     ("profile-effect-falling-petals", "Falling petals", Some("falling_petals")),
     ("profile-effect-starfield", "Starfield", Some("starfield")),
 ];
-
-/// The preview card's width.
-const PREVIEW_W: f32 = 300.0;
 
 /// The art for a catalog id (`discord_server::profiles::PROFILE_EFFECTS`), or
 /// `None` for an id this build doesn't know.
@@ -150,6 +147,8 @@ fn ChoiceTile(
 struct Worn {
     decoration: Signal<Option<String>>,
     effect: Signal<Option<String>>,
+    /// What stands on the card besides.
+    about: Signal<String>,
 }
 
 impl Worn {
@@ -162,6 +161,7 @@ impl Worn {
             if self.effect.is_alive() {
                 self.decoration.set(p.avatar_decoration);
                 self.effect.set(p.profile_effect);
+                self.about.set(p.about);
             }
         });
     }
@@ -195,9 +195,12 @@ pub fn ProfileEffects() -> Element {
     let worn = Worn {
         decoration: signal(crate::auth::avatar_decoration_for(&username)),
         effect: signal(None),
+        about: signal(String::new()),
     };
     worn.load();
-    let Worn { decoration, effect } = worn;
+    let Worn { decoration, effect, about } = worn;
+    let shown = crate::auth::shown_name(&username);
+    let preview = ui! { ProfilePreview(name = shown, about = about, effect = effect) };
     let is = |choice: Option<&'static str>, slot: Signal<Option<String>>| rx!(slot.get().as_deref() == choice);
     let tile_row = StyleRules {
         flex_direction: Some(FlexDirection::Row),
@@ -206,41 +209,8 @@ pub fn ProfileEffects() -> Element {
         ..Default::default()
     };
     ui! {
-        view(style = StyleRules {
-            flex_direction: Some(FlexDirection::Column),
-            gap: Some(px(16.0)),
-            ..Default::default()
-        }) {
-            view(style = StyleRules {
-                position: Some(Position::Relative),
-                width: Some(px(PREVIEW_W)),
-                background: Some(col(theme::BG_USER_PANEL)),
-                overflow: Some(Overflow::Hidden),
-                ..rounded(8.0)
-            }) {
-                CardHead(name = username.clone())
-                view(style = StyleRules {
-                    flex_direction: Some(FlexDirection::Column),
-                    padding_top: Some(px(8.0)),
-                    padding_bottom: Some(px(16.0)),
-                    padding_left: Some(px(16.0)),
-                    padding_right: Some(px(16.0)),
-                    ..Default::default()
-                }) {
-                    text(style = StyleRules {
-                        font_size: Some(px(20.0)),
-                        font_weight: Some(FontWeight::Bold),
-                        color: Some(col(theme::TEXT_STRONG)),
-                        ..Default::default()
-                    }) { crate::auth::shown_name(username.as_str()) }
-                    text(style = StyleRules {
-                        font_size: Some(px(14.0)),
-                        color: Some(col(theme::TEXT_MUTED)),
-                        ..Default::default()
-                    }) { username.clone() }
-                }
-                EffectOverlay(effect = effect, test_id = "profile-effect-preview")
-            }
+        view(style = SettingsPage()) {
+            { preview }
             { crate::settings_suite::settings_card("Avatar decoration".to_string(), vec![
                 ui! {
                     view(style = tile_row.clone()) {

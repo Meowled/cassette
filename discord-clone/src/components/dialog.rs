@@ -119,7 +119,7 @@ pub fn DialogField(
     #[prop(static)] test_id: &'static str,
     #[prop(static)] label: &'static str,
     #[prop(required)] value: Signal<String>,
-    #[prop(static)] placeholder: &'static str,
+    #[prop(static)] placeholder: String,
     glyph: Option<IconData>,
     error: String,
     #[prop(static, default = true)] takes_caret: bool,
@@ -137,7 +137,7 @@ pub fn DialogField(
                 text_input(
                     value = value,
                     on_change = move |typed: String| value.set(typed),
-                    placeholder = placeholder.to_string(),
+                    placeholder = placeholder,
                     autofocus = takes_caret,
                     secure = secure,
                     style = style,
