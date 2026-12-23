@@ -215,6 +215,8 @@ fn AvatarFrame(#[prop(static)] name: String, #[prop(static)] size: f32, children
 /// The first letter of a name, on a circle of the colour `tint`.
 #[component]
 fn Initial(#[prop(static)] letter: char, #[prop(static)] tint: String, #[prop(static)] size: f32) -> Element {
+    // The accent has a text colour of its own: in a light theme the usual one is dark.
+    let ink = if tint == theme::ACCENT { theme::TEXT_ON_ACCENT } else { theme::TEXT_STRONG };
     ui! {
         view(style = StyleRules {
             width: Some(px(size)),
@@ -228,7 +230,7 @@ fn Initial(#[prop(static)] letter: char, #[prop(static)] tint: String, #[prop(st
             text(style = StyleRules {
                 font_size: Some(px(size * 0.44)),
                 font_weight: Some(FontWeight::Bold),
-                color: Some(col(theme::TEXT_STRONG)),
+                color: Some(col(ink)),
                 ..Default::default()
             }) { letter.to_uppercase().to_string() }
         }
