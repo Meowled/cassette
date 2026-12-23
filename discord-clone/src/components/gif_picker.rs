@@ -30,9 +30,18 @@ const CARD_W: f32 = 420.0;
 const CARD_H: f32 = 440.0;
 const PAD: f32 = 12.0;
 const GAP: f32 = 8.0;
-/// One grid column's width: two columns and a gap inside the padded card.
-const COL_W: f32 = (CARD_W - 2.0 * PAD - GAP) / 2.0;
 const DEBOUNCE_MS: i32 = 400;
+
+/// The card's width: a phone's window is narrower than the card.
+fn card_width() -> f32 {
+    crate::app::mobile::fit_width(CARD_W)
+}
+
+/// One grid column's width in a card this wide: two columns and a gap inside
+/// the padding.
+fn column_width(card: f32) -> f32 {
+    (card - 2.0 * PAD - GAP) / 2.0
+}
 
 /// The composer's GIF button: opens and closes the picker (`on`), closing
 /// `close_others`, the composer's other pickers. Shared by the channel
@@ -57,12 +66,12 @@ pub(crate) fn gif_button(on: Signal<bool>, close_others: Vec<Signal<bool>>) -> E
 }
 
 /// Split `gifs` into two columns, each GIF going to the shorter one (the
-/// masonry layout), with its tile height at `COL_W` wide.
-fn masonry(gifs: &[Gif]) -> [Vec<(Gif, f32)>; 2] {
+/// masonry layout), with its tile height at `col_w` wide.
+fn masonry(gifs: &[Gif], col_w: f32) -> [Vec<(Gif, f32)>; 2] {
     let mut cols: [Vec<(Gif, f32)>; 2] = [Vec::new(), Vec::new()];
     let mut heights = [0.0f32; 2];
     for g in gifs {
-        let h = (g.preview_height as f32 * COL_W / g.preview_width.max(1) as f32).clamp(60.0, 360.0);
+        let h = (g.preview_height as f32 * col_w / g.preview_width.max(1) as f32).clamp(60.0, 360.0);
         let c = if heights[0] <= heights[1] { 0 } else { 1 };
         heights[c] += h + GAP;
         cols[c].push((g.clone(), h));
@@ -142,9 +151,11 @@ pub fn GifPicker(on_pick: Option<Rc<dyn Fn(Gif)>>) -> Element {
     // tiles instead of rebuilding the ones already shown. The key is the
     // tile's place in its column plus the GIF id (Giphy can repeat an id
     // across pages).
+    let card_w = card_width();
+    let col_w = column_width(card_w);
     let column = move |i: usize| {
         memo(move || -> Vec<Tile> {
-            masonry(&results.get().gifs)[i]
+            masonry(&results.get().gifs, col_w)[i]
                 .iter()
                 .enumerate()
                 .map(|(n, (gif, h))| Tile { key: format!("{n}:{}", gif.id), gif: gif.clone(), h: *h })
@@ -161,7 +172,7 @@ pub fn GifPicker(on_pick: Option<Rc<dyn Fn(Gif)>>) -> Element {
             let (src, alt) = (gif.preview_url.clone(), gif.title.clone());
             ui! {
                 view(style = StyleRules {
-                    width: Some(px(COL_W)),
+                    width: Some(px(col_w)),
                     height: Some(px(h)),
                     background: Some(col(theme::BG_PRIMARY)),
                     overflow: Some(Overflow::Hidden),
@@ -171,7 +182,7 @@ pub fn GifPicker(on_pick: Option<Rc<dyn Fn(Gif)>>) -> Element {
                         src = src,
                         alt = alt,
                         style = StyleRules {
-                            width: Some(px(COL_W)),
+                            width: Some(px(col_w)),
                             height: Some(px(h)),
                             object_fit: Some(ObjectFit::Cover),
                             ..Default::default()
@@ -191,7 +202,7 @@ pub fn GifPicker(on_pick: Option<Rc<dyn Fn(Gif)>>) -> Element {
     };
     let (tile_left, tile_right) = (tile.clone(), tile);
     let column_style = || StyleRules {
-        width: Some(px(COL_W)),
+        width: Some(px(col_w)),
         flex_direction: Some(FlexDirection::Column),
         gap: Some(px(GAP)),
         ..Default::default()
@@ -269,7 +280,7 @@ pub fn GifPicker(on_pick: Option<Rc<dyn Fn(Gif)>>) -> Element {
 
     ui! {
         view(style = StyleRules {
-            width: Some(px(CARD_W)),
+            width: Some(px(card_w)),
             height: Some(px(CARD_H)),
             overflow: Some(Overflow::Hidden),
             ..crate::style_helpers::popover_panel()
@@ -348,9 +359,10 @@ mod tests {
     #[test]
     fn masonry_fills_the_shorter_column() {
         // A tall GIF goes left; the next two both fit under it on the right.
-        let cols = masonry(&[gif(100, 300), gif(200, 100), gif(200, 100)]);
+        let col_w = column_width(CARD_W);
+        let cols = masonry(&[gif(100, 300), gif(200, 100), gif(200, 100)], col_w);
         assert_eq!(cols[0].len(), 1);
         assert_eq!(cols[1].len(), 2);
-        assert!((cols[1][0].1 - COL_W / 2.0).abs() < 0.5);
+        assert!((cols[1][0].1 - col_w / 2.0).abs() < 0.5);
     }
 }

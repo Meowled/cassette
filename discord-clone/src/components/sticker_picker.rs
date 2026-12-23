@@ -9,7 +9,7 @@
 use crate::backend::Sticker;
 use crate::composer_icons::sticker_url;
 use crate::icon_button::{Glyph, IconButton, IconButtonSize};
-use crate::style_helpers::{col, px, rounded};
+use crate::style_helpers::{col, pct, px, rounded};
 use crate::theme;
 use icons_lucide::SEARCH;
 use runtime_core::{
@@ -80,7 +80,7 @@ fn matches(s: &Sticker, q: &str) -> bool {
 fn StickerHeader(#[prop(static)] name: String) -> Element {
     ui! {
         view(style = StyleRules {
-            width: Some(px(CARD_W - 2.0 * PAD)),
+            width: Some(pct(100.0)),
             align_items: Some(AlignItems::FlexStart),
             ..Default::default()
         }) {
@@ -286,7 +286,7 @@ pub fn StickerPicker(on_pick: Option<Rc<dyn Fn(Sticker)>>) -> Element {
     };
     ui! {
         view(style = StyleRules {
-            width: Some(px(CARD_W)),
+            width: Some(px(crate::app::mobile::fit_width(CARD_W))),
             height: Some(px(CARD_H)),
             overflow: Some(Overflow::Hidden),
             ..crate::style_helpers::popover_panel()
