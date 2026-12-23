@@ -2281,6 +2281,14 @@ fn profile_fields_saved_on_the_settings_page_show_on_the_others_card(_app: &mut 
         "the saved display name is not on the chat database");
     assert_eq!(db_row(&format!("select bio from users where handle = {}", q(&a.handle))), about,
         "the saved about-me is not on the chat database");
+
+    // Both can be emptied: the username stands in for the name.
+    browser_a.app.test_id("profile-display-name").fill("");
+    browser_a.app.test_id("profile-about").fill("");
+    browser_a.app.test_id("profile-save").click();
+    let stored = format!("select display_name || '|' || bio from users where handle = {}", q(&a.handle));
+    assert!(eventually(10, || db_row(&stored) == format!("{}|", a.handle)),
+        "emptied profile fields are still on the chat database: {}", db_row(&stored));
 }
 
 #[robot_test(suites = idea_chat)]

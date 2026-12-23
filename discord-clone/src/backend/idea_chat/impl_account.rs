@@ -195,8 +195,8 @@ impl AccountApi for IdeaChatBackend {
     // `update_profile(display_name?, bio?)`: an empty RWND field means unset.
     async fn set_profile(display_name: String, about: String) -> Result<ProfileFields, ServerError> {
         let mut args = Vec::new();
-        args.push(client::arg(optional_text(display_name)));
-        args.push(client::arg(optional_text(about)));
+        args.push(client::arg(name_to_show(display_name, crate::auth::current_username())));
+        args.push(client::arg(about));
         match client::call_as::<User>("update_profile", args).await {
             Err(e) => Err(e),
             Ok(user) => Ok(ProfileFields {
@@ -436,13 +436,11 @@ pub(crate) fn shown_or_none(user: User) -> Option<String> {
     }
 }
 
-/// An empty RWND field means "unset" for the wire's `Option<String>`.
-fn optional_text(text: String) -> Option<String> {
-    if text.is_empty() {
-        None
-    } else {
-        Some(text)
-    }
+/// The display name to store for an account called `handle`. The server needs
+/// one, so an account without a name of its own has its handle there, which
+/// [`shown_or_none`] reads as none.
+fn name_to_show(display_name: String, handle: String) -> String {
+    if display_name.trim().is_empty() { handle } else { display_name }
 }
 
 /// A cosmetics choice maps to the wire's `set_cosmetics` semantics: `None`
@@ -510,9 +508,9 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_field_is_unset_on_the_wire() {
-        assert_eq!(optional_text("".to_string()), None);
-        assert_eq!(optional_text("hi".to_string()), Some("hi".to_string()));
+    fn an_emptied_display_name_gives_way_to_the_handle() {
+        assert_eq!(name_to_show(" ".to_string(), "nick".to_string()), "nick");
+        assert_eq!(name_to_show("Nick Jr".to_string(), "nick".to_string()), "Nick Jr");
     }
 
     #[test]
