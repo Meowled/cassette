@@ -531,9 +531,10 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // The backend's refusal from the last voice join attempt, painted under
     // the channel row in red (user-facing text, shown verbatim).
     let voice_error: Signal<Option<(i64, String)>> = signal(None);
-    // Which voice tile's per-person volume menu is open (keyed by the remote
-    // user id; one at a time, like the channel rows' `chan_menu`). LOCAL
-    // ONLY: the menu's controls write to this tab's call session alone.
+    // Whose volume menu is open, by user id: on their row under the voice
+    // channel, and on the tile with their video. LOCAL ONLY: the menu's
+    // controls write to this tab's call session alone.
+    let voice_row_menu: Signal<Option<i64>> = signal(None);
     let voice_tile_menu: Signal<Option<i64>> = signal(None);
     // The screen-share viewer (a big layer for watching remote shares): open flag and the picked sharers.
     let share_viewer_open: Signal<bool> = signal(false);
@@ -1386,6 +1387,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
         live_voice_roster: live_voice_roster.clone(),
         live_voice_rev: live_voice_rev.clone(),
         voice_error: voice_error.clone(),
+        voice_row_menu,
         voice_tile_menu: voice_tile_menu.clone(),
         share_viewer_open: share_viewer_open.clone(),
         share_dialog_open: share_dialog_open.clone(),

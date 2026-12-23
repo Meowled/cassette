@@ -50,8 +50,9 @@ pub(super) fn VoicePeople(
     viewer_open: Signal<bool>,
     #[prop(required)] watch: Signal<Vec<i64>>,
 ) -> Element {
+    let here = memo(move || joined.get().is_some_and(|(_, at)| i64::from(at) == channel));
     let senders = memo(move || {
-        let here = joined.get().is_some_and(|(_, at)| i64::from(at) == channel);
+        let here = here.get();
         people.with(|all| all.iter().filter(|p| here && p.camera).cloned().collect::<Vec<_>>())
     });
     ui! {
@@ -61,6 +62,7 @@ pub(super) fn VoicePeople(
                     VoicePerson(
                         who = CallPerson::new(channel, person.user_id, people, rev),
                         handle = person.username.clone(),
+                        here = here,
                         menu = row_menu,
                         viewer_open = viewer_open,
                         watch = watch,
@@ -89,11 +91,12 @@ pub(super) fn VoicePeople(
 ///
 /// A press on somebody who shares opens the large view on their screen, any
 /// other reaches the channel's row. A right click on somebody else opens their
-/// volume.
+/// volume while this tab is in the call with them (`here`).
 #[component]
 fn VoicePerson(
     #[prop(required)] who: CallPerson,
     #[prop(static)] handle: String,
+    #[prop(required)] here: Memo<bool>,
     #[prop(required)] menu: Signal<Option<i64>>,
     #[prop(required)] viewer_open: Signal<bool>,
     #[prop(required)] watch: Signal<Vec<i64>>,
@@ -142,7 +145,7 @@ fn VoicePerson(
             }
         }
         .on_touch(move |ev| {
-            if asks_for_menu(ev) && !me {
+            if asks_for_menu(ev) && !me && here.get() {
                 menu.set(if menu.get() == Some(who.user) { None } else { Some(who.user) });
                 return TouchResponse::CONSUMED;
             }

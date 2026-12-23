@@ -302,9 +302,7 @@ fn server_column(s: &ShellState, server: i64) -> Element {
 fn channel_list(s: &ShellState, server: i64) -> Element {
     // The microphone and deafen buttons' state (a voice row's own `muted` below is the CHANNEL's notification mute).
     let (mic_muted, mic_deafened) = (s.muted, s.deafened);
-    // Whose volume menu is open in the list of a voice channel's people: one at a time.
-    let voice_row_menu: Signal<Option<i64>> = signal(None);
-    let ShellState { active_live_channel, collapsed, dc_busy, dc_cid, dc_err, dc_is_category, dc_name, dc_open, gateway, joined_voice, live_chan_menu, live_channels, live_collapsed, live_mentioned, live_mention_rev, live_unread, live_unread_rev, live_voice_roster, live_voice_rev, notif_level, rc_busy, rc_cid, rc_err, rc_is_category, rc_name, rc_open, voice_error, voice_tile_menu, share_viewer_open, share_watch, voice_stage, .. } = s.clone();
+    let ShellState { active_live_channel, collapsed, dc_busy, dc_cid, dc_err, dc_is_category, dc_name, dc_open, gateway, joined_voice, live_chan_menu, live_channels, live_collapsed, live_mentioned, live_mention_rev, live_unread, live_unread_rev, live_voice_roster, live_voice_rev, notif_level, rc_busy, rc_cid, rc_err, rc_is_category, rc_name, rc_open, voice_error, voice_row_menu, voice_tile_menu, share_viewer_open, share_watch, voice_stage, .. } = s.clone();
     // The `collapsed` map is `Rc<RefCell<..>>` (not `Copy`, since `RefCell`
     // isn't `Copy`). The key and render closures are both `move`, so each
     // captures its own clone; the shared `RefCell` inside keeps them in sync.

@@ -7,9 +7,9 @@
 //!   one closes.
 //! - **Click outside.** While a dropdown-style popup (the composer's emoji
 //!   and GIF pickers, a message's "⋯" menu, the channel menu, the server
-//!   dropdown, a member's menu, the header search panel) is open, a
-//!   transparent full-window layer sits under it and any press on that layer
-//!   closes it. Those popups carry `POPUP_Z` so they paint above the layer.
+//!   dropdown, a member's menu, somebody's volume in a call, the header search
+//!   panel) is open, a transparent full-window layer sits under it and any
+//!   press on that layer closes it. Those popups carry `POPUP_Z` so they paint above the layer.
 //!   Overlays with their own backdrop (the reaction picker, the pinned panel,
 //!   the profile card) close themselves on an outside press.
 //! - **Escape** closes the open popup, or else the open dialog or settings
@@ -83,7 +83,7 @@ pub(super) fn opt<T: Clone + PartialEq + 'static>(s: Signal<Option<T>>) -> Entry
 /// The dropdown-style popups the click-outside layer closes (one press on the
 /// layer closes all open ones).
 fn dropdowns(s: &ShellState) -> Rc<Vec<Entry>> {
-    let ShellState { emoji_open, gif_open, msg_menu, live_chan_menu, server_menu_open, live_member_menu, status_menu, search_results, .. } = s.clone();
+    let ShellState { emoji_open, gif_open, msg_menu, live_chan_menu, server_menu_open, live_member_menu, status_menu, search_results, voice_row_menu, voice_tile_menu, .. } = s.clone();
     Rc::new(vec![
         flag(emoji_open),
         flag(gif_open),
@@ -92,6 +92,8 @@ fn dropdowns(s: &ShellState) -> Rc<Vec<Entry>> {
         flag(server_menu_open),
         opt(live_member_menu),
         flag(status_menu),
+        opt(voice_row_menu),
+        opt(voice_tile_menu),
         // The header search panel: open while it holds results.
         opt(search_results),
     ])

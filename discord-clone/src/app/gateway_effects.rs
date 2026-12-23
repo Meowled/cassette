@@ -79,8 +79,8 @@ pub(super) fn build(s: &ShellState) -> Element {
     // closure owns them, mirroring `presence_buf` / `presence_rev` above.
     // Voice rosters: the backend pushes `WsServerMsg::VoiceRoster` whole-list
     // frames for a channel on every join/leave (and with the initial state on
-    // connect). Record the list per channel and bump `live_voice_rev`, the
-    // sidebar key that redraws the connected names under the voice rows.
+    // connect). Record the list per channel and bump `live_voice_rev`, which
+    // everything that shows the people of a call follows.
     let voice_roster_buf = live_voice_roster.clone();
     let voice_rev_sig = live_voice_rev.clone();
     let joined_voice_sig = joined_voice.clone();
@@ -699,6 +699,13 @@ pub(super) fn build(s: &ShellState) -> Element {
                 let still_in = entries.into_iter().any(|u| u.user_id == me_uid);
                 voice_roster_buf.borrow_mut().insert(*channel_id, entries.clone());
                 voice_rev_sig.set(voice_rev_sig.get() + 1);
+                // Somebody who left takes their open volume menu with them.
+                for menu in [shell.voice_row_menu, shell.voice_tile_menu] {
+                    let roster = voice_roster_buf.borrow();
+                    if menu.peek().is_some_and(|id| !roster.values().flatten().any(|u| u.user_id == id)) {
+                        menu.set(None);
+                    }
+                }
                 match joined_voice_sig.get() {
                     Some((_, ch)) if (ch as i64) == *channel_id && !still_in =>
                         joined_voice_sig.set(None),

@@ -47,6 +47,9 @@ pub(super) struct ShellState {
     pub(super) live_voice_roster: Rc<RefCell<HashMap<i64, Vec<discord_server::voice::VoiceUser>>>>,
     pub(super) live_voice_rev: Signal<u32>,
     pub(super) voice_error: Signal<Option<(i64, String)>>,
+    /// Whose volume is open: on their row in the list of a voice channel, and
+    /// on the tile with their video.
+    pub(super) voice_row_menu: Signal<Option<i64>>,
     pub(super) voice_tile_menu: Signal<Option<i64>>,
     pub(super) share_viewer_open: Signal<bool>,
     pub(super) share_dialog_open: Signal<bool>,
