@@ -40,6 +40,7 @@ use crate::dms::Dm;
 use crate::connection_bar::ConnectionBar;
 use crate::count_badge::CountBadge;
 use crate::gif_picker::{GifPicker, gif_button};
+use crate::hint::{Hint, HintPlace};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::message_scroller::{Follow, MessageScroller};
 use crate::missing_messages::MissingMessages;
@@ -579,29 +580,14 @@ fn live_dm_list(
                 overflow: Some(Overflow::Hidden),
                 ..Default::default()
             }) {
-                // Empty DM list: a message glyph + one line, so the column
-                // points at the search field above rather than going blank.
                 if !loaded.get() {
                     Skeleton(kind = SkeletonKind::Directs)
                 } else if live_dms.get().is_empty() {
-                    view(style = StyleRules {
-                        width: Some(px(56.0)),
-                        height: Some(px(56.0)),
-                        align_items: Some(AlignItems::Center),
-                        justify_content: Some(JustifyContent::Center),
-                        margin_top: Some(px(16.0)),
-                        ..Default::default()
-                    }) {
-                        runtime_core::icon(icons_lucide::MESSAGE_CIRCLE)
-                            .color(move || theme::live(theme::TEXT_MUTED))
-                            .size(28.0)
-                    }
-                    text(style = StyleRules {
-                        margin_top: Some(px(12.0)),
-                        font_size: Some(px(14.0)),
-                        color: Some(col(theme::TEXT_MUTED)),
-                        ..Default::default()
-                    }) { "No direct messages yet — search or start one above.".to_string() }
+                    Hint(
+                        text = "No direct messages yet. Find somebody above to start one.",
+                        glyph = Some(icons_lucide::MESSAGE_CIRCLE),
+                        place = HintPlace::Top,
+                    )
                 }
                 scroll_view(style = StyleRules {
                     flex_grow: Some(grow(1.0)),
@@ -801,7 +787,7 @@ fn live_dm_conversation(
                     TypingIndicator(conversation = active)
                     DmComposer(active = active, follow = follow.clone())
                 } else {
-                    DmHint(text = "Select a conversation", glyph = Some(icons_lucide::MESSAGE_CIRCLE))
+                    Hint(text = "Select a conversation", glyph = Some(icons_lucide::MESSAGE_CIRCLE))
                 }
             }
             side_panel
@@ -829,7 +815,7 @@ fn DmMessages(
                 }
             }
         }} else if pages.get().here {
-            DmHint(text = "No messages yet")
+            Hint(text = "No messages yet")
         } else {
             view(style = StyleRules { position: Some(Position::Relative), flex_grow: Some(grow(1.0)), ..Default::default() }) {
                 Skeleton(kind = SkeletonKind::Messages)
@@ -842,36 +828,6 @@ fn DmMessages(
 fn other_person(dm: &Dm) -> Option<(i64, String)> {
     let me = current_user_id();
     dm.participants.iter().find(|p| !dm.is_group && p.user_id != me).map(|p| (p.user_id, p.username.clone()))
-}
-
-/// A muted line in the middle of the pane, under an optional icon.
-#[component]
-fn DmHint(#[prop(static)] text: &'static str, #[prop(static)] glyph: Option<runtime_core::IconData>) -> Element {
-    ui! {
-        view(style = StyleRules {
-            flex_grow: Some(grow(1.0)),
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::Center),
-            ..Default::default()
-        }) {
-            if let Some(glyph) = glyph {
-                view(style = StyleRules {
-                    width: Some(px(56.0)),
-                    height: Some(px(56.0)),
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::Center),
-                    ..Default::default()
-                }) {
-                    icon(glyph).color(move || theme::live(theme::TEXT_MUTED)).size(28.0)
-                }
-            }
-            text(style = StyleRules {
-                font_size: Some(px(14.0)),
-                color: Some(col(theme::TEXT_MUTED)),
-                ..Default::default()
-            }) { text }
-        }
-    }
 }
 
 /// The bar over a conversation: its title, and for a group the member count and

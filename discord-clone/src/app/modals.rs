@@ -178,14 +178,10 @@ pub(super) fn build(s: &ShellState) -> ModalsParts {
         }
     });
     // The create modal's secondary "Have an invite already? Join a Server"
-    // link hands the Join flow to this caller: per-open resets (code, result,
-    // error, busy) then open the join overlay.
-    let create_on_join = Press::from(move || {
-        join_code.set(String::new());
-        join_result.set(None);
-        join_error.set(String::new());
-        join_busy.set(false);
-        join_open.set(true);
+    // link hands the Join flow to this caller.
+    let create_on_join = Press::from({
+        let shell = s.clone();
+        move || shell.ask_invite()
     });
     let create_el = ui! {
         if create_open.get() {

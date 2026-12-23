@@ -119,6 +119,8 @@ mod staged_files;
 mod missing_messages;
 #[path = "components/skeleton.rs"]
 mod skeleton;
+#[path = "components/hint.rs"]
+mod hint;
 #[path = "components/message_action_bar.rs"]
 mod message_action_bar;
 #[path = "components/count_badge.rs"]

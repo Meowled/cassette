@@ -2,9 +2,11 @@
 //! through `ShellState`; returns the elements the final layout places.
 
 use crate::count_badge::CountBadge;
+use crate::hint::Hint;
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::menu::MenuItem;
 use crate::skeleton::{Skeleton, SkeletonKind};
+use crate::text_button::{ButtonKind, TextButton};
 use crate::theme;
 use super::*;
 use super::voice_people::VoicePeople;
@@ -95,57 +97,30 @@ fn empty_note() -> StyleRules {
     }
 }
 
-/// The sidebar while no server is open: a call to create or join one, which
-/// opens the dialog behind the rail's green button.
+/// The sidebar of somebody who is in no server.
 fn no_server(s: &ShellState) -> Element {
-    let ShellState { create_busy, create_error, create_name, create_open, .. } = s.clone();
+    let (create, join) = (s.clone(), s.clone());
     ui! {
-        view(style = StyleRules {
-            flex_grow: Some(grow(1.0)),
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::Center),
-            padding_top: Some(px(16.0)),
-            ..Default::default()
-        }, test_id = "sidebar-no-servers") {
-            view(style = StyleRules {
-                width: Some(px(48.0)),
-                height: Some(px(48.0)),
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
-                background: Some(col(BG_SIDEBAR)),
-                // Never squeezed: the heading wraps beside it.
-                flex_shrink: Some(grow(0.0)),
-                ..rounded(24.0)
-            }) {
-                icon(PLUS).color(|| theme::live(theme::SUCCESS)).size(20.0)
-            }
-            // The heading wraps inside the drawer (and shrinks to
-            // the space beside the icon) instead of clipping
-            // mid-phrase at the right edge.
-            text(style = StyleRules {
-                flex_shrink: Some(grow(1.0)),
-                min_width: Some(px(0.0)),
-                ..empty_note()
-            }) {
-                "No server selected — create or join one to get started.".to_string()
-            }
+        Hint(text = "You are not in a server yet.") {
+            TextButton(
+                test_id = "sidebar-create-server",
+                label = "Create a Server",
+                on_press = move || create.ask_new_server(),
+            )
+            TextButton(
+                test_id = "sidebar-join-server",
+                label = "Join a Server",
+                kind = ButtonKind::Secondary,
+                on_press = move || join.ask_invite(),
+            )
         }
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
-                create_name.set(String::new());
-                create_error.set(String::new());
-                create_busy.set(false);
-                create_open.set(true);
-            }
-            TouchResponse::CONSUMED
-        })
     }
 }
 
 /// An open server: its name with its menu, the phone's search field, and the
 /// channels, which scroll.
 fn server_column(s: &ShellState, server: i64) -> Element {
-    let ShellState { active_live_server, cc_busy, cc_err, cc_kind, cc_name, cc_open, invite_created, invite_err, invite_expiry, invite_mode, live_channels, live_mentioned, live_mention_rev, live_servers, live_unread, live_unread_rev, server_menu_open, ss_add_user_id, ss_busy, ss_err, ss_icon, ss_name, ss_open, ss_owner, .. } = s.clone();
+    let ShellState { active_live_server, invite_created, invite_err, invite_expiry, invite_mode, live_channels, live_mentioned, live_mention_rev, live_servers, live_unread, live_unread_rev, server_menu_open, ss_add_user_id, ss_busy, ss_err, ss_icon, ss_name, ss_open, ss_owner, .. } = s.clone();
     let header_style = StyleRules {
         position: Some(Position::Relative),
         padding_top: Some(px(14.0)),
@@ -204,12 +179,9 @@ fn server_column(s: &ShellState, server: i64) -> Element {
             ss_err.set(String::new());
             ss_open.set(true);
         }),
-        Rc::new(move |kind: &str| {
-            cc_name.set(String::new());
-            cc_kind.set(kind.to_string());
-            cc_busy.set(false);
-            cc_err.set(String::new());
-            cc_open.set(true);
+        Rc::new({
+            let shell = s.clone();
+            move |kind: &str| shell.ask_new_channel(kind)
         }),
         server_header_ref,
     );

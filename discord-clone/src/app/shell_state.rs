@@ -250,6 +250,33 @@ pub(super) fn open_channel(s: &ShellState, sid: i64, channel_id: i64) {
 pub(crate) type PresenceRole = Rc<dyn Fn(i64) -> &'static str>;
 
 impl ShellState {
+    /// Open the dialog that creates a server.
+    pub(super) fn ask_new_server(&self) {
+        self.create_name.set(String::new());
+        self.create_error.set(String::new());
+        self.create_busy.set(false);
+        self.create_open.set(true);
+    }
+
+    /// Open the dialog that takes an invite to a server.
+    pub(super) fn ask_invite(&self) {
+        self.join_code.set(String::new());
+        self.join_result.set(None);
+        self.join_error.set(String::new());
+        self.join_busy.set(false);
+        self.join_open.set(true);
+    }
+
+    /// Open the dialog that adds a channel (`kind` "text" or "voice") or a
+    /// "category" to the open server.
+    pub(super) fn ask_new_channel(&self, kind: &str) {
+        self.cc_name.set(String::new());
+        self.cc_kind.set(kind.to_string());
+        self.cc_busy.set(false);
+        self.cc_err.set(String::new());
+        self.cc_open.set(true);
+    }
+
     /// See [`PresenceRole`].
     pub(super) fn presence_role(&self) -> PresenceRole {
         let (presence, rev) = (self.live_presence.clone(), self.live_presence_rev);

@@ -21,7 +21,7 @@ pub(super) struct RailParts {
 }
 
 pub(super) fn build(s: &ShellState) -> RailParts {
-    let ShellState { active_live_server, create_busy, create_error, create_name, create_open, friends_snap, gateway, live_dm_active, live_dm_mode, live_dms, live_servers, loaded, rail_unread, .. } = s.clone();
+    let ShellState { active_live_server, friends_snap, gateway, live_dm_active, live_dm_mode, live_dms, live_servers, loaded, rail_unread, .. } = s.clone();
     // Owned copy for the tile handlers: the rail lambdas must be `'static`,
     // so they capture this clone (never the `s` reference) and hand it to
     // `enter_live_server` when a tile is tapped.
@@ -164,25 +164,15 @@ pub(super) fn build(s: &ShellState) -> RailParts {
     );
 
     let rail_actions = {
-        let plus_create_open = create_open.clone();
-        let plus_name = create_name.clone();
-        let plus_error = create_error.clone();
-        let plus_busy = create_busy.clone();
+        let shell = s.clone();
         let add_hovered = signal(false);
         ui! {
-            // Add a Server: reset the per-open state (name, inline error,
-            // busy) and open the create modal.
             RailTile(
                 test_id = "rail-create-server",
                 label = "Add a Server",
                 fill = RailFill::Success,
                 hovered = add_hovered,
-                on_press = move || {
-                    plus_name.set(String::new());
-                    plus_error.set(String::new());
-                    plus_busy.set(false);
-                    plus_create_open.set(true);
-                },
+                on_press = move || shell.ask_new_server(),
             ) {
                 icon(PLUS)
                     .color(move || theme::live(if add_hovered.get() { theme::TEXT_ON_ACCENT } else { theme::SUCCESS }))

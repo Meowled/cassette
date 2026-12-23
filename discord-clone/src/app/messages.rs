@@ -1,18 +1,23 @@
 //! `app_shell` section, split out of `app.rs`. Reads the shared state
 //! through `ShellState`; returns the elements the final layout places.
 
+use crate::hint::{Hint, HintPlace};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::skeleton::{Skeleton, SkeletonKind};
+use crate::text_button::TextButton;
 use crate::theme;
 use crate::unsent_message::UnsentMessage;
 use super::*;
-use runtime_core::rx;
+use discord_server::permissions::Permissions;
+use icons_lucide::MESSAGES_SQUARE;
+use runtime_core::{component, rx};
 
 pub(super) struct MessagesParts {
     pub(super) header: Element,
     pub(super) sent_messages: Element,
-    /// Over the list while the channel's messages are on their way.
-    pub(super) coming: Element,
+    /// Over the list while the channel's messages are on their way, or no
+    /// channel is open.
+    pub(super) instead: Element,
     pub(super) typing_row: Element,
     pub(super) unread_bar: Element,
     pub(super) reconnect_refill: Element,
@@ -517,50 +522,16 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
             if *feed == Feed::Empty {
                 return welcome_block(name);
             }
-            if *feed == Feed::Coming {
-                return runtime_core::fragment(Vec::new());
-            }
-            ui! {
-                view(style = StyleRules {
-                    flex_grow: Some(grow(1.0)),
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::Center),
-                    padding_top: Some(px(24.0)),
-                    ..Default::default()
-                }) {
-                    // "no servers yet" gets a call to action, not just a
-                    // muted sentence: a plus-disc icon matching the rail's
-                    // green add-server button.
-                    view(style = StyleRules {
-                        width: Some(px(48.0)),
-                        height: Some(px(48.0)),
-                        align_items: Some(AlignItems::Center),
-                        justify_content: Some(JustifyContent::Center),
-                        background: Some(col(theme::BG_INPUT)),
-                        ..rounded(24.0)
-                    }) {
-                        icon(PLUS).color(|| theme::live(theme::SUCCESS)).size(22.0)
-                    }
-                    view(style = StyleRules {
-                        margin_top: Some(px(12.0)),
-                        align_items: Some(AlignItems::Center),
-                        justify_content: Some(JustifyContent::Center),
-                        ..Default::default()
-                    }) {
-                        text(style = StyleRules {
-                            font_size: Some(px(14.0)),
-                            color: Some(col(TEXT_MUTED)),
-                            ..Default::default()
-                        }) { "Create or join a server to start messaging.".to_string() }
-                    }
-                }
-            }
+            runtime_core::fragment(Vec::new())
         },
     );
 
-    let coming = ui! {
-        if feed.get() == Feed::Coming {
-            Skeleton(kind = SkeletonKind::Messages)
+    let shell = s.clone();
+    let instead = ui! {
+        match feed.get() {
+            Feed::Coming => { Skeleton(kind = SkeletonKind::Messages) },
+            Feed::NoChannel => { NoChannel(shell = shell.clone()) },
+            Feed::Empty | Feed::Rows => {}
         }
     };
 
@@ -677,7 +648,44 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
         },
     );
 
-    MessagesParts { header, sent_messages, coming, typing_row, unread_bar, reconnect_refill }
+    MessagesParts { header, sent_messages, instead, typing_row, unread_bar, reconnect_refill }
+}
+
+/// In place of the messages while no channel is open: why there is none, and
+/// for those who may, the button that makes one.
+#[component]
+fn NoChannel(#[prop(required)] shell: ShellState) -> Element {
+    let server = shell.active_live_server;
+    ui! {
+        match (server.get().is_some(), crate::mentions::can(Permissions::MANAGE_CHANNELS)) {
+            (false, _) => {
+                Hint(
+                    text = "Create or join a server to start messaging.",
+                    glyph = Some(MESSAGES_SQUARE),
+                    place = HintPlace::Over,
+                )
+            },
+            (true, true) => {{
+                let shell = shell.clone();
+                ui! {
+                    Hint(text = "This server has no text channels yet.", glyph = Some(HASH), place = HintPlace::Over) {
+                        TextButton(
+                            test_id = "pane-create-channel",
+                            label = "Create a Channel",
+                            on_press = move || shell.ask_new_channel("text"),
+                        )
+                    }
+                }
+            }},
+            (true, false) => {
+                Hint(
+                    text = "This server has no text channel that you can open.",
+                    glyph = Some(HASH),
+                    place = HintPlace::Over,
+                )
+            }
+        }
+    }
 }
 
 /// What the message pane shows.

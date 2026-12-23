@@ -20,6 +20,7 @@ use crate::avatar_chip::avatar_chip;
 use crate::backend::FriendList;
 use crate::controls::on_enter;
 use crate::count_badge::CountBadge;
+use crate::hint::Hint;
 use crate::icon_button::{IconButton, IconButtonSize, Press};
 use crate::live_dm_view::is_user_menu_press;
 use crate::presence_dot::{presence_status_role, PresenceDot};
@@ -29,7 +30,7 @@ use crate::styles::{
     AddFriendBox, AddFriendBoxMood, AddFriendForm, AddFriendLine, AddFriendLineTone, AddFriendTitle,
     FriendHandle, FriendLineBox, FriendName, FriendNameLine, FriendRule, FriendStatus, FriendTexts, FriendsBar,
     FriendsBody, FriendsDivider, FriendsEntryBox, FriendsEntryBoxFill, FriendsEntryText, FriendsEntryTextTone,
-    FriendsHeading, FriendsHint, FriendsHintText, FriendsListBox, FriendsPane, FriendsScroll, FriendsSearch,
+    FriendsHeading, FriendsListBox, FriendsPane, FriendsScroll, FriendsSearch,
     FriendsTabBox, FriendsTabBoxFill, FriendsTabText, FriendsTabTextTone, FriendsTitle, RowActions, RowActionsReady, RowFace,
 };
 use crate::text_button::{ButtonKind, ButtonSize, TextButton};
@@ -286,10 +287,10 @@ fn FriendsList(#[prop(required)] page: Friends) -> Element {
             )
         })
     };
-    let hint = move || {
+    let hint = memo(move || {
         let typed = query.get().trim().to_string();
         if typed.is_empty() { tab.get().empty_hint().to_string() } else { format!("Nobody here is called \u{201c}{typed}\u{201d}.") }
-    };
+    });
     ui! {
         view(style = FriendsBody()) {
             view(style = FriendsSearch()) {
@@ -316,10 +317,7 @@ fn FriendsList(#[prop(required)] page: Friends) -> Element {
                 let page = page.clone();
                 ui! {
                     if people.get().is_empty() {
-                        view(style = FriendsHint()) {
-                            icon(USERS).color(|| theme::live(theme::TEXT_MUTED)).size(40.0)
-                            text(style = FriendsHintText()) { hint }
-                        }
+                        Hint(text = hint, glyph = Some(USERS))
                     } else {{
                         let page = page.clone();
                         ui! { FriendLines(people = people, page = page) }

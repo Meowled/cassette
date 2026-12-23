@@ -1805,29 +1805,6 @@ stylesheet! {
 }
 
 stylesheet! {
-    /// In place of a list with nobody in it.
-    pub FriendsHint<()> {
-        base(_t) {
-            flex_grow: 1.0,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            gap: LINE_GAP,
-            padding: LIST_EDGE,
-        }
-    }
-}
-
-stylesheet! {
-    pub FriendsHintText<()> {
-        base(_t) {
-            font_size: LINE_NAME_PX,
-            text_align: TextAlign::Center,
-            color: col(theme::TEXT_MUTED),
-        }
-    }
-}
-
-stylesheet! {
     /// The line over each row of the friends page.
     pub FriendRule<()> {
         base(_t) {
@@ -2697,6 +2674,57 @@ stylesheet! {
         base(_t) {
             font_size: 14.0,
             color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
+stylesheet! {
+    /// See `Hint`. In the `middle` of the room its pane has left, at the `top`
+    /// of it, or `over` a list that stays in the page.
+    pub HintBox<()> {
+        base(_t) {
+            align_items: AlignItems::Center,
+            gap: 12.0,
+            padding: 20.0,
+        }
+        variant place {
+            #[default]
+            middle(_t) {
+                flex_grow: 1.0,
+                justify_content: JustifyContent::Center,
+            }
+            top(_t) {}
+            over(_t) {
+                position: Position::Absolute,
+                left: 0.0,
+                right: 0.0,
+                top: 0.0,
+                bottom: 0.0,
+                justify_content: JustifyContent::Center,
+            }
+        }
+    }
+}
+
+stylesheet! {
+    pub HintText<()> {
+        base(_t) {
+            max_width: 420.0,
+            font_size: 15.0,
+            line_height: 20.0,
+            text_align: TextAlign::Center,
+            color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
+stylesheet! {
+    /// A hint's buttons, one under the other and equally wide.
+    pub HintActions<()> {
+        base(_t) {
+            width: Length::pct(100.0),
+            max_width: 220.0,
+            gap: 8.0,
         }
     }
 }
