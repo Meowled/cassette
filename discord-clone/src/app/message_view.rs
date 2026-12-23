@@ -549,7 +549,12 @@ pub enum BodyPiece {
     CustomEmoji(i64, String),
     Text(bool, String),
     Mention(discord_server::server_roles::MentionSeg),
+    /// The space between two of the others.
+    Gap,
 }
+
+/// How wide a space is in body text.
+const BODY_GAP_PX: f32 = 4.0;
 
 /// One inline piece rendered inside the body's flow view.
 pub(super) fn message_body_piece(piece: &BodyPiece, emoji_size: crate::styles::BodyTextSize, custom_px: f32) -> Element {
@@ -568,7 +573,38 @@ pub(super) fn message_body_piece(piece: &BodyPiece, emoji_size: crate::styles::B
             text(style = crate::styles::BodyText().size(if *is_emoji { emoji_size } else { crate::styles::BodyTextSize::Text })) { t.clone() }
         },
         BodyPiece::Mention(seg) => mention_pill(seg.clone()),
+        BodyPiece::Gap => ui! { view(style = StyleRules { width: Some(px(BODY_GAP_PX)), ..Default::default() }) },
     }
+}
+
+/// Every piece is laid out by itself, which drops the spaces at its ends.
+/// Those between two pieces become pieces of their own.
+fn keep_gaps(pieces: Vec<BodyPiece>) -> Vec<BodyPiece> {
+    fn gap(out: &mut Vec<BodyPiece>) {
+        if !matches!(out.last(), None | Some(BodyPiece::Gap)) {
+            out.push(BodyPiece::Gap);
+        }
+    }
+    let count = pieces.len();
+    let mut out = Vec::new();
+    for (i, piece) in pieces.into_iter().enumerate() {
+        match piece {
+            BodyPiece::Text(is_emoji, text) if count > 1 => {
+                if text.starts_with(char::is_whitespace) {
+                    gap(&mut out);
+                }
+                let words = text.trim();
+                if !words.is_empty() {
+                    out.push(BodyPiece::Text(is_emoji, words.to_string()));
+                }
+                if text.ends_with(char::is_whitespace) && i + 1 < count {
+                    gap(&mut out);
+                }
+            }
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 /// Splits a plain (non-Markdown) body into the lines it renders as: every
@@ -647,7 +683,7 @@ fn plain_body_pieces(text: &str) -> Vec<BodyPiece> {
         // Empty body: render an empty string (keeps the row shape stable).
         runs.push((false, String::new()));
     }
-    runs
+    let pieces = runs
         .iter()
         .flat_map(|(is_spoiler, text)| -> Vec<BodyPiece> {
             if *is_spoiler {
@@ -681,7 +717,8 @@ fn plain_body_pieces(text: &str) -> Vec<BodyPiece> {
                     .collect()
             }
         })
-        .collect()
+        .collect();
+    keep_gaps(pieces)
 }
 
 /// One line of body text measures 17px as rendered — font-size 15 with the
@@ -814,6 +851,35 @@ pub(super) fn message_body(body: &str) -> Element {
 #[cfg(test)]
 mod plain_line_tests {
     include!("plain_line_tests.rs");
+}
+
+#[cfg(test)]
+mod body_piece_tests {
+    use super::{plain_body_pieces, BodyPiece};
+
+    fn pieces(text: &str) -> Vec<String> {
+        let shown = |piece: &BodyPiece| match piece {
+            BodyPiece::Text(_, text) => text.clone(),
+            BodyPiece::Spoiler(text) => format!("||{text}||"),
+            BodyPiece::Gap => " ".to_string(),
+            BodyPiece::CustomEmoji(..) | BodyPiece::Mention(_) => "?".to_string(),
+        };
+        plain_body_pieces(text).iter().map(shown).collect()
+    }
+
+    #[test]
+    fn a_space_between_two_pieces_stays() {
+        assert_eq!(pieces("hi 👋 there"), ["hi", " ", "👋", " ", "there"]);
+        assert_eq!(pieces("see ||this|| now"), ["see", " ", "||this||", " ", "now"]);
+        assert_eq!(pieces("👋  👋"), ["👋", " ", "👋"]);
+    }
+
+    #[test]
+    fn no_space_appears_where_there_was_none() {
+        assert_eq!(pieces("(👋)"), ["(", "👋", ")"]);
+        assert_eq!(pieces(" 👋"), ["👋"]);
+        assert_eq!(pieces("one two"), ["one two"]);
+    }
 }
 
 #[cfg(test)]
