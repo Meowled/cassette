@@ -7,10 +7,11 @@
 //!   one closes.
 //! - **Click outside.** While a dropdown-style popup (the pickers over a
 //!   message box, a message's "⋯" menu, the channel menu, the server
-//!   dropdown, somebody's volume in a call, the header search panel) is open, a transparent full-window layer sits under it and any
+//!   dropdown, somebody's volume in a call, the header search panel, the
+//!   pinned messages) is open, a transparent full-window layer sits under it and any
 //!   press on that layer closes it. Those popups carry `POPUP_Z` so they paint above the layer.
-//!   Overlays with their own backdrop (the reaction picker, the pinned panel,
-//!   the profile card) close themselves on an outside press.
+//!   Overlays with their own backdrop (the reaction picker, the profile card)
+//!   close themselves on an outside press.
 //! - **Escape** closes the open popup, or else the open dialog or settings
 //!   screen.
 //!
@@ -82,12 +83,13 @@ pub(super) fn opt<T: Clone + PartialEq + 'static>(s: Signal<Option<T>>) -> Entry
 /// The dropdown-style popups the click-outside layer closes (one press on the
 /// layer closes all open ones).
 fn dropdowns(s: &ShellState) -> Rc<Vec<Entry>> {
-    let ShellState { message_picker, direct_picker, msg_menu, live_chan_menu, server_menu_open, status_menu, search_results, voice_row_menu, voice_tile_menu, .. } = s.clone();
+    let ShellState { message_picker, direct_picker, msg_menu, live_chan_menu, pins_open, server_menu_open, status_menu, search_results, voice_row_menu, voice_tile_menu, .. } = s.clone();
     Rc::new(vec![
         opt(message_picker),
         opt(direct_picker),
         opt(msg_menu),
         opt(live_chan_menu),
+        flag(pins_open),
         flag(server_menu_open),
         flag(status_menu),
         opt(voice_row_menu),
@@ -97,12 +99,12 @@ fn dropdowns(s: &ShellState) -> Rc<Vec<Entry>> {
     ])
 }
 
-/// Every popup — the dropdown-style ones plus the picker, the pinned panel and
-/// the user popup. The one-at-a-time set: when one opens, the others close.
+/// Every popup — the dropdown-style ones plus the picker and the user popup.
+/// The one-at-a-time set: when one opens, the others close.
 fn popups(s: &ShellState) -> Rc<Vec<Entry>> {
-    let ShellState { picker, pinned_panel_open, user_popup, .. } = s.clone();
+    let ShellState { picker, user_popup, .. } = s.clone();
     let dropdowns = dropdowns(s);
-    Rc::new(dropdowns.iter().cloned().chain([opt(picker), flag(pinned_panel_open), opt(user_popup)]).collect())
+    Rc::new(dropdowns.iter().cloned().chain([opt(picker), opt(user_popup)]).collect())
 }
 
 /// Dialogs and full-screen panes Escape closes when no popup is open.

@@ -114,6 +114,7 @@ mod voice_call;
 mod voice_people;
 mod voice_strip;
 mod messages;
+mod pinned;
 pub(crate) mod dm_history;
 pub(crate) mod drafts;
 pub(crate) mod outbox;
@@ -741,18 +742,9 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // and by the preview bar's "×". Kept separate from `reply_ctx` (the display
     // author + snippet) so the server needs only the id, not the display text.
     let reply_target: Signal<Option<i64>> = signal(None);
-    // Pinned-messages panel state (LIVE / backend). `pinned_panel_open` is the
-    // full-screen overlay's show flag; `pinned_messages` the fetched list;
-    // `pinned_count` the header badge value; `pinned_revision` the rebuild
-    // trigger (bumped after every list/count mutation); `pinned_error` a
-    // rejection surfaced in the panel body. The header pin icon opens the
-    // panel and fetches the list; each row's Unpin button updates the count
-    // and list (and bumps `pinned_revision`) after a backend round trip.
-    let pinned_panel_open: Signal<bool> = signal(false);
-    let pinned_messages: Signal<Vec<crate::pins::PinnedMessage>> = signal(Vec::new());
-    let pinned_count: Signal<i64> = signal(0);
-    let pinned_revision: Signal<u32> = signal(0);
-    let pinned_error: Signal<String> = signal(String::new());
+    // The open channel's pinned messages (see `pinned`).
+    let pins_open: Signal<bool> = signal(false);
+    let pin_counts: pinned::PinCounts = signal(HashMap::new());
 
     // --- direct messages ----------------------------------------------------
     // `live_dm_mode` opens them (see `directs`). `live_dms` is the list of
@@ -902,7 +894,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
             || profile_mode.get()
             || shortcuts_mode.get()
             || live_invite_mode.get()
-            || pinned_panel_open.get()
             || share_viewer_open.get()
             || mobile::hidden(mobile::Pane::Chat);
         if covered {
@@ -1012,11 +1003,8 @@ fn app_shell(authed: Signal<bool>) -> Element {
         on_screen,
         pending_attachment: pending_attachment.clone(),
         picker: picker.clone(),
-        pinned_count: pinned_count.clone(),
-        pinned_error: pinned_error.clone(),
-        pinned_messages: pinned_messages.clone(),
-        pinned_panel_open: pinned_panel_open.clone(),
-        pinned_revision: pinned_revision.clone(),
+        pin_counts,
+        pins_open,
         profile_mode: profile_mode.clone(),
         rail_unread: rail_unread.clone(),
         unread_channel_server: unread_channel_server.clone(),
@@ -1046,6 +1034,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // `popups::msg_menu`.
     outbox::install(on_screen);
     typing::install(gateway);
+    pinned::install(&s);
     let popups::PopupsParts { catcher_el: popup_catcher_el, exclusive_el: popup_exclusive_el } = popups::build(&s);
 
     let gateway_incoming_effect = gateway_effects::build(&s);
@@ -1252,18 +1241,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
             // header's invite action; inert outside live mode (no entry point +
             // `active_live_server` is None on a mock server).
             live_invite_region
-            // "Pinned messages" panel (LIVE / backend): full-screen, paint-last
-            // (same idiom as `live_invite_region`).
-            // `pinned_panel_open` is set by the live header's pin icon; the
-            // panel lists the channel's real pinned rows (each with an Unpin
-            // button) and collapses to zero size while closed.
-            crate::pinned_messages_panel::pinned_messages_panel(
-                pinned_panel_open,
-                pinned_messages,
-                pinned_error,
-                pinned_count,
-                pinned_revision,
-            )
             // New messages and confirmations, over every full-screen page.
             Toasts()
             // Click-outside layer for open dropdowns, and the one-popup-at-a-

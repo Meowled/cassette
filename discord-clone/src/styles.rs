@@ -453,6 +453,116 @@ stylesheet! {
     }
 }
 
+/// The height of the title over the pinned messages, and the space around the
+/// messages. The button that unpins one stands in its corner, clear of the text.
+const PINS_HEAD_PX: f32 = 48.0;
+const PINS_PAD: f32 = 12.0;
+const PIN_CORNER: f32 = 6.0;
+const PIN_CLEAR: f32 = 24.0 + 2.0 * PIN_CORNER;
+
+stylesheet! {
+    /// Around the pin button in a channel's header. Its card opens under it.
+    pub PinsSlot<()> {
+        base(_t) { flex_shrink: 0.0 }
+    }
+}
+
+stylesheet! {
+    pub PinsHead<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::SpaceBetween,
+            height: PINS_HEAD_PX,
+            padding_left: ROW_PAD,
+            padding_right: PINS_PAD,
+        }
+    }
+}
+
+stylesheet! {
+    pub PinsTitle<()> {
+        base(_t) {
+            font_size: 16.0,
+            font_weight: FontWeight::SemiBold,
+            color: col(theme::TEXT_STRONG),
+        }
+    }
+}
+
+stylesheet! {
+    pub PinsList<()> {
+        base(_t) {
+            flex_shrink: 0.0,
+            gap: 8.0,
+            padding_horizontal: PINS_PAD,
+            padding_bottom: PINS_PAD,
+        }
+    }
+}
+
+stylesheet! {
+    pub PinLine<()> {
+        base(_t) {
+            position: Position::Relative,
+            flex_shrink: 0.0,
+        }
+    }
+}
+
+stylesheet! {
+    /// A pinned message. A press leads to it.
+    pub PinBody<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::FlexStart,
+            gap: 12.0,
+            padding_left: HIT_PAD_X,
+            padding_right: PIN_CLEAR,
+            padding_vertical: HIT_PAD_Y,
+            border_radius: 6.0,
+            background: col(theme::BG_PRIMARY),
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        state hovered(_t) { background: col(theme::BG_SELECTED) }
+    }
+}
+
+stylesheet! {
+    pub PinTexts<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_basis: 0.0,
+            min_width: 0.0,
+            gap: HIT_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    /// Who wrote it, and when.
+    pub PinWho<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
+            align_items: AlignItems::Center,
+            column_gap: 8.0,
+        }
+    }
+}
+
+stylesheet! {
+    pub PinRemove<()> {
+        base(_t) {
+            position: Position::Absolute,
+            top: PIN_CORNER,
+            right: PIN_CORNER,
+        }
+    }
+}
+
 stylesheet! {
     pub SearchHitText<()> {
         base(_t) { font_size: 14.0 }
@@ -3548,6 +3658,12 @@ stylesheet! {
                 gap: 10.0,
                 padding_horizontal: ROW_PAD,
                 padding_vertical: 8.0,
+            }
+            pin(_t) {
+                align_items: AlignItems::FlexStart,
+                gap: 12.0,
+                padding_horizontal: PINS_PAD + HIT_PAD_X,
+                padding_vertical: HIT_PAD_Y,
             }
         }
     }

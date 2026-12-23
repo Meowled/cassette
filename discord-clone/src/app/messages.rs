@@ -8,6 +8,7 @@ use crate::styles::{UnreadBar, UnreadBarAction, UnreadBarActionReach, UnreadBarT
 use crate::text_button::TextButton;
 use crate::theme;
 use crate::unsent_message::UnsentMessage;
+use super::pinned::Pins;
 use super::*;
 use discord_server::permissions::Permissions;
 use icons_lucide::MESSAGES_SQUARE;
@@ -62,7 +63,7 @@ fn members_button(members_pref: Signal<Option<bool>>, size: IconButtonSize) -> E
 }
 
 pub(super) fn build(s: &ShellState) -> MessagesParts {
-    let ShellState { active_live_channel, active_live_server, blocked_users, gateway, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_invite_mode, live_messages, live_servers, live_presence_rev, live_revision, loaded, member_panel_width, members_pref, picker, pinned_count, pinned_error, pinned_messages, pinned_panel_open, pinned_revision, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, blocked_users, gateway, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_invite_mode, live_messages, live_servers, live_presence_rev, live_revision, loaded, member_panel_width, members_pref, picker, pin_counts, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, .. } = s.clone();
     // --- main view -------------------------------------------------------
     let header_style = StyleRules {
         // At least as tall as the sidebar's header; the phone's two-line title
@@ -121,6 +122,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
         }
     });
     let on_jump_bar = on_jump.clone();
+    let shell = s.clone();
     let header = switch(
         move || {
             // The active live server's name rides in the key so a rename (the
@@ -130,13 +132,12 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                 live_servers.get().into_iter().find(|x| Some(x.id) == active_live_server.get()).map(|x| x.name).unwrap_or_default();
             (
                 active_live_channel.get(),
-                pinned_count.get(),
                 server_name,
                 mobile::is_phone(),
                 mobile::search_open(),
             )
         },
-        move |(live_cid, pinned_cnt, search_server_name, phone, searching): &(Option<i64>, i64, String, bool, bool)| {
+        move |(live_cid, search_server_name, phone, searching): &(Option<i64>, String, bool, bool)| {
             let header_style = header_style.clone();
             let hash_style = hash_style.clone();
             let title_style = title_style.clone();
@@ -166,31 +167,6 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                     .find(|c| c.id == live_id)
                     .map(|c| c.name.clone())
                     .unwrap_or_default();
-                let pin_count_label = if *pinned_cnt > 99 { "99+".to_string() } else { pinned_cnt.to_string() };
-                // Opens the "Pinned messages" panel and fetches this channel's
-                // pinned list and its count (the panel's Unpin buttons and the
-                // badge read the same signals the round trips update).
-                let open_pins = move || {
-                    pinned_panel_open.set(true);
-                    pinned_error.set(String::new());
-                    runtime_core::spawn_then_in(
-                        // Anchored on the app shell: the pin panel's list,
-                        // badge and error live there, and a changed count
-                        // rebuilds the header.
-                        &crate::app::shell_alive(),
-                        async move { (crate::backend::list_pinned(live_id).await, crate::backend::pinned_count(live_id).await) },
-                        move |(list, count)| {
-                            match list {
-                                Ok(list) => pinned_messages.set(list),
-                                Err(e) => pinned_error.set(e),
-                            }
-                            pinned_revision.set(pinned_revision.get() + 1);
-                            if let Ok(c) = count {
-                                pinned_count.set(c);
-                            }
-                        },
-                    );
-                };
                 // The live header early-returns here (before the mock server
                 // lookup at the bottom of this `switch` render, which would
                 // `unwrap()` a non-mock id and panic in live mode).
@@ -258,23 +234,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                         // Spacer: eats the row's remaining width so the pin /
                         // invite actions sit at the far right.
                         view(style = StyleRules { flex_grow: Some(grow(1.0)), ..Default::default() }) {}
-                        // `pinned_count` is folded into the `switch` key so the
-                        // badge follows an Unpin.
-                        IconButton(
-                            test_id = "pin-live",
-                            label = "Pinned Messages",
-                            glyph = PIN,
-                            open = pinned_panel_open,
-                            size = IconButtonSize::Large,
-                            side = ElementSide::Below,
-                            on_press = open_pins,
-                        ) {
-                            if *pinned_cnt > 0 {
-                                view(style = crate::styles::IconCount(), test_id = "pin-count-badge") {
-                                    text(style = crate::styles::IconCountText()) { pin_count_label }
-                                }
-                            }
-                        }
+                        Pins(shell = shell.clone(), channel = live_id, on_jump = on_jump.clone())
                         // Opens the live "Invite People" overlay, which mints a
                         // real invite for this live server. Hidden without
                         // Create Invite.
@@ -327,11 +287,6 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
     // its own copies (the action-bar wiring in `message_row_with_actions`).
     let reply_ctx_k = reply_ctx.clone();
     let reply_target_k = reply_target.clone();
-    // LIVE pin state cloned so the `sent_messages` closure can move its own
-    // copies into each live row's real "Pin message" handler.
-    let pinned_msgs_k = pinned_messages.clone();
-    let pinned_count_k = pinned_count.clone();
-    let pinned_rev_k = pinned_revision.clone();
     // The message list. `rows` turns the channel's buffer into plain row
     // data; the keyed `for` renders it. A row's key hashes everything it
     // shows, so a new message, an edit or a reaction rebuilds only the rows
@@ -474,9 +429,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
         picker,
         reply_ctx: reply_ctx_k,
         reply_target: reply_target_k,
-        pinned_messages: pinned_msgs_k,
-        pinned_count: pinned_count_k,
-        pinned_revision: pinned_rev_k,
+        pin_counts,
         reactions: reactions.clone(),
         revealed_blocked,
         popup_ctx,
@@ -727,9 +680,7 @@ struct RowCtx {
     picker: Signal<Option<MessageKey>>,
     reply_ctx: Signal<Option<(String, String)>>,
     reply_target: Signal<Option<i64>>,
-    pinned_messages: Signal<Vec<crate::pins::PinnedMessage>>,
-    pinned_count: Signal<i64>,
-    pinned_revision: Signal<u32>,
+    pin_counts: super::pinned::PinCounts,
     reactions: Rc<RefCell<super::reactions_ui::ReactionMap>>,
     revealed_blocked: Signal<Vec<i64>>,
     popup_ctx: user_popups::UserPopupCtx,
@@ -761,36 +712,8 @@ impl RowCtx {
     fn message(&self, m: &MsgRow) -> Element {
         let key = MessageKey::Live { id: m.id };
         let mid = m.id;
-        let (pin_msgs, pin_cnt, pin_rev) = (self.pinned_messages, self.pinned_count, self.pinned_revision);
-        let on_pin = Rc::new(move || {
-            runtime_core::spawn_then_in(
-                // Anchored on the app shell: the pin badge, list and revision
-                // live there, and this row's handler rebuilds.
-                &crate::app::shell_alive(),
-                async move {
-                    let res = crate::backend::pin_message(mid).await;
-                    let list = match &res {
-                        Ok(r) => Some(crate::backend::list_pinned(r.channel_id.clone()).await),
-                        Err(_) => None,
-                    };
-                    (res, list)
-                },
-                move |pinned| {
-                    let (res, list) = pinned;
-                    match res {
-                        Ok(res) => {
-                            crate::toast::done("Message pinned");
-                            pin_cnt.set(res.pinned_count);
-                            if let Some(Ok(rows)) = list {
-                                pin_msgs.set(rows);
-                            }
-                        }
-                        Err(e) => crate::toast::failed(e),
-                    }
-                    pin_rev.set(pin_rev.get() + 1);
-                },
-            );
-        });
+        let pin_counts = self.pin_counts;
+        let on_pin = Rc::new(move || super::pinned::pin(mid, pin_counts));
         let row = live_edit_row(
             m.id,
             m.author.as_str(),

@@ -93,11 +93,9 @@ pub(super) struct ShellState {
     pub(super) on_screen: Memo<Option<i64>>,
     pub(super) pending_attachment: Signal<Vec<StagedFile>>,
     pub(super) picker: Signal<Option<MessageKey>>,
-    pub(super) pinned_count: Signal<i64>,
-    pub(super) pinned_error: Signal<String>,
-    pub(super) pinned_messages: Signal<Vec<crate::pins::PinnedMessage>>,
-    pub(super) pinned_panel_open: Signal<bool>,
-    pub(super) pinned_revision: Signal<u32>,
+    pub(super) pin_counts: super::pinned::PinCounts,
+    /// The card of the open channel's pinned messages (see `pinned`).
+    pub(super) pins_open: Signal<bool>,
     pub(super) profile_mode: Signal<bool>,
     pub(super) rail_unread: Rc<RefCell<HashMap<i64, (i64, i64)>>>,
     // Which live server a channel id belongs to (channel_id -> server_id):

@@ -146,8 +146,6 @@ mod unsent_message;
 mod connection_bar;
 #[path = "components/pick_row.rs"]
 mod pick_row;
-#[path = "components/pinned_messages_panel.rs"]
-mod pinned_messages_panel;
 #[path = "components/toast.rs"]
 mod toast;
 #[path = "components/invite_expiry_selector.rs"]

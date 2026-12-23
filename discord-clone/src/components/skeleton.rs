@@ -55,6 +55,8 @@ pub enum SkeletonKind {
     Directs,
     Friends,
     Members,
+    /// A channel's pinned messages.
+    Pins,
 }
 
 impl SkeletonKind {
@@ -67,6 +69,7 @@ impl SkeletonKind {
             SkeletonKind::Directs => "Loading direct messages",
             SkeletonKind::Friends => "Loading friends",
             SkeletonKind::Members => "Loading members",
+            SkeletonKind::Pins => "Loading pinned messages",
         }
     }
 
@@ -117,6 +120,13 @@ impl SkeletonKind {
                     ui! { view(style = SkeletonInset()) { rows } },
                 ]
             }
+            SkeletonKind::Pins => TALK[..2]
+                .iter()
+                .map(|(name, lines)| {
+                    let lines = vec![(*name, TEXT_PX), (lines[0], TEXT_PX)];
+                    ui! { Row(of = SkeletonRowOf::Pin, picture = 32.0, lines = lines) }
+                })
+                .collect(),
             SkeletonKind::Members => std::iter::once(ui! { Heading(over = SkeletonHeadingOver::Members, width = 72.0) })
                 .chain(names(9, SkeletonRowOf::Member, 32.0))
                 .collect(),
