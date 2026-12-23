@@ -32,8 +32,6 @@ pub(super) fn build(s: &ShellState) -> Element {
     // `view` (the no-op-render idiom; the element itself is never seen, mounted
     // in the rail below). Only `Message` frames are buffered; `History` replies
     // surface as a run of `Message { new: false }` frames, which land here too.
-    // `created_at` arrives as epoch MILLISECONDS from the server; the client's
-    // `format_when`/`now_secs` work in SECONDS, so divide by 1000 on ingest.
     let live_buf = live_messages.clone();
     let live_rev = live_revision.clone();
     let mentioned_buf = live_mentioned.clone();
@@ -124,7 +122,7 @@ pub(super) fn build(s: &ShellState) -> Element {
                 // before this session, so store it as-is.
                 //
                 // Sorted-insert (not a blind `.push`): the buffer is kept
-                // (created_at_secs, message_id) ascending so a scrollback page —
+                // (created_at, message_id) ascending so a scrollback page —
                 // strictly older than the loaded tail — stacks in at the front,
                 // while a live frame (the newest) sorts to the end, all through
                 // the same write path. Duplicate `message_id`s are skipped.
@@ -139,7 +137,7 @@ pub(super) fn build(s: &ShellState) -> Element {
                             *author_id,
                             label,
                             content.clone(),
-                            *created_at / 1000,
+                            *created_at,
                             edited_at.map(|ms| ms / 1000),
                             *reply_to_message_id,
                         ),

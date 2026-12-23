@@ -381,7 +381,8 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
         let mut prev_day: Option<i64> = None;
         // Messages from blocked users collapse into one row per run.
         let mut hidden_run: Vec<i64> = Vec::new();
-        for (mid, aid, author, body, ts, edited_at, reply_to) in mine.iter() {
+        for (mid, aid, author, body, sent_ms, edited_at, reply_to) in mine.iter() {
+            let ts = sent_ms / 1000;
             if crate::blocks::is_blocked(&blocked_now, *aid) && !revealed_now.contains(mid) {
                 hidden_run.push(*mid);
                 continue;
@@ -390,13 +391,13 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                 out.push(ListRow::Hidden(std::mem::take(&mut hidden_run)));
                 prev = None;
             }
-            let day = local_day_clock(*ts).0;
+            let day = local_day_clock(ts).0;
             let new_day = prev_day != Some(day);
             if new_day {
-                out.push(ListRow::Day(format_day_label(*ts)));
+                out.push(ListRow::Day(format_day_label(ts)));
             }
             if body == crate::backend::JOINED_MARKER {
-                out.push(ListRow::Joined { id: *mid, author: author.clone(), when: format_when(*ts, now) });
+                out.push(ListRow::Joined { id: *mid, author: author.clone(), when: format_when(ts, now) });
                 // A system line breaks the group: the next message shows its header again.
                 prev = None;
                 prev_day = Some(day);
@@ -404,7 +405,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
             }
             // An edited message or a reply keeps its own header, so neither
             // joins the group above.
-            let grouped = prev.as_ref().is_some_and(|(pa, pts)| same_group(pa, *pts, author.as_str(), *ts))
+            let grouped = prev.as_ref().is_some_and(|(pa, pts)| same_group(pa, *pts, author.as_str(), ts))
                 && edited_at.is_none()
                 && !new_day
                 && reply_to.is_none();
@@ -418,8 +419,8 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                 author_id: *aid,
                 author: author.clone(),
                 body: body.clone(),
-                when: format_when(*ts, now),
-                full: format_full_when(*ts),
+                when: format_when(ts, now),
+                full: format_full_when(ts),
                 edited: edited_at.is_some(),
                 mine: self_id != 0 && *aid == self_id,
                 grouped,
@@ -433,7 +434,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                 reactions: reactions_read.borrow().get(&MessageKey::Live { id: *mid }).cloned().unwrap_or_default(),
                 names_rev,
             })));
-            prev = Some((author.clone(), *ts));
+            prev = Some((author.clone(), ts));
             prev_day = Some(day);
         }
         if !hidden_run.is_empty() {
@@ -573,7 +574,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                     let msgs = live_messages.borrow();
                     let Some(list) = msgs.get(&cid).filter(|l| !l.is_empty()) else { return none() };
                     let first = &list[list.len().saturating_sub(count as usize)];
-                    (first.0, first.4, list[list.len() - 1].0, list.len() >= count as usize)
+                    (first.0, first.4 / 1000, list[list.len() - 1].0, list.len() >= count as usize)
                 };
                 let label = if all_loaded {
                     format!("{count} new messages since {}", super::time_fmt::format_when(since, crate::data::now_secs()))

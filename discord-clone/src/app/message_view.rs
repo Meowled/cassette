@@ -285,16 +285,19 @@ mod attachment_size_tests {
 }
 
 /// One buffered live (gateway-fed) message: the server's wire `message_id`,
-/// then `author_id` + `author_label`, `content`, `created_at_secs`, and
-/// `edited_at` (the `MessageEdited` timestamp in seconds, `None` until edited).
+/// then `author_id` + `author_label`, `content`, `created_at` in milliseconds,
+/// and `edited_at` (the `MessageEdited` timestamp in seconds, `None` until edited).
 /// The leading fields are the mock display tuple; `message_id` + `edited_at` are
 /// what the per-row edit/delete affordance and the "(edited)" marker need on
 /// top of them (the mock path carries no wire id, so it renders `None`).
 pub(super) type LiveMsg = (i64, i64, String, String, i64, Option<i64>, Option<i64>);
 
-/// Insert a `LiveMsg` into a channel's buffer in (created_at_secs, message_id)
+/// Insert a `LiveMsg` into a channel's buffer in (created_at, message_id)
 /// ascending order, skipping a duplicate `message_id` if one is already present
 /// (dedup on absorption). Returns `true` if the message was added.
+///
+/// The time has to be the exact one: a `message_id` says when this device first
+/// saw a message, not when it was sent, so it cannot order those of one second.
 ///
 /// This keeps the buffer sorted oldest-first no matter which way a frame arrives:
 /// a live `new: true` frame (the newest message) sorts to the end, and a
@@ -312,9 +315,8 @@ pub(super) fn insert_live_msg(
     if buf.iter().any(|(e, ..)| *e == id) {
         return false;
     }
-    // Binary-search the position by (created_at_secs, message_id), the same key
-    // the server's `ORDER BY created_at ASC, id ASC` uses for a page. Each buffer
-    // element's (created_at_secs, message_id) is compared as an owned tuple so the
+    // Binary-search the position by (created_at, message_id). Each buffer
+    // element's (created_at, message_id) is compared as an owned tuple so the
     // closure's two sides have the same type.
     let pos = buf
         .partition_point(|e| (e.4, e.0) < (msg.4, msg.0))
@@ -1831,7 +1833,7 @@ mod buffer_tests {
     use super::insert_live_msg;
 
     /// A buffer element: (message_id, author_id, author_label, content,
-    /// created_at_secs, edited_at, reply_to).
+    /// created_at, edited_at, reply_to).
     fn msg(id: i64, ts: i64) -> (i64, i64, String, String, i64, Option<i64>, Option<i64>) {
         (id, 1, "alice".into(), format!("msg {id}"), ts, None, None)
     }
@@ -1860,9 +1862,15 @@ mod buffer_tests {
     }
 
     #[test]
+    fn messages_of_one_second_keep_the_order_they_were_sent_in() {
+        // The older of the two came with a later page, so its id is higher.
+        let mut buf = vec![msg(5, 61_900)];
+        assert!(insert_live_msg(&mut buf, msg(9, 61_200)));
+        assert_eq!(buf.iter().map(|m| m.0).collect::<Vec<_>>(), [9, 5]);
+    }
+
+    #[test]
     fn the_same_timestamp_orders_by_id() {
-        // The server's ORDER BY is (created_at, id), so a same-second batch
-        // keeps id order whatever way the frames arrive.
         let mut buf = vec![msg(2, 100), msg(4, 100)];
         assert!(insert_live_msg(&mut buf, msg(3, 100)));
         assert_eq!(buf.iter().map(|m| m.0).collect::<Vec<_>>(), [2, 3, 4]);
