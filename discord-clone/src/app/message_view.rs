@@ -416,16 +416,13 @@ fn mention_pill(seg: discord_server::server_roles::MentionSeg) -> Element {
         MentionSeg::Text(t) => (t, col(TEXT), col("transparent"), None),
     };
     match user {
-        Some(id) => ui! {
-            view(test_id = "mention-pill") { text(style = crate::styles::MentionLink()) { label } }
-            .on_touch(move |ev| {
-                if ev.phase == TouchPhase::Ended {
-                    let p = ev.window_position;
-                    crate::mentions::open_user(id, p.x, p.y);
-                }
-                TouchResponse::CONSUMED
-            })
-        },
+        Some(id) => {
+            let press = crate::mentions::author_press(id);
+            ui! {
+                view(test_id = "mention-pill") { text(style = crate::styles::MentionLink()) { label } }
+                    .on_touch(move |ev| press(ev))
+            }
+        }
         None => ui! {
             view(style = crate::styles::MentionPill().background(bg), test_id = "mention-pill") {
                 text(style = crate::styles::MentionPillText().color(fg)) { label }

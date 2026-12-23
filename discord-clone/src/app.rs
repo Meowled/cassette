@@ -60,6 +60,7 @@ use crate::data::Status;
 
 use crate::verified_badge::VerifiedBadge;
 use crate::connection_bar::ConnectionBar;
+use crate::controls::ClickLayer;
 use crate::friends_view::FriendsEntry;
 use crate::message_scroller::{Follow, MessageScroller};
 use crate::staged_files::StagedFile;
@@ -1087,6 +1088,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
             // Profile card / user context menu: last, so it floats above
             // everything else.
             user_popup_el
+            ClickLayer()
         }
     }
 }

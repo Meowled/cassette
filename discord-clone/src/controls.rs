@@ -4,8 +4,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use runtime_core::{
-    component, long_press, pressable, rx, ui, Element, IntoElement, KeyEvent, KeyOutcome, LongPressRecognizer,
-    Position, StyleRules, TouchEvent, TouchPhase, TouchResponse,
+    after_ms_detached, component, long_press, pressable, rx, signal, ui, Element, IntoElement, KeyEvent, KeyOutcome,
+    LongPressRecognizer, Position, Signal, StyleRules, TouchEvent, TouchPhase, TouchResponse,
 };
 
 use crate::app::mobile::by_touch;
@@ -47,6 +47,18 @@ pub fn modal_close_button(on_press: impl Fn() + 'static) -> Element {
     }
 }
 
+/// A layer that fills its parent.
+fn fill() -> StyleRules {
+    StyleRules {
+        position: Some(Position::Absolute),
+        left: Some(px(0.0)),
+        top: Some(px(0.0)),
+        width: Some(pct(100.0)),
+        height: Some(pct(100.0)),
+        ..Default::default()
+    }
+}
+
 /// The layer around an open popup or dialog, which fills its parent: a press on
 /// it, with any button, runs `on_press`, which closes them.
 ///
@@ -56,14 +68,6 @@ pub fn modal_close_button(on_press: impl Fn() + 'static) -> Element {
 /// press that opened a popup can come to the layer, which leaves it alone.
 #[component]
 pub fn CloseLayer(#[prop(static)] on_press: Press) -> Element {
-    let fill = || StyleRules {
-        position: Some(Position::Absolute),
-        left: Some(px(0.0)),
-        top: Some(px(0.0)),
-        width: Some(pct(100.0)),
-        height: Some(pct(100.0)),
-        ..Default::default()
-    };
     // The press began on the layer, or the keyboard is on it.
     let meant = Rc::new(Cell::new(false));
     let (began, focused, other_button) = (meant.clone(), meant.clone(), on_press.clone());
@@ -92,6 +96,52 @@ pub fn CloseLayer(#[prop(static)] on_press: Press) -> Element {
         .a11y_label("Dismiss")
         .on_focus(move |on| focused.set(on))
         .into_element()
+}
+
+/// The longest that a browser takes from the end of a finger's press to its click.
+const CLICK_TAKES_MS: i32 = 400;
+
+thread_local! {
+    /// Whether the [`ClickLayer`] of the app on the screen is up.
+    static CLICK_DUE: Cell<Option<Signal<bool>>> = const { Cell::new(None) };
+}
+
+/// The app's topmost layer. It is up only from the end of a finger's press that
+/// was answered to the click of that press, and takes the click.
+///
+/// The browser aims the click at what is under the finger after the press was
+/// answered. On the card that the press had opened that was a button, so a press
+/// on a name could ask that person to be friends.
+#[component]
+pub fn ClickLayer() -> Element {
+    let due = signal(false);
+    CLICK_DUE.set(Some(due));
+    ui! {
+        if due.get() {
+            {
+                pressable(Vec::new(), move || due.set(false))
+                    .with_style(fill())
+                    .preserves_focus(true)
+                    .a11y_hidden(true)
+                    .into_element()
+            }
+        }
+    }
+}
+
+/// A press has been answered. If it was a finger's in a browser, its click is
+/// still to come.
+fn expect_click() {
+    let Some(due) = CLICK_DUE.get().filter(|due| due.is_alive()) else { return };
+    if !cfg!(target_arch = "wasm32") || !by_touch() {
+        return;
+    }
+    due.set(true);
+    after_ms_detached(CLICK_TAKES_MS, move || {
+        if due.is_alive() {
+            due.set(false);
+        }
+    });
 }
 
 /// For a one-line field's `on_key_down`: Enter on its own runs `act`. An Enter
@@ -160,6 +210,7 @@ pub(crate) fn on_press_or_menu(
         // Once the menu is open, the rest of the press belongs to it.
         let opened = menu(ev).consumed;
         if !opened && ev.phase == TouchPhase::Ended {
+            expect_click();
             act(ev.window_position.x, ev.window_position.y);
         }
         TouchResponse::CONSUMED
