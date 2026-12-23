@@ -88,7 +88,7 @@ impl UserPopupCtx {
         } else {
             UserPopup::Card { user_id, x, y }
         }));
-        self.refresh(user_id);
+        self.fetch(user_id);
     }
 
     /// Open the card of `user_id` beside their row in a list: at its left, or
@@ -112,27 +112,39 @@ impl UserPopupCtx {
         self.popup.get().is_some_and(|open| open.user_id() == user_id)
     }
 
-    /// (Re)fetch `user_id`'s profile; a different user's stale profile is
-    /// cleared first so the popup never shows the wrong person.
+    /// Fetch `user_id`'s profile again, if their card or menu is open.
     pub(crate) fn refresh(self, user_id: i64) {
+        if self.is_open_for(user_id) {
+            self.fetch(user_id);
+        }
+    }
+
+    /// Fetch `user_id`'s profile; a different user's stale profile is
+    /// cleared first so the popup never shows the wrong person.
+    fn fetch(self, user_id: i64) {
         if self.profile.get().map(|p| p.user_id) != Some(user_id) {
             self.profile.set(None);
         }
-        let (popup, profile) = (self.popup, self.profile);
         let server_id = self.server.get();
         runtime_core::spawn_then_in(
             // Anchored on the app shell: the profile signal lives there, and
             // a popup that closes tears down the node that started this fetch.
             &crate::app::shell_alive(),
             crate::backend::get_user_profile(user_id, server_id),
-            move |result| match result {
-                Ok(p) => profile.set(Some(p)),
-                // There is nothing to put on a card of them. Their menu does
-                // without a profile.
-                Err(why) => {
-                    if matches!(popup.get(), Some(UserPopup::Card { user_id: open, .. }) if open == user_id) {
-                        popup.set(None);
-                        crate::toast::failed(why);
+            move |result| {
+                // It is closed by now, or somebody else's is open.
+                if !self.is_open_for(user_id) {
+                    return;
+                }
+                match result {
+                    Ok(p) => self.profile.set(Some(p)),
+                    // There is nothing to put on a card of them. Their menu
+                    // does without a profile.
+                    Err(why) => {
+                        if matches!(self.popup.get(), Some(UserPopup::Card { .. })) {
+                            self.popup.set(None);
+                            crate::toast::failed(why);
+                        }
                     }
                 }
             },
