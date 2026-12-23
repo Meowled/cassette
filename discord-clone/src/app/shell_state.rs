@@ -85,6 +85,9 @@ pub(super) struct ShellState {
     pub(super) live_unread: Rc<RefCell<HashMap<i64, (i64, i64)>>>,
     pub(super) live_unread_rev: Signal<u32>,
     pub(super) load_busy: Signal<bool>,
+    /// The first state of the session is here: an empty list means that there is
+    /// nothing, not that nothing has come yet.
+    pub(super) loaded: Signal<bool>,
     pub(super) member_panel_width: Signal<f32>,
     pub(super) muted: Signal<bool>,
     pub(super) notif_level: Signal<u32>,
@@ -181,6 +184,7 @@ pub(super) fn enter_live_server(
     let buf = unread_buf;
     let rev = s.live_unread_rev;
     let owner = s.unread_channel_server;
+    let dm_mode = s.live_dm_mode;
     runtime_core::spawn_then_in(
         &crate::app::shell_alive(),
         async move {
@@ -211,11 +215,14 @@ pub(super) fn enter_live_server(
                     .iter()
                     .find(|c| c.kind == "text")
                     .map(|c| c.id);
+                let asked = land_on.filter(|id| channels.iter().any(|c| c.id == *id));
                 live_ch.set(channels);
-                if let Some(id) = land_on.or(first) {
+                if let Some(id) = asked.or(first) {
                     live_ch_sel.set(Some(id));
-                    // Persist the landing spot so a refresh re-enters here.
-                    crate::auth::save_last_view_channel(sid, id);
+                    // Persist the landing spot so a refresh re-enters here, unless a direct conversation is in front of it.
+                    if !dm_mode.get() {
+                        crate::auth::save_last_view_channel(sid, id);
+                    }
                     // Auto-selecting does not populate the channel's messages
                     // on its own, so request History like a manual row tap.
                     gw.request_history(id, None);
@@ -259,6 +266,12 @@ impl ShellState {
 /// Show the direct conversation `dm_id`, wherever the user is now.
 pub(super) fn open_direct(s: &ShellState, dm_id: i64) {
     leave_settings(s);
+    show_direct(s, dm_id);
+}
+
+/// Make `dm_id` the open direct conversation, and the direct messages what is in
+/// front of the servers.
+pub(super) fn show_direct(s: &ShellState, dm_id: i64) {
     s.friends_open.set(false);
     s.live_dm_mode.set(true);
     s.live_dm_active.set(Some(dm_id));

@@ -109,6 +109,7 @@ mod share_dialog;
 mod user_popups;
 mod popups;
 mod sidebar;
+mod start;
 mod voice_call;
 mod voice_people;
 mod voice_strip;
@@ -278,20 +279,12 @@ fn border_width(px: f32) -> Tokenized<f32> {
 
 // --- mock login screen -------------------------------------------------------
 
-/// True for this process only when `app()` re-seeded the statics from a
-/// persisted (localStorage) session. Distinguishes a *stale restored* token —
-/// which must sign the user back out on the first failed call — from a
-/// transient blip on a *freshly issued* token (network drop, brief 500), which
-/// must NOT log a working session out. Set once in `app()`, read (and consumed)
-/// by the app shell's first authenticated fetch.
 /// The server refused this browser's session: forget it and go back to the login screen with a note.
 pub(crate) fn session_expired(authed: Signal<bool>) {
     crate::auth::clear_session();
     *SESSION_NOTE.lock().unwrap_or_else(|p| p.into_inner()) = Some("Session expired, please log in again.".to_string());
     authed.set(false);
 }
-
-static RESTORED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// One-shot note handed to the next login screen when a persisted session is
 /// dropped as stale. The app shell writes "Session expired, please log in
@@ -347,10 +340,9 @@ pub fn app() -> Element {
     // Restore a persisted session before defaulting `authed`: a refresh wipes
     // the WASM statics, but `localStorage` still holds the token + user id a
     // successful login saved. If present, re-seed them and start signed in —
-    // the login screen is skipped entirely. If the restored token turns out
-    // to be stale, the first authenticated backend call fails and the app
-    // shell routes the failure back here (see `live_servers` fetch), clearing
-    // the saved session and showing "session expired" on the login screen.
+    // the login screen is skipped entirely. If the server no longer knows the
+    // session, it refuses the connection, and [`session_expired`] goes back to
+    // the login screen.
     let restored = matches!(crate::auth::load_session(), Some((_, user_id, _, _))
         if user_id != 0)
         // A reset link opens the reset form even where someone is signed in,
@@ -382,7 +374,6 @@ pub fn app() -> Element {
                 crate::auth::remember_avatar(username.as_str(), avatar.clone());
             }
         }
-        RESTORED.store(true, std::sync::atomic::Ordering::SeqCst);
     }
     let authed: Signal<bool> = signal(restored);
     // The login screen's in-flight flag: `true` between a submit and the
@@ -645,42 +636,9 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let msg_menu: Signal<Option<MessageKey>> = signal(None);
     // The live sidebar header's server dropdown.
     let server_menu_open: Signal<bool> = signal(false);
-    // Live (backend) servers the signed-in user belongs to, fetched once from
-    // the `#[server]` RPC after `configure_server()` has pointed the stubs at
-    // a base URL. Rendered as its own section below the mock rows; see the
-    // rail for why these rows are not yet interactive.
+    // The servers the user is in.
     let live_servers: Signal<Vec<crate::servers::ServerSummary>> = signal(Vec::new());
-    runtime_core::spawn_then(async move { crate::backend::list_servers().await }, move |result| {
-        match result {
-            Ok(servers) => {
-                live_servers.set(servers);
-            }
-            // The first authenticated backend call after a refresh. If the
-            // restored token is no longer valid, this fails: clear the saved
-            // session and sign the user back to the login screen with a "session
-            // expired" note. Guarded by `RESTORED` so a transient blip on a
-            // freshly issued token (network drop, brief 500) does NOT log a
-            // working session out.
-            Err(_) => {
-                if crate::app::RESTORED
-                    .compare_exchange(
-                        true,
-                        false,
-                        std::sync::atomic::Ordering::SeqCst,
-                        std::sync::atomic::Ordering::SeqCst,
-                    )
-                    .is_ok()
-                {
-                    crate::auth::clear_session();
-                    *SESSION_NOTE
-                        .lock()
-                        .unwrap_or_else(|p| p.into_inner()) =
-                        Some("Session expired, please log in again.".to_string());
-                    authed.set(false);
-                }
-            }
-        }
-    });
+    let loaded: Signal<bool> = signal(false);
     // Live-mode selection, parallel to (and independent of) the mock
     // `active_server` signal. `active_live_server` is the id
     // of a *real* backend server the user tapped (None = mock path is active);
@@ -780,177 +738,16 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // an Authorization header here the way the REST calls do. Non-async hook;
     // call it once here. An empty token (guest, before a successful login)
     // simply gets no working socket, so the status label below shows
-    // Closed/Error. Declared BEFORE the auto-enter effect below because that
-    // effect sends the saved channel's initial `History` frame over the
-    // gateway (same as a manual channel-row tap), and `UseSocket` is `Copy`
-    // so the effect's `async move` block just captures it.
+    // Closed/Error.
     let gateway = crate::backend::connect(
         crate::auth::current_token(),
     );
 
-    // [Feature 16] A real account lands on its own live server, not the mock
-    // demo. When the list resolves and the user has at least one live server,
-    // auto-enter one of them (select it + pull its channels / roster /
-    // unread), mirroring the rail live-tile enter handler. Guests have no
-    // backend identity, so `list_servers` returns empty and this is a no-op —
-    // they keep the mock default. A real account with zero servers stays on
-    // the onboarding empty state (no live server to enter).
-    //
-    // Which server/channel: prefer the exact spot `crate::auth::save_last_view_*`
-    // recorded the last time this account entered a live server / selected a
-    // live channel (or opened a live DM) — so a refresh lands back where the
-    // user left off, not wherever `list_servers` happens to put first. The key
-    // is per user id, so two accounts in one browser each restore THEIR OWN
-    // last view. Falls back to the first server's first text channel when
-    // there's nothing saved, or the saved ids are stale (the server/channel is
-    // gone or the channel isn't a text channel in this server), or the saved
-    // value is unparseable.
-    {
-        let ls = live_servers.clone();
-        let als = active_live_server.clone();
-        let alc = active_live_channel.clone();
-        let lch = live_channels.clone();
-        let lmbrs = live_members.clone();
-        let jv_restore = joined_voice.clone();
-        let lunread = rail_unread.clone();
-        let lunread_rev = live_unread_rev.clone();
-        let lunread_owner = unread_channel_server.clone();
-        runtime_core::spawn_then_in(
-            // Anchored on the app shell: the restore writes shell-owned
-            // signals (live servers, channel, member roster, unread buffer)
-            // and this block runs while the shell is being built. All fetches
-            // run in the future; the callback does the signal writes in the
-            // same order the old body had.
-            &crate::app::shell_alive(),
-            async move {
-                // Fetch directly rather than reading `ls.get()`: `live_servers`
-                // is populated by a SEPARATE spawn_then_in'd fetch above with no
-                // ordering guarantee relative to this one, so reading the signal
-                // here raced it and (near-)always saw the pre-fetch empty `Vec`,
-                // silently no-op'ing this whole effect. Awaiting our own fetch
-                // makes the decision authoritative regardless of scheduling.
-                let Ok(servers) = crate::backend::list_servers().await else {
-                    return (None, None);
-                };
-                // The saved last view (kind 0 = server+channel, kind 1 = open DM).
-                // A DM-form save carries no server preference: the channel half of
-                // the restore then follows the plain first-server fallback.
-                let saved = crate::auth::load_last_view();
-                let saved_sid = match saved {
-                    Some((0, sid, _)) => Some(sid),
-                    _ => None
-                };
-                let Some(sid) = saved_sid
-                    .filter(|id| servers.iter().any(|s| s.id == *id))
-                    .or_else(|| servers.first().map(|s| s.id))
-                else {
-                    return (Some(servers), None); // no live servers: nothing to auto-enter
-                };
-                // Already entered (e.g. a rail tap beat this) — don't clobber it.
-                if als.get().is_some() {
-                    return (Some(servers), None);
-                }
-                // Fetch the unread counts BEFORE selecting the landing channel:
-                // selecting it fires the channel-open effect, which reads the
-                // unread buffer to offer the "N new messages" bar, so the buffer
-                // must already hold the counts when that effect runs.
-                let counts: Vec<crate::servers::UnreadCount> = match crate::backend::unread_counts(sid).await {
-                    Ok(c) => c,
-                    Err(_) => Vec::new(),
-                };
-                let channels = crate::backend::list_channels(sid).await;
-                let members = crate::backend::list_members(sid).await;
-                // A fresh browser restores an in-progress voice call without a
-                // new click: ask the backend, for each of the server's voice
-                // channels, whether this caller is already connected (voice_state
-                // re-issues the ticket only then) and record the join below.
-                let voice_restored: i64 = {
-                    let mut restored = 0;
-                    match &channels {
-                        Ok(cs) => {
-                            for c in cs {
-                            if c.kind != "voice" {
-                                    continue;
-                            }
-                            let state = crate::backend::voice_state(c.id).await;
-                            let connected = match state {
-                                Ok(v) => v.ticket.is_some(),
-                                Err(_) => false,
-                            };
-                            if connected {
-                                restored = c.id;
-                                break;
-                            }
-                        }
-                        }
-                        Err(_) => {}
-                    };
-                    restored
-                };
-                (Some(servers), Some((sid, counts, channels, members, saved, voice_restored)))
-            },
-            move |fetched| {
-                let (servers_opt, payload) = fetched;
-                if let Some(servers) = servers_opt {
-                    ls.set(servers);
-                }
-                let Some((sid, counts, channels, members, saved, voice_restored)) = payload else { return; };
-                unread::told(&lunread, lunread_rev, None, counts);
-                if let Ok(chs) = &channels {
-                    // Record which server these channels belong to, so the rail
-                    // can sum the per-channel unread map into per-server tallies
-                    // for its tile badges.
-                    {
-                        let mut own = lunread_owner.borrow_mut();
-                        for c in chs.iter() {
-                            own.insert(c.id, sid);
-                        }
-                    }
-                }
-                lmbrs.set(Vec::new());
-                if let Ok(channels) = channels {
-                    let first = channels
-                        .iter()
-                        .find(|c| c.kind == "text")
-                        .map(|c| c.id);
-                    // Prefer the SAVED channel over the first text channel — but
-                    // only when it belongs to the server we actually entered and
-                    // is a text channel there (a deleted/renamed channel or a
-                    // server change makes the saved half stale; stale halves fall
-                    // back independently).
-                    let saved_cid = match saved {
-                        Some((0, s, c))
-                            if s == sid && channels.iter().any(|ch| ch.kind == "text" && ch.id == c) =>
-                            Some(c),
-                        _ => None
-                    };
-                    lch.set(channels);
-                    let chosen = saved_cid.or_else(|| first);
-                    if let Some(id) = chosen {
-                        alc.set(Some(id));
-                        gateway.request_history(id, None);
-                    }
-                }
-                if let Ok(fresh) = members {
-                    crate::mentions::members_loaded(sid, &fresh);
-                    lmbrs.set(fresh);
-                }
-                if voice_restored != 0 {
-                    jv_restore.set(Some((sid as u32, voice_restored as u32)));
-                }
-                als.set(Some(sid));
-            },
-        );
-    }
-
-    // A `History` request sent while the gateway is still connecting is
-    // dropped (`send` returns false). After a refresh the auto-enter above
-    // usually selects the restored channel before the socket opens, which
-    // left that channel open with an empty pane until it was clicked again.
-    // So each time the socket reaches `Open` (first connect and every
-    // reconnect), ask again for the open channel's history. History frames
-    // are de-duplicated by message id, so a repeat request is harmless. The
-    // channel is read untracked: channel switches send their own request.
+    // What was sent while the connection was down does not come by itself, so
+    // each time the socket reaches `Open`, ask again for the open channel's
+    // history. History frames are de-duplicated by message id, so a repeat
+    // request is harmless. The channel is read untracked: channel switches send
+    // their own request.
     {
         let alc = active_live_channel.clone();
         runtime_core::effect!({
@@ -1045,58 +842,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
             crate::live_dm_view::open_dm_with(user_id, live_dms, live_dm_active, msgs.clone(), live_dm_revision, show);
         })
     };
-    // Refresh restore: when the persisted per-user last view is the DM form,
-    // re-open the DM panel on THAT conversation — the same state a live-DM
-    // row tap sets (`live_dm_active` + fetched history + revision bump), so
-    // the user lands with the conversation's messages visible and no click.
-    // Validate against the freshly fetched list first: a deleted conversation
-    // or one the user lost access to is ignored (falls back to the closed
-    // panel + the server fallback the auto-enter effect already applied).
-    {
-        let saved = crate::auth::load_last_view();
-        let mode = live_dm_mode.clone();
-        let list = live_dms.clone();
-        let act = live_dm_active.clone();
-        let buf = live_dm_messages.clone();
-        let rev = live_dm_revision.clone();
-        runtime_core::spawn_then_in(
-            // Anchored on the app shell: the restore writes shell-owned DM
-            // signals (list, active, mode, history buffer, revision).
-            &crate::app::shell_alive(),
-            async move {
-                let Some((kind, dm_id, _)) = saved.filter(|(k, _, _)| *k == 1) else { return (None, None); };
-                if kind != 1 {
-                    return (None, None);
-                }
-                let Ok(dms_list) = crate::backend::list_dms().await else { return (None, None); };
-                if !dms_list.iter().any(|d| d.channel_id == dm_id) {
-                    return (None, None); // stale saved DM: keep the default (closed panel)
-                }
-                (Some(dms_list), Some((dm_id, crate::backend::list_dm_messages(dm_id, None).await)))
-            },
-            move |fetched| {
-                let (dms_list, payload) = fetched;
-                if let Some(list_) = dms_list {
-                    list.set(list_);
-                    if let Some((dm_id, history)) = payload {
-                        act.set(Some(dm_id));
-                        mode.set(true);
-                        // History: identical to the row's `live_dm_row` select handler
-                        // (clear + refill the one-conversation buffer, bump the rebuild
-                        // counter) — the fetch is the click path's fetch.
-                        if let Ok(msgs) = history {
-                            buf.borrow_mut().clear();
-                            buf.borrow_mut().extend(msgs.into_iter().map(|m| {
-                                let body = crate::sticker_msgs::dm_body(m.message_id, m.sticker.as_ref(), &m.content);
-                                (m.author_username, body, m.created_at, m.edited_at, m.message_id)
-                            }));
-                            rev.set(rev.get() + 1);
-                        }
-                    }
-                }
-            },
-        );
-    }
 
     // Live "Invite People" flow (real backend, live mode only): the `USER_PLUS`
     // action in the live channel header opens this overlay, which mints a real
@@ -1316,6 +1061,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
         live_unread: live_unread.clone(),
         live_unread_rev: live_unread_rev.clone(),
         load_busy: load_busy.clone(),
+        loaded,
         member_panel_width: member_panel_width.clone(),
         muted: muted.clone(),
         notif_level: notif_level.clone(),

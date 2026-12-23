@@ -70,7 +70,7 @@ pub use discord_server::search::SearchResults;
 pub use discord_server::server_settings::{MemberInfo, MemberResult};
 pub use discord_server::server_roles::{RolesSnapshot, CustomRole};
 pub use discord_server::permissions::{Permissions, Target, MyPermissions, Overwrite};
-pub use discord_server::voice::{CallTicket, LeaveVoiceResult, VoiceStateResult};
+pub use discord_server::voice::{CallTicket, LeaveVoiceResult};
 pub use discord_server::custom_themes::CustomTheme;
 
 // --- the interface, by area -------------------------------------------------
@@ -306,15 +306,12 @@ pub trait PermissionsApi {
 }
 
 /// Voice calls: joining a voice channel asks the backend for the server's
-/// provider-agnostic call ticket, leaving clears the roster entry, and the
-/// state query says which provider is enabled (and re-issues the ticket
-/// when the caller is already in the channel, so a fresh browser restores
-/// its voice bar without a new click). The UI treats a ticket as opaque
-/// provider data and never talks to a provider directly.
+/// provider-agnostic call ticket, and leaving clears the roster entry. The UI
+/// treats a ticket as opaque provider data and never talks to a provider
+/// directly.
 pub trait CallApi {
     async fn join_voice(channel_id: i64) -> Result<CallTicket, ServerError>;
     async fn leave_voice(channel_id: i64) -> Result<LeaveVoiceResult, ServerError>;
-    async fn voice_state(channel_id: i64) -> Result<VoiceStateResult, ServerError>;
     /// Mute and deafen the caller's own connection (the server owns the
     /// flags: a browser's own toggles are invisible to peers, so every client
     /// must see the same icons). Refuses unless the caller is connected to
@@ -1177,11 +1174,6 @@ pub async fn join_voice(channel_id: i64) -> Result<CallTicket, String> {
 
 pub async fn leave_voice(channel_id: i64) -> Result<LeaveVoiceResult, String> {
     IdeaChatBackend::leave_voice(channel_id).await
-        .map_err(|e| crate::errors::friendly(&e))
-}
-
-pub async fn voice_state(channel_id: i64) -> Result<VoiceStateResult, String> {
-    IdeaChatBackend::voice_state(channel_id).await
         .map_err(|e| crate::errors::friendly(&e))
 }
 

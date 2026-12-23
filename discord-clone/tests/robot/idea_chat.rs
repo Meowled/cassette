@@ -2109,6 +2109,24 @@ fn a_timed_server_mute_shows_the_bell_and_clears_at_the_deadline(_app: &mut App)
 }
 
 #[robot_test(suites = idea_chat)]
+fn a_reload_opens_the_channel_that_was_open(_app: &mut App) {
+    // The channel is not the server's first one, which is where a start
+    // without a saved place goes.
+    let (a, _b) = crew();
+    let mut browser = open_chat_browser("chat-reload-place");
+    a.sign_chat_in(&mut browser.app);
+    create_server(&mut browser.app, &fresh_name("Reload Hq "));
+    let side = fresh_name("side");
+    add_text_channel(&mut browser.app, &side);
+    send(&mut browser.app, "still here after the reload");
+
+    browser.app.load_url(&chat_base());
+    assert!(eventually(20, || browser.app.text("still here after the reload").within(Selector::test_id("msg-row")).count() > 0),
+        "the reload did not open the channel again");
+    shot(&mut browser.app, "chat-reload-place");
+}
+
+#[robot_test(suites = idea_chat)]
 fn the_dialog_shows_the_saved_level_after_a_page_reload(_app: &mut App) {
     // A level written once is stored for the account, so a fresh page build
     // shows it picked in the dialog without the user choosing it again.
@@ -2124,8 +2142,8 @@ fn the_dialog_shows_the_saved_level_after_a_page_reload(_app: &mut App) {
 
     browser.app.load_url(&chat_base());
     assert!(eventually(20, || browser.app.text("Online").count() > 0), "the reload did not sign B in again");
-    // A reload returns to the landing state: the server's rail tile is
-    // restored but not selected, so click into it, then the saved channel.
+    // A press on the server's tile goes to its first channel, wherever the
+    // reload has started.
     assert!(eventually(20, || browser.app.test_id("rail-server").count() > 0),
         "the reload did not bring B back to her server");
     browser.app.test_id("rail-server").click();

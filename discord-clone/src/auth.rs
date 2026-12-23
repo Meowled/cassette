@@ -289,8 +289,8 @@ pub fn media_url(value: String) -> String {
 //   profile strip on every target.
 //
 // A stale cookie / invalid token does not restore a broken shell: identity
-// alone cannot authenticate, so the first backend call after restore fails
-// and the app shell routes back to the login screen (see `RESTORED` in
+// alone cannot authenticate, so the server refuses the connection and the app
+// shell routes back to the login screen (see `session_expired` in
 // `crate::app`). Legacy pre-migration keys (`discord_session`, which held
 // the RAW TOKEN in localStorage, and `discord.last_view.<id>`) are removed
 // on load — old sessions simply require one fresh login.

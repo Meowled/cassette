@@ -15,9 +15,6 @@ use crate::backend::idea_chat::{client, device, live, model};
 use chat_model::live::State;
 use serde_json::Value;
 
-/// The provider name the voice-state answer reports.
-pub(crate) const PROVIDER: &str = "idea-chat";
-
 /// The relay certificate hash from the ticket of the call this tab is in:
 /// `Some` while a join is live, `None` after the leave. Process-wide like the
 /// other client config holders in `client.rs`, since the media layer reads it
@@ -239,12 +236,6 @@ impl CallApi for IdeaChatBackend {
         }
     }
 
-    async fn voice_state(channel_id: i64) -> Result<VoiceStateResult, ServerError> {
-        let world = live::snapshot();
-        let my_call = call_flags_of(&world);
-        Ok(voice_state_of(my_call, channel_id))
-    }
-
     async fn set_voice_flags(
         channel_id: i64,
         muted: bool,
@@ -270,40 +261,11 @@ impl CallApi for IdeaChatBackend {
 
 // --- pure mapping, tested below ------------------------------------------
 
-/// The caller's current call as its channel and its four flags, in the
-/// same shape `voice_state_of` reads.
-pub(crate) fn call_flags_of(world: &State) -> Option<(i64, bool, bool, bool, bool)> {
-    match world.my_call() {
-        Some(v) => Some((live::see(v.channel), v.muted, v.deafened, v.camera, v.screen)),
-        None => None,
-    }
-}
-
 /// The channel the caller's current call is in, or `None` when not in one.
 pub(crate) fn call_channel_of(world: &State) -> Option<i64> {
     match world.my_call() {
         Some(v) => Some(live::see(v.channel)),
         None => None,
-    }
-}
-
-/// The voice-state answer from the caller's own flags: the caller's flags
-/// when the call is in `channel_id`, all false otherwise (a viewer outside
-/// the channel has no flags to restore).
-pub(crate) fn voice_state_of(my_call: Option<(i64, bool, bool, bool, bool)>, channel_id: i64) -> VoiceStateResult {
-    let (muted, deafened, camera, screen_share) = match my_call {
-        Some((call_channel, m, d, c, s)) if call_channel == channel_id => (m, d, c, s),
-        _ => (false, false, false, false),
-    };
-    VoiceStateResult {
-        provider: PROVIDER.to_string(),
-        // The media layer needs the room, the certificate hash and the key,
-        // not just this ticket, so the state answer carries no ticket yet.
-        ticket: None,
-        muted,
-        deafened,
-        camera,
-        screen_share,
     }
 }
 
@@ -330,25 +292,6 @@ mod tests {
 
     fn uid(n: u128) -> chat_model::Id {
         chat_model::Id::from_u128(n)
-    }
-
-    #[test]
-    fn the_flags_of_the_current_call_are_the_answer_for_its_channel() {
-        let state = voice_state_of(Some((7, true, false, true, false)), 7);
-        assert_eq!(state.provider, PROVIDER.to_string());
-        assert_eq!(state.ticket.is_none(), true);
-        assert_eq!(state.muted, true);
-        assert_eq!(state.deafened, false);
-        assert_eq!(state.camera, true);
-        assert_eq!(state.screen_share, false);
-    }
-
-    #[test]
-    fn a_call_in_another_channel_answers_all_false() {
-        let state = voice_state_of(Some((7, true, true, true, true)), 8);
-        assert_eq!(state.muted || state.deafened || state.camera || state.screen_share, false);
-        let state = voice_state_of(None, 8);
-        assert_eq!(state.muted || state.deafened || state.camera || state.screen_share, false);
     }
 
     #[test]
