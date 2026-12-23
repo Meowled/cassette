@@ -121,6 +121,8 @@ fn Category(
     // What the server asks of whoever renames or deletes a category.
     let manages = memo(|| crate::mentions::can(Permissions::MANAGE_SERVER));
     let hovered = signal(false);
+    // The keyboard is on it, or on its button.
+    let focused = signal(false);
     let row: Ref<ViewHandle> = Ref::new();
     let toggle = move || {
         live_collapsed.update(|all| {
@@ -149,7 +151,7 @@ fn Category(
                     .size(ARROW_PX)
             }
             text(style = CategoryName().lit(rx!(if hovered.get() { CategoryNameLit::Yes } else { CategoryNameLit::No }))) { name }
-            if manages.get() && (hovered.get() || menu.get() == Some(id)) {
+            if manages.get() && (hovered.get() || focused.get() || menu.get() == Some(id)) {
                 view(style = CategoryGear()) {
                     IconButton(
                         test_id = "live-category-gear",
@@ -167,6 +169,7 @@ fn Category(
         .a11y_role(Role::Button)
         .focusable(true)
         .on_key_down(on_press_key(toggle))
+        .on_focus(move |within| focused.set(within))
         .on_hover(move |over| hovered.set(over))
         .on_touch(on_press_or_menu(
             move |_, _| toggle(),
@@ -291,8 +294,8 @@ fn waiting(s: &ShellState, server: i64, channel: i64) -> Memo<Waiting> {
 }
 
 /// A channel's own line: what it is, its name, and at its end how often the
-/// user is named in what waits there and, under the pointer, the button of its
-/// menu. A right press opens the menu too.
+/// user is named in what waits there and, under the pointer or the keyboard's
+/// focus, the button of its menu. A right press opens the menu too.
 #[component]
 fn ChannelLine(
     #[prop(static)] test_id: &'static str,
@@ -308,6 +311,8 @@ fn ChannelLine(
     let ShellState { active_live_channel, live_chan_menu: menu, stage_shown, .. } = shell.clone();
     let here = memo(move || here.get());
     let hovered = signal(false);
+    // The keyboard is on it, or on its button.
+    let focused = signal(false);
     let row: Ref<ViewHandle> = Ref::new();
     let waiting = waiting(&shell, server, id);
     // What the chat column shows: the open channel, or the stage over it.
@@ -341,7 +346,7 @@ fn ChannelLine(
                 }
             }
             CountBadge(count = rx!(waiting.get().mentions), test_id = "unread-count-badge")
-            if hovered.get() || menu.get() == Some(id) {
+            if hovered.get() || focused.get() || menu.get() == Some(id) {
                 IconButton(
                     test_id = "live-channel-gear",
                     label = "Edit Channel",
@@ -362,6 +367,7 @@ fn ChannelLine(
         .a11y_role(Role::Button)
         .focusable(true)
         .on_key_down(on_press_key(move || key.run()))
+        .on_focus(move |within| focused.set(within))
         .on_hover(move |over| hovered.set(over))
         .on_touch(on_press_or_menu(move |_, _| on_press.run(), move |_, _| menu.set(Some(id))))
     }
