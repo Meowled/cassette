@@ -126,20 +126,13 @@ impl UserPopupCtx {
         );
     }
 
-    /// A press handler for a user's avatar or name: a primary click opens the
-    /// card, a right-click (a secondary press, which only ever delivers
-    /// `Began`) opens the context menu.
-    pub(crate) fn on_press(self, user_id: i64) -> impl Fn(&TouchEvent) -> TouchResponse + Clone {
-        move |ev: &TouchEvent| {
-            let p = ev.window_position;
-            let secondary = runtime_shared::touch::pointer_button().opens_context_menu();
-            match ev.phase {
-                TouchPhase::Began if secondary => self.open(user_id, p.x, p.y, true),
-                TouchPhase::Ended if !secondary => self.open(user_id, p.x, p.y, false),
-                _ => {}
-            }
-            TouchResponse::CONSUMED
-        }
+    /// A press handler for a user's avatar or name: a press opens the card, a
+    /// right press the context menu.
+    pub(crate) fn on_press(self, user_id: i64) -> impl Fn(&TouchEvent) -> TouchResponse {
+        crate::controls::on_press_or_menu(
+            move |x, y| self.open(user_id, x, y, false),
+            move |x, y| self.open(user_id, x, y, true),
+        )
     }
 }
 
@@ -169,6 +162,18 @@ fn place(x: f32, y: f32, w: f32, h: f32) -> (f32, f32) {
     let left = (x + PRESS_X).min(vp.width - w - WINDOW_EDGE).max(WINDOW_EDGE);
     let top = (y - PRESS_Y).min(vp.height - h - WINDOW_EDGE).max(WINDOW_EDGE);
     (left, top)
+}
+
+/// Where a menu of the height `h` begins that a finger opened at `y`, in a
+/// window of the height `window`: under the finger, which would hide it and is
+/// still there, or over it where that leaves no room.
+fn beside_finger(y: f32, h: f32, window: f32) -> f32 {
+    let under = y + mobile::FINGER_PX;
+    if under + h + WINDOW_EDGE <= window {
+        under
+    } else {
+        (y - mobile::FINGER_PX - h).max(WINDOW_EDGE)
+    }
 }
 
 pub(super) struct UserPopupsParts {
@@ -491,6 +496,7 @@ fn user_menu(
     // after it, and the panel's own padding.
     let est_h = items.iter().map(|i| if i.is_some() { 34.0 } else { 11.0 }).sum::<f32>() + 14.0;
     let (left, top) = place(x, y, MENU_W, est_h);
+    let top = if mobile::by_touch() { beside_finger(y, est_h, viewport_size().get().height) } else { top };
     let rows: Vec<Element> = items.into_iter().map(|item| match item {
         None => ui! { view(style = crate::styles::MenuDivider()) {} },
         Some((label, red, action)) => ui! {
@@ -511,7 +517,15 @@ fn user_menu(
 
 #[cfg(test)]
 mod user_popup_tests {
-    use super::member_since;
+    use super::{beside_finger, member_since};
+
+    #[test]
+    fn a_menu_stays_clear_of_the_finger_that_opened_it() {
+        assert_eq!(beside_finger(100.0, 300.0, 844.0), 120.0);
+        assert_eq!(beside_finger(700.0, 300.0, 844.0), 380.0);
+        // Room on neither side: the menu is whole.
+        assert_eq!(beside_finger(200.0, 300.0, 390.0), 8.0);
+    }
 
     #[test]
     fn member_since_omits_epoch_created_at() {

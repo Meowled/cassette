@@ -12,17 +12,15 @@ use std::rc::Rc;
 use icons_lucide::{CHECK, MESSAGE_SQUARE, USERS, X};
 use runtime_core::accessibility::{AccessibilityTraits, Role};
 use runtime_core::{
-    component, icon, memo, pressable, rx, signal, ui, Element, IntoElement, Memo, Signal, StyleRules, TouchPhase,
-    TouchResponse,
+    component, icon, memo, pressable, rx, signal, ui, Element, IntoElement, Memo, Signal, StyleRules,
 };
 
 use crate::avatar_chip::avatar_chip;
 use crate::backend::FriendList;
-use crate::controls::on_enter;
+use crate::controls::{on_enter, on_press_or_menu};
 use crate::count_badge::CountBadge;
 use crate::hint::Hint;
 use crate::icon_button::{IconButton, IconButtonSize, Press};
-use crate::live_dm_view::is_user_menu_press;
 use crate::more_button::MoreButton;
 use crate::presence_dot::{presence_status_role, PresenceDot};
 use crate::search_field::SearchField;
@@ -425,18 +423,12 @@ fn FriendLine(#[prop(required)] row: FriendRow, #[prop(required)] page: Friends)
             ]
         }
     };
-    let press = {
-        let (message, person) = (page.on_message, page.on_person);
-        move |ev: &runtime_core::TouchEvent| {
-            let at = ev.window_position;
-            if is_user_menu_press(ev) {
-                person(id, at.x, at.y, true);
-            } else if ev.phase == TouchPhase::Ended && tag == FRIEND {
-                message(id);
-            } else if ev.phase == TouchPhase::Ended {
-                person(id, at.x, at.y, false);
-            }
-            TouchResponse::CONSUMED
+    let (message, person, menu) = (page.on_message, page.on_person.clone(), page.on_person);
+    let press = move |x, y| {
+        if tag == FRIEND {
+            message(id);
+        } else {
+            person(id, x, y, false);
         }
     };
     let ready = rx!(if waiting.get() { RowActionsReady::Off } else { RowActionsReady::On });
@@ -460,7 +452,7 @@ fn FriendLine(#[prop(required)] row: FriendRow, #[prop(required)] page: Friends)
                 view(style = RowActions().ready(ready)) { actions }
             }
                 .on_hover(move |over| hovered.set(over))
-                .on_touch(press)
+                .on_touch(on_press_or_menu(press, move |x, y| menu(id, x, y, true)))
         }
     }
 }

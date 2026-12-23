@@ -29,8 +29,8 @@ use runtime_core::accessibility::Role;
 use runtime_core::primitives::portal::ElementSide;
 use runtime_core::{
     AlignItems, Element, FlexDirection, IntoElement, JustifyContent, Memo, Overflow, Position, Ref, Signal,
-    StyleRules, TextAreaHandle, Tokenized, TouchEvent, TouchPhase, TouchResponse, ViewHandle, component, fragment, icon,
-    memo, pressable, rx, signal, switch, ui,
+    StyleRules, TextAreaHandle, Tokenized, ViewHandle, component, fragment, icon, memo, pressable, rx, signal, switch,
+    ui,
 };
 
 use crate::app::completions::{CompletionList, Completions, Names};
@@ -43,7 +43,7 @@ use crate::app::user_popups::UserPopupCtx;
 use crate::app::{drafts, format_full_when, format_when, message_row, outbox, pages, row_key, same_group, PresenceRole};
 use crate::dms::Dm;
 use crate::connection_bar::ConnectionBar;
-use crate::controls::on_press_key;
+use crate::controls::{on_press_key, on_press_or_menu};
 use crate::count_badge::CountBadge;
 use crate::group_dm::GroupMembers;
 use crate::hint::{Hint, HintPlace};
@@ -453,21 +453,15 @@ fn DirectLine(
         .focusable(true)
         .on_key_down(on_press_key(move || key()))
         .on_hover(move |on| hovered.set(on))
-        .on_touch(move |ev| {
-            if let Some(person) = menu_of.filter(|_| is_user_menu_press(ev)) {
-                crate::mentions::open_user_menu(person, ev.window_position.x, ev.window_position.y);
-            } else if ev.phase == TouchPhase::Ended {
-                open();
-            }
-            TouchResponse::CONSUMED
-        })
+        .on_touch(on_press_or_menu(
+            move |_, _| open(),
+            move |x, y| {
+                if let Some(person) = menu_of {
+                    crate::mentions::open_user_menu(person, x, y);
+                }
+            },
+        ))
     }
-}
-
-/// Whether `ev` is the press that opens a context menu: a secondary press
-/// only ever delivers `Began`.
-pub(crate) fn is_user_menu_press(ev: &TouchEvent) -> bool {
-    ev.phase == TouchPhase::Began && runtime_shared::touch::pointer_button().opens_context_menu()
 }
 
 /// The live DM list column: the "Find or start a conversation" field, the
@@ -899,14 +893,10 @@ fn DmTitle(#[prop(required)] dm: Dm, #[prop(required)] popup: UserPopupCtx, #[pr
             .a11y_role(Role::Button)
             .focusable(true)
             .on_key_down(on_press_key(move || popup.open_under(user_id, name)))
-            .on_touch(move |ev| {
-                if is_user_menu_press(ev) {
-                    popup.open(user_id, ev.window_position.x, ev.window_position.y, true);
-                } else if ev.phase == TouchPhase::Ended {
-                    popup.open_under(user_id, name);
-                }
-                TouchResponse::CONSUMED
-            })
+            .on_touch(on_press_or_menu(
+                move |_, _| popup.open_under(user_id, name),
+                move |x, y| popup.open(user_id, x, y, true),
+            ))
     }
 }
 

@@ -9,10 +9,9 @@ use super::member_panels::{action_menu, MenuEntry};
 use super::shell_state::open_channel;
 use super::voice_people::VoicePeople;
 use super::*;
-use crate::controls::on_press_key;
+use crate::controls::{on_press_key, on_press_or_menu};
 use crate::count_badge::CountBadge;
 use crate::icon_button::{IconButton, IconButtonSize, Press};
-use crate::live_dm_view::is_user_menu_press;
 use crate::servers::ChannelSummary;
 use crate::styles::{
     CategoryChevron, CategoryChevronShut, CategoryGear, CategoryName, CategoryNameLit, CategoryRow, ChannelName,
@@ -169,16 +168,14 @@ fn Category(
         .focusable(true)
         .on_key_down(on_press_key(toggle))
         .on_hover(move |over| hovered.set(over))
-        .on_touch(move |ev| {
-            if is_user_menu_press(ev) {
+        .on_touch(on_press_or_menu(
+            move |_, _| toggle(),
+            move |_, _| {
                 if manages.peek() {
                     menu.set(Some(id));
                 }
-            } else if ev.phase == TouchPhase::Ended {
-                toggle();
-            }
-            TouchResponse::CONSUMED
-        })
+            },
+        ))
     }
 }
 
@@ -366,14 +363,7 @@ fn ChannelLine(
         .focusable(true)
         .on_key_down(on_press_key(move || key.run()))
         .on_hover(move |over| hovered.set(over))
-        .on_touch(move |ev| {
-            if is_user_menu_press(ev) {
-                menu.set(Some(id));
-            } else if ev.phase == TouchPhase::Ended {
-                on_press.run();
-            }
-            TouchResponse::CONSUMED
-        })
+        .on_touch(on_press_or_menu(move |_, _| on_press.run(), move |_, _| menu.set(Some(id))))
     }
 }
 

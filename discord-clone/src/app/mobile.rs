@@ -17,6 +17,7 @@
 use std::cell::Cell;
 
 use runtime_core::Signal;
+use runtime_shared::app_state::PointerKind;
 
 use super::*;
 use crate::icon_button::{IconButton, IconButtonSize};
@@ -57,6 +58,15 @@ pub(crate) fn is_tablet() -> bool {
 /// Whether the member list is a slide-over (a phone or a tablet) rather than a column beside the chat.
 pub(crate) fn members_overlay() -> bool {
     layout_class() != LayoutClass::Expanded
+}
+
+/// How far from the place it touches a finger hides the screen.
+pub(crate) const FINGER_PX: f32 = 20.0;
+
+/// Whether this device is used with a finger, which has no right button and
+/// cannot hover.
+pub(crate) fn by_touch() -> bool {
+    runtime_shared::app_state::current().primary_pointer == PointerKind::Coarse
 }
 
 /// Which pane a phone shows.

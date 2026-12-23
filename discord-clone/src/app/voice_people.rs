@@ -8,8 +8,7 @@
 
 use crate::call_people::CallPerson;
 use crate::call_video::CallVideo;
-use crate::controls::on_press_key;
-use crate::live_dm_view::is_user_menu_press;
+use crate::controls::{on_press_key, on_press_or_menu};
 use crate::styles::{
     LiveBadge, LiveBadgeText, SpeakingRing, VoiceFace, VoiceMarks, VoicePeopleList, VoicePersonRow, VoiceTileBox,
     VoiceTileBoxHeard, VoiceTileBoxShape, VoiceTileGrid, VoiceTileLabel, VoiceTilePicture, VoiceTileWatch, VoiceTileWatchText,
@@ -170,18 +169,16 @@ fn VoicePerson(
         .focusable(true)
         .on_key_down(on_press_key(press))
         .on_hover(move |over| hovered.set(over))
-        .on_touch(move |ev| {
-            if !is_user_menu_press(ev) {
-                if ev.phase == TouchPhase::Ended {
-                    press();
+        .on_touch(on_press_or_menu(
+            move |_, _| press(),
+            move |x, y| {
+                if with_them() {
+                    menu.set(if menu.get() == Some(who.user) { None } else { Some(who.user) });
+                } else {
+                    popup.open(who.user, x, y, true);
                 }
-            } else if with_them() {
-                menu.set(if menu.get() == Some(who.user) { None } else { Some(who.user) });
-            } else {
-                popup.open(who.user, ev.window_position.x, ev.window_position.y, true);
-            }
-            TouchResponse::CONSUMED
-        })
+            },
+        ))
     }
 }
 
@@ -229,6 +226,14 @@ fn VoiceTile(
         flex_shrink: Some(grow(1.0)),
         ..Default::default()
     };
+    let volume = move |_, _| menu.set(if menu.get() == Some(who.user) { None } else { Some(who.user) });
+    let watch = move |_, _| {
+        share_watch.set(vec![who.user]);
+        share_viewer_open.set(true);
+    };
+    let stage = move |_, _| {
+        voice_stage.set(if voice_stage.get() == Some(who.channel) { None } else { Some(who.channel) });
+    };
     ui! {
         view(
             style = VoiceTileBox().shape(shape).heard(rx!(if who.heard() { VoiceTileBoxHeard::On } else { VoiceTileBoxHeard::Off })),
@@ -250,30 +255,14 @@ fn VoiceTile(
                     view(style = VoiceTileWatch(), test_id = "share-open-viewer") {
                         text(style = VoiceTileWatchText()) { "Watch" }
                     }
-                    .on_touch(move |ev| {
-                        if is_user_menu_press(ev) {
-                            return TouchResponse::IGNORED;
-                        }
-                        if ev.phase == TouchPhase::Ended {
-                            share_watch.set(vec![who.user]);
-                            share_viewer_open.set(true);
-                        }
-                        TouchResponse::CONSUMED
-                    })
+                    .on_touch(on_press_or_menu(watch, volume))
                 }
             }
             if menu.get() == Some(who.user) {
                 VolumeMenu(who = who, anchor = anchor, tile = true)
             }
         }
-        .on_touch(move |ev| {
-            if is_user_menu_press(ev) {
-                menu.set(if menu.get() == Some(who.user) { None } else { Some(who.user) });
-            } else if ev.phase == TouchPhase::Ended {
-                voice_stage.set(if voice_stage.get() == Some(who.channel) { None } else { Some(who.channel) });
-            }
-            TouchResponse::CONSUMED
-        })
+        .on_touch(on_press_or_menu(stage, volume))
         .bind(anchor)
     }
 }

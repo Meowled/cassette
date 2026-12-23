@@ -7,13 +7,13 @@ use std::rc::Rc;
 
 use icons_lucide::CROWN;
 use runtime_core::{
-    component, icon, memo, rx, signal, ui, Element, Signal, TouchEvent, TouchPhase, TouchResponse,
+    component, icon, memo, rx, signal, ui, Element, Signal,
 };
 
 use crate::avatar_chip::avatar_chip;
 use crate::confirm::Question;
+use crate::controls::on_press_or_menu;
 use crate::hint::{Hint, HintPlace};
-use crate::live_dm_view::is_user_menu_press;
 use crate::moderation::MemberInfo;
 use crate::more_button::MoreButton;
 use crate::role_chip::RoleChip;
@@ -116,16 +116,9 @@ fn MemberLine(#[prop(required)] person: Person) -> Element {
         crate::mentions::roles_of(id)
     });
     let has_roles = memo(move || !roles.with(Vec::is_empty));
-    let press = move |ev: &TouchEvent| {
-        let at = ev.window_position;
-        if is_user_menu_press(ev) {
-            crate::mentions::open_user_menu(id, at.x, at.y);
-        } else if ev.phase == TouchPhase::Ended {
-            crate::mentions::open_user(id, at.x, at.y);
-        }
-        TouchResponse::CONSUMED
-    };
-    let menu: Rc<dyn Fn(f32, f32)> = Rc::new(move |x, y| crate::mentions::open_user_menu(id, x, y));
+    let card = move |x, y| crate::mentions::open_user(id, x, y);
+    let menu = move |x, y| crate::mentions::open_user_menu(id, x, y);
+    let more: Rc<dyn Fn(f32, f32)> = Rc::new(menu);
     ui! {
         view {
             view(style = FriendRule()) {}
@@ -154,9 +147,9 @@ fn MemberLine(#[prop(required)] person: Person) -> Element {
                         }
                     }
                 }
-                MoreButton(test_id = "member-more", open = menu)
+                MoreButton(test_id = "member-more", open = more)
             }
-                .on_touch(press)
+                .on_touch(on_press_or_menu(card, menu))
         }
     }
 }

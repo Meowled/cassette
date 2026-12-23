@@ -1368,9 +1368,9 @@ struct MessageMenuActions {
 }
 
 /// A message's menu, while `open`: everything that can be done with the
-/// message. It opens under the message bar (`bar`), or at the pointer after a
-/// right-click, in the overlay layer, so the end of the message list cannot cut
-/// it off. Every row closes it.
+/// message. It opens under the message bar (`bar`), or where a press asked for
+/// it, in the overlay layer, so the end of the message list cannot cut it off.
+/// Every row closes it.
 fn message_overflow_menu(open: super::popups::MenuHandle, bar: Ref<ViewHandle>, actions: MessageMenuActions) -> Element {
     ui! {
         if open.get() {{
@@ -1413,10 +1413,12 @@ fn message_overflow_menu(open: super::popups::MenuHandle, bar: Ref<ViewHandle>, 
                 })
                 .collect();
             let (target, align) = match open.opened_at() {
-                Some((x, y)) => (
-                    AnchorTarget::from_fn(move || Some(ViewportRect { x, y, width: 1.0, height: 1.0 })),
-                    ElementAlign::Start,
-                ),
+                Some((x, y)) => {
+                    // Clear of the finger that asked for it, which is still there.
+                    let finger = if super::mobile::by_touch() { super::mobile::FINGER_PX } else { 0.0 };
+                    let at = ViewportRect { x, y: y - finger, width: 1.0, height: 1.0 + 2.0 * finger };
+                    (AnchorTarget::from_fn(move || Some(at)), ElementAlign::Start)
+                }
                 None => (AnchorTarget::from(bar), ElementAlign::End),
             };
             ui! {
@@ -1504,8 +1506,10 @@ pub(super) fn message_row_with_actions(
     // React: point the shared picker at this row's `MessageKey` — the exact
     // entry point `reaction_area`'s add button uses. No second UI.
     let on_react = Rc::new(move || {
-        if let Some(bar) = AnchorTarget::from(bar_ref).rect() {
-            crate::emoji_picker::set_anchor(bar.x, bar.y + bar.height);
+        // Without a pointer over the message there is no bar, only its menu.
+        let bar = AnchorTarget::from(bar_ref).rect().map(|bar| (bar.x, bar.y + bar.height));
+        if let Some((x, y)) = bar.or(menu_open.opened_at()) {
+            crate::emoji_picker::set_anchor(x, y);
         }
         picker.set(Some(key));
     });
@@ -1571,18 +1575,12 @@ pub(super) fn message_row_with_actions(
             menu
         }
         .on_hover(move |on| hovered.set(on))
-        // Right-click anywhere on the message opens its menu (the same one
-        // the hover bar's "more" button opens). Other presses pass through.
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Began
-                && runtime_shared::touch::pointer_button().opens_context_menu()
-            {
-                picker.set(None);
-                menu_open.open(Some((ev.window_position.x, ev.window_position.y)));
-                return TouchResponse::CONSUMED;
-            }
-            TouchResponse::IGNORED
-        })
+        // Anywhere on the message, not only at the bar's "more" button. Every
+        // other press passes through to what the message holds.
+        .on_touch(crate::controls::on_menu_press(move |x, y| {
+            picker.set(None);
+            menu_open.open(Some((x, y)));
+        }))
     };
     // The message a search result jumped to: highlighted, and measured so
     // the list can scroll to it.

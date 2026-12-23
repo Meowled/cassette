@@ -25,8 +25,8 @@ pub(super) const POPUP_Z: i32 = 60;
 
 thread_local! {
     static MSG_MENU: Cell<Option<Signal<Option<MessageKey>>>> = const { Cell::new(None) };
-    /// Where the pointer was when a right-click opened the message menu;
-    /// `None` when the message bar's button did.
+    /// Where the press was that opened the message menu; `None` when the
+    /// message bar's button did.
     static MSG_MENU_AT: Cell<Option<(f32, f32)>> = const { Cell::new(None) };
 }
 

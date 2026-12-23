@@ -1,7 +1,14 @@
 //! Small shared controls: a text button and a text field.
 
-use runtime_core::{rx, ui, Element, KeyEvent, KeyOutcome, Position, Signal, StyleRules};
+use std::cell::Cell;
+use std::rc::Rc;
 
+use runtime_core::{
+    long_press, rx, ui, Element, KeyEvent, KeyOutcome, LongPressRecognizer, Position, Signal, StyleRules, TouchEvent,
+    TouchPhase, TouchResponse,
+};
+
+use crate::app::mobile::by_touch;
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::style_helpers::px;
 use crate::text_button::TextButton;
@@ -77,5 +84,51 @@ pub fn on_press_key(act: impl Fn() + 'static) -> impl Fn(&KeyEvent) -> KeyOutcom
         } else {
             KeyOutcome::Default
         }
+    }
+}
+
+/// For the `on_touch` of something that has a menu: `menu` opens it, at the
+/// place in the window where it is asked for. A mouse asks with its right
+/// button, a finger by resting in its place for half a second. Every other
+/// press is left to whatever else hears of it.
+pub(crate) fn on_menu_press(menu: impl Fn(f32, f32) + 'static) -> impl Fn(&TouchEvent) -> TouchResponse + 'static {
+    let menu = Rc::new(menu);
+    let finger = Rc::new(Cell::new((0.0, 0.0)));
+    let rest = {
+        let (menu, finger) = (menu.clone(), finger.clone());
+        long_press(LongPressRecognizer::default(), move || {
+            let (x, y) = finger.get();
+            menu(x, y);
+        })
+    };
+    move |ev| {
+        let (x, y) = (ev.window_position.x, ev.window_position.y);
+        // A right press only ever delivers `Began`.
+        if ev.phase == TouchPhase::Began && runtime_shared::touch::pointer_button().opens_context_menu() {
+            menu(x, y);
+            return TouchResponse::CONSUMED;
+        }
+        if !by_touch() {
+            return TouchResponse::IGNORED;
+        }
+        finger.set((x, y));
+        rest(ev)
+    }
+}
+
+/// The same for something that also answers to an ordinary press: `act` runs
+/// when it ends, and is told where.
+pub(crate) fn on_press_or_menu(
+    act: impl Fn(f32, f32) + 'static,
+    menu: impl Fn(f32, f32) + 'static,
+) -> impl Fn(&TouchEvent) -> TouchResponse + 'static {
+    let menu = on_menu_press(menu);
+    move |ev| {
+        // Once the menu is open, the rest of the press belongs to it.
+        let opened = menu(ev).consumed;
+        if !opened && ev.phase == TouchPhase::Ended {
+            act(ev.window_position.x, ev.window_position.y);
+        }
+        TouchResponse::CONSUMED
     }
 }

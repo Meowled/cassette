@@ -133,19 +133,13 @@ pub fn open_user_menu(user_id: i64, x: f32, y: f32) {
     }
 }
 
-/// A press handler for `user_id`'s avatar or name: a click opens their card,
-/// a right-click (a secondary press only ever delivers `Began`) their menu.
+/// A press handler for `user_id`'s avatar or name: a press opens their card, a
+/// right press their menu.
 pub fn author_press(user_id: i64) -> Rc<dyn Fn(&runtime_core::TouchEvent) -> runtime_core::TouchResponse> {
-    Rc::new(move |ev: &runtime_core::TouchEvent| {
-        let p = ev.window_position;
-        let secondary = runtime_shared::touch::pointer_button().opens_context_menu();
-        match ev.phase {
-            runtime_core::TouchPhase::Began if secondary => open_user_menu(user_id, p.x, p.y),
-            runtime_core::TouchPhase::Ended if !secondary => open_user(user_id, p.x, p.y),
-            _ => {}
-        }
-        runtime_core::TouchResponse::CONSUMED
-    })
+    Rc::new(crate::controls::on_press_or_menu(
+        move |x, y| open_user(user_id, x, y),
+        move |x, y| open_user_menu(user_id, x, y),
+    ))
 }
 
 /// The active server's members. Switching servers drops the old server's

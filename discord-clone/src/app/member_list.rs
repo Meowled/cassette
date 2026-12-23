@@ -15,9 +15,8 @@ use super::user_popups::UserPopupCtx;
 use super::*;
 use crate::avatar_chip::avatar_chip;
 use crate::backend::CustomRole;
-use crate::controls::on_press_key;
+use crate::controls::{on_press_key, on_press_or_menu};
 use crate::icon_button::{IconButton, IconButtonSize};
-use crate::live_dm_view::is_user_menu_press;
 use crate::presence_dot::PresenceDot;
 use crate::skeleton::{Skeleton, SkeletonKind};
 use crate::styles::{MemberHeading, MemberRow, MemberRowAway, MemberRowFill, MemberScroll, MemberYou, RowFace};
@@ -300,14 +299,6 @@ pub(crate) fn PersonRow(
             ..Default::default()
         }
     };
-    let press = move |ev: &TouchEvent| {
-        if is_user_menu_press(ev) {
-            popup.open(id, ev.window_position.x, ev.window_position.y, true);
-        } else if ev.phase == TouchPhase::Ended {
-            popup.open_beside(id, row);
-        }
-        TouchResponse::CONSUMED
-    };
     ui! {
         view(style = MemberRow().away(away).fill(fill)) {
             view(style = RowFace()) {
@@ -332,7 +323,7 @@ pub(crate) fn PersonRow(
         .focusable(true)
         .on_key_down(on_press_key(move || popup.open_beside(id, row)))
         .on_hover(move |over| hovered.set(over))
-        .on_touch(press)
+        .on_touch(on_press_or_menu(move |_, _| popup.open_beside(id, row), move |x, y| popup.open(id, x, y, true)))
     }
 }
 
