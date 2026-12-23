@@ -8,6 +8,7 @@
 //! (`user_popup` / `user_profile`), owned by `app_shell`, so the async
 //! profile fetch can always write its result.
 
+use crate::card_head::CardHead;
 use crate::menu::MenuItem;
 use crate::text_button::{ButtonKind, TextButton};
 use crate::theme;
@@ -113,17 +114,6 @@ fn member_since(created_at: i64, joined_server_at: Option<i64>) -> Option<String
         Some(j) => format!("{}  ·  joined this server {}", created, short_date(j)),
         None => created,
     })
-}
-
-/// The card banner colour: the person's highest role colour, else one of a few muted tones picked from the name
-/// so a user always gets the same one.
-fn banner_color(name: &str) -> String {
-    if let Some(hex) = crate::mentions::name_color(name).filter(|c| !c.is_empty()) {
-        return hex;
-    }
-    const TONES: [&str; 6] = [theme::ACCENT, "#3ba55c", theme::WARNING, theme::DANGER, "#9b59b6", "#1abc9c"];
-    let sum: u32 = name.bytes().map(u32::from).sum();
-    TONES[(sum % TONES.len() as u32) as usize].to_string()
 }
 
 /// Keep a `w` x `h` box opened at (`x`, `y`) inside the window.
@@ -302,26 +292,8 @@ fn profile_card(
     };
     ui! {
         view(style = frame) {
-            view(style = StyleRules { height: Some(px(60.0)), background: Some(col(&banner_color(&name))), ..Default::default() }) {}
-            view(style = StyleRules {
-                margin_top: Some(px(-40.0)),
-                margin_left: Some(px(16.0)),
-                width: Some(px(88.0)),
-                height: Some(px(88.0)),
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
-                background: Some(col(theme::BG_USER_PANEL)),
-                ..rounded(44.0)
-            }) {
-                view(style = StyleRules {
-                    width: Some(px(80.0)),
-                    height: Some(px(80.0)),
-                    position: Some(Position::Relative),
-                    ..Default::default()
-                }) {
-                    { crate::avatar_chip::avatar_chip(name.as_str(), BUTTON, 80.0) }
-                    { crate::avatar_chip::presence_dot(move || presence_role(user_id), theme::BG_USER_PANEL) }
-                }
+            CardHead(name = name.clone()) {
+                { crate::avatar_chip::presence_dot(move || presence_role(user_id), theme::BG_USER_PANEL) }
             }
             view(style = StyleRules {
                 flex_direction: Some(FlexDirection::Column),
@@ -577,7 +549,7 @@ fn user_menu(
 
 #[cfg(test)]
 mod user_popup_tests {
-    use super::{banner_color, member_since};
+    use super::member_since;
 
     #[test]
     fn member_since_omits_epoch_created_at() {
@@ -595,14 +567,5 @@ mod user_popup_tests {
         let created_only = member_since(1_600_000_000_000, None).expect("created date renders");
         assert!(!created_only.contains('·'));
         assert!(!created_only.contains("joined"));
-    }
-
-    #[test]
-    fn a_name_always_gets_the_same_banner() {
-        assert_eq!(banner_color("blake"), banner_color("blake"));
-        // Different names spread over the palette rather than all sharing one.
-        let tones: std::collections::HashSet<_> =
-            ["a", "b", "c", "d", "e", "f"].iter().map(|n| banner_color(n)).collect();
-        assert!(tones.len() > 1);
     }
 }

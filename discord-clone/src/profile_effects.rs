@@ -4,7 +4,8 @@
 //! draws its effect with.
 
 use crate::app_icon::svg_data_url;
-use crate::avatar_chip::{avatar_chip, decoration_svg, decoration_url};
+use crate::avatar_chip::{decoration_svg, decoration_url};
+use crate::card_head::CardHead;
 use crate::icon_button::Press;
 use crate::style_helpers::{col, pct, px, rounded};
 use crate::styles::{
@@ -13,8 +14,8 @@ use crate::styles::{
 use crate::theme;
 use runtime_core::accessibility::{AccessibilityTraits, Role};
 use runtime_core::{
-    component, pressable, rx, signal, ui, AlignItems, Element, FlexDirection, FlexWrap, FontWeight, IntoElement,
-    JustifyContent, ObjectFit, Overflow, PointerEvents, Position, Signal, StyleRules,
+    component, pressable, rx, signal, ui, Element, FlexDirection, FlexWrap, FontWeight, IntoElement, ObjectFit,
+    Overflow, PointerEvents, Position, Signal, StyleRules,
 };
 use std::future::Future;
 
@@ -217,19 +218,7 @@ pub fn ProfileEffects() -> Element {
                 overflow: Some(Overflow::Hidden),
                 ..rounded(8.0)
             }) {
-                view(style = StyleRules { height: Some(px(60.0)), background: Some(col(theme::ACCENT)), ..Default::default() }) {}
-                view(style = StyleRules {
-                    margin_top: Some(px(-40.0)),
-                    margin_left: Some(px(16.0)),
-                    width: Some(px(88.0)),
-                    height: Some(px(88.0)),
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::Center),
-                    background: Some(col(theme::BG_USER_PANEL)),
-                    ..rounded(44.0)
-                }) {
-                    { avatar_chip(username.as_str(), theme::ACCENT, 80.0) }
-                }
+                CardHead(name = username.clone())
                 view(style = StyleRules {
                     flex_direction: Some(FlexDirection::Column),
                     padding_top: Some(px(8.0)),

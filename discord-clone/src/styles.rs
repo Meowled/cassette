@@ -1616,6 +1616,41 @@ stylesheet! {
     }
 }
 
+/// The strip at the top of a profile card. The picture on its lower edge has a
+/// ring in the card's own fill around it.
+pub const CARD_STRIP_PX: f32 = 60.0;
+pub const CARD_FACE_PX: f32 = 80.0;
+const CARD_RING_PX: f32 = 4.0;
+const CARD_RING_BOX: f32 = CARD_FACE_PX + 2.0 * CARD_RING_PX;
+/// How far the picture reaches up into the strip.
+const CARD_FACE_RISE: f32 = -40.0;
+const CARD_PAD: f32 = 16.0;
+
+stylesheet! {
+    pub CardFaceRing<()> {
+        base(_t) {
+            margin_top: CARD_FACE_RISE,
+            margin_left: CARD_PAD,
+            width: CARD_RING_BOX,
+            height: CARD_RING_BOX,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            border_radius: 44.0,
+            background: col(theme::BG_USER_PANEL),
+        }
+    }
+}
+
+stylesheet! {
+    pub CardFace<()> {
+        base(_t) {
+            position: Position::Relative,
+            width: CARD_FACE_PX,
+            height: CARD_FACE_PX,
+        }
+    }
+}
+
 /// The picture of a choice, and an avatar's circle inside it: a decoration is
 /// 1.4 times as wide as the avatar it sits on.
 const PICTURE_PX: f32 = 56.0;

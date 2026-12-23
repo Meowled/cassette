@@ -125,6 +125,8 @@ mod count_badge;
 mod text_button;
 #[path = "components/dialog.rs"]
 mod dialog;
+#[path = "components/card_head.rs"]
+mod card_head;
 #[path = "components/choice.rs"]
 mod choice;
 #[path = "components/avatar_chip.rs"]
