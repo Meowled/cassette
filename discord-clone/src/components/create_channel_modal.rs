@@ -3,6 +3,8 @@
 //! Its signals belong to the caller, which resets them when it opens the
 //! dialog. What the server says against a name shows under the field.
 
+use std::rc::Rc;
+
 use runtime_core::{component, rx, signal, switch, ui, Element, Signal};
 
 use crate::choice::ChoiceCard;
@@ -13,7 +15,8 @@ use crate::text_button::{ButtonKind, TextButton};
 
 /// `kind` is `"text"`, `"voice"` or `"category"`: the first two are picked in
 /// the dialog, the last one by the caller. `channels` is refreshed when the
-/// server made the channel.
+/// server made the channel, and `on_text_channel` then gets the server and the
+/// new text channel.
 #[component]
 pub fn CreateChannelModal(
     open: Signal<bool>,
@@ -23,6 +26,7 @@ pub fn CreateChannelModal(
     busy: Signal<bool>,
     error: Signal<String>,
     channels: Signal<Vec<crate::servers::ChannelSummary>>,
+    #[prop(required)] on_text_channel: Rc<dyn Fn(i64, i64)>,
 ) -> Element {
     let is_category = kind.peek() == "category";
     let (title, label, placeholder) = if is_category {
@@ -41,6 +45,7 @@ pub fn CreateChannelModal(
             return;
         }
         let (kind, private) = (kind.get(), private.get());
+        let on_made = (kind == "text").then(|| on_text_channel.clone());
         busy.set(true);
         error.set(String::new());
         // Anchored on the app shell, where the dialog's signals live.
@@ -56,7 +61,7 @@ pub fn CreateChannelModal(
             },
             move |(made, list)| {
                 match made {
-                    Ok(_) => {
+                    Ok(made) => {
                         if let Some(list) = list {
                             channels.set(list);
                         }
@@ -64,6 +69,9 @@ pub fn CreateChannelModal(
                         // "no permission to send" (it is not in the per-channel list).
                         crate::mentions::reload_perms(server);
                         open.set(false);
+                        if let Some(on_made) = on_made {
+                            on_made(server, made.channel_id);
+                        }
                     }
                     Err(why) => error.set(why),
                 }

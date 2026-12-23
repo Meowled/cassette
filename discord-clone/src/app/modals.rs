@@ -9,6 +9,7 @@
 //! never showed.
 
 use super::share_dialog::ShareDialog;
+use super::shell_state::open_channel;
 use super::*;
 use crate::icon_button::Press;
 
@@ -196,6 +197,10 @@ pub(super) fn build(s: &ShellState) -> ModalsParts {
         }
     };
 
+    let open_made: Rc<dyn Fn(i64, i64)> = Rc::new({
+        let shell = s.clone();
+        move |server, channel| open_channel(&shell, server, channel)
+    });
     let cc_el = ui! {
         if cc_open.get() {
             CreateChannelModal(
@@ -206,6 +211,7 @@ pub(super) fn build(s: &ShellState) -> ModalsParts {
                 busy = cc_busy,
                 error = cc_err,
                 channels = live_channels,
+                on_text_channel = open_made.clone(),
             )
         }
     };
