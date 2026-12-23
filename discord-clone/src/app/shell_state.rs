@@ -92,6 +92,8 @@ pub(super) struct ShellState {
     // lets the rail sum the per-channel unread map into per-server tallies
     // for the tile badges.
     pub(super) unread_channel_server: Rc<RefCell<HashMap<i64, i64>>>,
+    /// The channel that was open in a server when the user left it, by server.
+    pub(super) channels_left: Rc<RefCell<HashMap<i64, i64>>>,
     pub(super) rc_busy: Signal<bool>,
     pub(super) rc_err: Signal<String>,
     pub(super) rc_name: Signal<String>,
@@ -131,10 +133,10 @@ pub(super) struct ShellState {
     pub(super) members_pref: Signal<Option<bool>>,
 }
 
-/// Open server `sid` at its channel `land_on`, or at its first text channel. Its channels, roster and unread counts come
-/// from the state the server sent. One that was joined or made a moment ago is not in there yet: `start::server_changed`
-/// opens its first channel once it is. `unread_buf` picks the unread map the caller displays (`live_unread` for the panes,
-/// `rail_unread` for the rail).
+/// Open server `sid` at its channel `land_on`, or where the user left it, or at its first text channel. Its channels,
+/// roster and unread counts come from the state the server sent. One that was joined or made a moment ago is not in there
+/// yet: `start::server_changed` opens its first channel once it is. `unread_buf` picks the unread map the caller displays
+/// (`live_unread` for the panes, `rail_unread` for the rail).
 pub(super) fn enter_live_server(
     s: ShellState,
     sid: i64,
@@ -143,6 +145,10 @@ pub(super) fn enter_live_server(
 ) {
     // Picking a server from the rail while the DM screen is open leaves it.
     s.live_dm_mode.set(false);
+    if let (Some(server), Some(channel)) = (s.active_live_server.get(), s.active_live_channel.get()) {
+        s.channels_left.borrow_mut().insert(server, channel);
+    }
+    let land_on = land_on.or_else(|| s.channels_left.borrow().get(&sid).copied());
     s.active_live_server.set(Some(sid));
     s.active_live_channel.set(None);
     s.live_members.set(Vec::new());

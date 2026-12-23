@@ -915,6 +915,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
         profile_mode: profile_mode.clone(),
         rail_unread: rail_unread.clone(),
         unread_channel_server: unread_channel_server.clone(),
+        channels_left: Rc::default(),
         rc_busy: rc_busy.clone(),
         rc_err: rc_err.clone(),
         rc_name: rc_name.clone(),
