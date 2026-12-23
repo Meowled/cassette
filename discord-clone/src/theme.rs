@@ -122,6 +122,13 @@ pub const ROLES: [(&str, &str); 30] = [
 ];
 const ACCENT_INDEX: usize = 16;
 
+/// The token of [`well`]. It is worked out from the palette, so it is no role
+/// of its own and does not stand in theme files.
+const WELL: &str = "color-bg-well";
+/// The contrast from which muted text counts as readable (WCAG's least for
+/// large text).
+const READABLE: f64 = 3.0;
+
 /// Discord's dark palette (the role constants themselves).
 const DARK: [&str; 30] = [
     BG_PRIMARY, BG_SECONDARY, BG_TERTIARY, BG_FLOATING, BG_INPUT, BG_USER_PANEL, BG_HOVER, BG_SELECTED,
@@ -600,6 +607,15 @@ impl Theme {
     pub(crate) fn accent(&self) -> &str {
         self.value(ACCENT_INDEX)
     }
+
+    /// The colour of [`well`] in this theme.
+    fn well(&self) -> &str {
+        let of = |role| role_index(role).map_or(role, |i| self.value(i));
+        match crate::theme_io::contrast_ratio(of(TEXT_MUTED), of(BG_TERTIARY)) {
+            Some(ratio) if ratio < READABLE => of(BG_INPUT),
+            _ => of(BG_TERTIARY),
+        }
+    }
 }
 
 impl ThemeTokens for Theme {
@@ -615,6 +631,7 @@ impl ThemeTokens for Theme {
             out.push(TokenEntry { name, value: TokenValue::Color(Color(self.value(i).into())) });
         }
         out.push(TokenEntry { name: "color-surface-alt", value: TokenValue::Color(Color("transparent".into())) });
+        out.push(TokenEntry { name: WELL, value: TokenValue::Color(Color(self.well().into())) });
         out
     }
 }
@@ -721,6 +738,14 @@ pub fn color(value: &str) -> Tokenized<Color> {
     }
 }
 
+/// The fill of what lies deeper than its surroundings and has text in it: a
+/// search field, a key, a piece of code, a file's card. That is `BG_TERTIARY`,
+/// or `BG_INPUT` in a theme that keeps its darkest colour for the rail and
+/// could show no text on it.
+pub fn well() -> Tokenized<Color> {
+    Tokenized::token(WELL, Color(BG_TERTIARY.into()))
+}
+
 /// A colour that never follows the theme (swatches, theme previews).
 pub fn fixed(value: &str) -> Tokenized<Color> {
     Tokenized::Literal(Color(value.into()))
@@ -774,6 +799,20 @@ mod tests {
             assert_eq!(ThemeName::from_key(t.key()), Some(t));
         }
         assert_eq!(ThemeName::Light.value(BG_PRIMARY), "#e9eaed");
+    }
+
+    #[test]
+    fn text_can_be_read_in_the_wells_of_every_theme() {
+        let mut lighter = Vec::new();
+        for name in ThemeName::ALL {
+            let theme = Theme { name, accent: None, custom: None };
+            let ratio = crate::theme_io::contrast_ratio(name.value(TEXT_MUTED), theme.well()).unwrap();
+            assert!(ratio >= READABLE, "{}: {ratio:.1}", name.label());
+            if theme.well() != name.value(BG_TERTIARY) {
+                lighter.push(name.label());
+            }
+        }
+        assert_eq!(lighter, ["Game Boy", "Windows 95"]);
     }
 
     #[test]

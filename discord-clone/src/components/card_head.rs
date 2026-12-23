@@ -6,17 +6,17 @@ use crate::avatar_chip::avatar_chip;
 use crate::style_helpers::{col, px};
 use crate::styles::{CardFace, CardFaceRing, CardHandle, CardLabel, CardName, CardText, CARD_FACE_PX, CARD_STRIP_PX};
 use crate::theme;
-use runtime_core::{component, memo, ui, Element, StyleRules};
+use runtime_core::{component, memo, ui, Color, Element, StyleRules, Tokenized};
 
 /// The person's highest role colour, or else one of a few tones picked from
 /// the name, so that somebody always has the same one.
-fn strip_color(name: &str) -> String {
+fn strip_color(name: &str) -> Tokenized<Color> {
     if let Some(hex) = crate::mentions::name_color(name).filter(|c| !c.is_empty()) {
-        return hex;
+        return theme::fixed(&hex);
     }
     const TONES: [&str; 6] = [theme::ACCENT, "#3ba55c", theme::WARNING, theme::DANGER, "#9b59b6", "#1abc9c"];
     let sum: u32 = name.bytes().map(u32::from).sum();
-    TONES[(sum % TONES.len() as u32) as usize].to_string()
+    col(TONES[(sum % TONES.len() as u32) as usize])
 }
 
 /// `name` is the person's handle. The children go on the picture, like the dot
@@ -28,7 +28,7 @@ pub(crate) fn CardHead(#[prop(static)] name: String, children: Vec<Element>) -> 
         crate::mentions::revision();
         StyleRules {
             height: Some(px(CARD_STRIP_PX)),
-            background: Some(col(&strip_color(&name))),
+            background: Some(strip_color(&name)),
             ..Default::default()
         }
     };
@@ -94,8 +94,6 @@ mod tests {
     fn a_name_always_gets_the_same_strip() {
         assert_eq!(strip_color("blake"), strip_color("blake"));
         // Different names spread over the palette rather than all sharing one.
-        let tones: std::collections::HashSet<_> =
-            ["a", "b", "c", "d", "e", "f"].iter().map(|n| strip_color(n)).collect();
-        assert!(tones.len() > 1);
+        assert!(["b", "c", "d", "e", "f"].iter().any(|n| strip_color(n) != strip_color("a")));
     }
 }

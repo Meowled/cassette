@@ -31,7 +31,7 @@ fn face_style() -> StyleRules {
         flex_shrink: Some(grow(0.0)),
         align_items: Some(AlignItems::Center),
         justify_content: Some(JustifyContent::Center),
-        background: Some(col(theme::BG_TERTIARY)),
+        background: Some(theme::well()),
         object_fit: Some(ObjectFit::Cover),
         ..rounded(FACE_PX / 2.0)
     }

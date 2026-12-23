@@ -970,8 +970,8 @@ pub(super) fn md_chat_styles() -> markdown::MarkdownSlotStyles {
         })
         .heading(StyleRules { color: Some(col(TEXT)), ..Default::default() })
         .list_marker(StyleRules { color: Some(col(TEXT_MUTED)), ..Default::default() })
-        .code_block(StyleRules { background: Some(col(theme::BG_TERTIARY)), color: Some(col(TEXT)), ..Default::default() })
-        .code_inline(StyleRules { background: Some(col(theme::BG_TERTIARY)), color: Some(col(TEXT)), ..Default::default() })
+        .code_block(StyleRules { background: Some(theme::well()), color: Some(col(TEXT)), ..Default::default() })
+        .code_inline(StyleRules { background: Some(theme::well()), color: Some(col(TEXT)), ..Default::default() })
         .quote(StyleRules { color: Some(col(TEXT_CHANNEL)), ..Default::default() })
         .link(StyleRules { color: Some(col(BUTTON)), ..Default::default() })
 }

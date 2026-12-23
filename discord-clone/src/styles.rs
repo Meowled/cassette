@@ -673,7 +673,7 @@ stylesheet! {
         variant covered {
             #[default]
             yes(_t) {
-                background: col(theme::BG_TERTIARY),
+                background: theme::well(),
                 user_select: UserSelect::None,
             }
             no(_t) { background: col(theme::BG_SELECTED) }
@@ -706,7 +706,7 @@ stylesheet! {
             padding_horizontal: FILE_PAD,
             border_radius: 6.0,
             overflow: Overflow::Hidden,
-            background: col(theme::BG_TERTIARY),
+            background: theme::well(),
             cursor: Cursor::Pointer,
             user_select: UserSelect::None,
         }
@@ -1359,7 +1359,7 @@ stylesheet! {
             justify_content: JustifyContent::Center,
             overflow: Overflow::Hidden,
             border_radius: 4.0,
-            background: col(theme::BG_TERTIARY),
+            background: theme::well(),
         }
     }
 }
@@ -2140,8 +2140,10 @@ stylesheet! {
             gap: DIALOG_GAP,
             padding_left: SEARCH_PAD,
             padding_right: SEARCH_END,
+            border_width: 1.0,
+            border_color: col(theme::DIVIDER),
             border_radius: 4.0,
-            background: col(theme::BG_TERTIARY),
+            background: theme::well(),
         }
     }
 }
@@ -2876,7 +2878,7 @@ stylesheet! {
             justify_content: JustifyContent::Center,
             padding_horizontal: KEY_PAD,
             border_radius: 4.0,
-            background: col(theme::BG_TERTIARY),
+            background: theme::well(),
         }
     }
 }
@@ -2993,7 +2995,7 @@ stylesheet! {
             gap: DIALOG_PAD,
             padding: DIALOG_PAD,
             border_radius: 8.0,
-            background: col(theme::BG_TERTIARY),
+            background: theme::well(),
         }
     }
 }
@@ -3089,7 +3091,7 @@ stylesheet! {
             justify_content: JustifyContent::Center,
             border_radius: 4.0,
             cursor: Cursor::Pointer,
-            background: col(theme::BG_TERTIARY),
+            background: theme::well(),
         }
         variant fill {
             #[default]
@@ -3542,7 +3544,7 @@ stylesheet! {
             padding_left: 6.0,
             padding_right: 8.0,
             border_radius: 4.0,
-            background: col(theme::BG_TERTIARY),
+            background: theme::well(),
         }
     }
 }
@@ -3583,7 +3585,7 @@ stylesheet! {
         variant held {
             #[default]
             no(_t) {}
-            yes(_t) { background: col(theme::BG_TERTIARY) }
+            yes(_t) { background: theme::well() }
         }
         variant tall {
             #[default]
@@ -3747,8 +3749,10 @@ stylesheet! {
             gap: 8.0,
             padding_left: SEARCH_PAD,
             padding_right: SEARCH_END,
+            border_width: 1.0,
+            border_color: col(theme::DIVIDER),
             border_radius: 4.0,
-            background: col(theme::BG_TERTIARY),
+            background: theme::well(),
         }
     }
 }
@@ -3866,7 +3870,7 @@ stylesheet! {
             align_items: AlignItems::Center,
             gap: 2.0,
             padding_top: 2.0,
-            background: col(theme::BG_TERTIARY),
+            background: theme::well(),
         }
     }
 }
@@ -4130,7 +4134,7 @@ stylesheet! {
             align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,
             border_radius: PICK_FACE_PX / 2.0,
-            background: col(theme::BG_TERTIARY),
+            background: theme::well(),
         }
     }
 }
@@ -4452,7 +4456,7 @@ stylesheet! {
             margin_top: SEARCH_PAD,
             margin_horizontal: SEARCH_PAD,
             border_radius: 8.0,
-            background: col(theme::BG_TERTIARY),
+            background: theme::well(),
             cursor: Cursor::Pointer,
             user_select: UserSelect::None,
         }
@@ -4618,9 +4622,9 @@ stylesheet! {
             padding_left: LINE_GAP,
             padding_right: LINE_PAD_X,
             border_width: 1.0,
-            border_color: col(theme::BG_TERTIARY),
+            border_color: col(theme::DIVIDER),
             border_radius: 8.0,
-            background: col(theme::BG_TERTIARY),
+            background: theme::well(),
         }
         variant mood {
             #[default]
@@ -5312,7 +5316,7 @@ stylesheet! {
             border_radius: 6.0,
             border_width: 2.0,
             border_color: col(theme::DIVIDER),
-            background: col(theme::BG_TERTIARY),
+            background: theme::well(),
             cursor: Cursor::Pointer,
         }
         variant heard {

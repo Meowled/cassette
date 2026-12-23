@@ -68,7 +68,7 @@ pub fn NameTile(#[prop(static)] name: String, #[prop(static)] size: f32) -> Elem
             padding_left: Some(px(if whole { TILE_PAD_PX } else { 0.0 })),
             padding_right: Some(px(if whole { TILE_PAD_PX } else { 0.0 })),
             overflow: Some(Overflow::Hidden),
-            background: Some(col(theme::BG_TERTIARY)),
+            background: Some(theme::well()),
             ..rounded(if whole { 8.0 } else { 4.0 })
         }) {
             text(style = StyleRules {

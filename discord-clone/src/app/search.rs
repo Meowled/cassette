@@ -278,7 +278,7 @@ pub(super) fn search_box(server: Signal<Option<i64>>, server_name: String, on_ju
                 padding_left: Some(px(8.0)),
                 padding_right: Some(px(8.0)),
                 gap: Some(px(6.0)),
-                background: Some(col(theme::BG_TERTIARY)),
+                background: Some(theme::well()),
                 ..rounded(4.0)
             }) {
                 text_input(
