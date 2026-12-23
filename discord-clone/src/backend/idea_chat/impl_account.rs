@@ -50,31 +50,39 @@ impl AccountApi for IdeaChatBackend {
         }
     }
 
-    // The wire answers a fresh `Session`; RWND's result just confirms the
-    // change went through (the client re-reads its own bearer from here).
+    // The old sessions end with the old password, this device's too. It goes
+    // on with the one in the answer: a browser holds that as a cookie, every
+    // other client gets its token.
     async fn change_password(current_password: String, new_password: String) -> Result<ChangePasswordResult, ServerError> {
         let mut args = Vec::new();
         args.push(client::arg(&current_password));
         args.push(client::arg(&new_password));
-        match client::post("change_password", args).await {
-            Err(e) => Err(e),
-            Ok(_) => Ok(ChangePasswordResult {}),
+        let session = client::call_as::<model::Session>("change_password", args).await?;
+        if let Some(token) = session.token {
+            crate::auth::set_token(&token);
         }
+        Ok(ChangePasswordResult {})
     }
 
     // This pinned rev's `auth.rs` carries `set_handle` (the wire study,
     // written against an older checkout, listed username change as RWND-only
     // — see its §7 Q4). The answer's `User` is the renamed account.
+    //
+    // An account without a display name of its own has its handle there (see
+    // `shown_or_none`). That one goes along, or the old username would be left
+    // as a name that nobody chose.
     async fn change_username(new_username: String) -> Result<ChangeUsernameResult, ServerError> {
-        let mut args = Vec::new();
-        args.push(client::arg(&new_username));
-        match client::call_as::<User>("set_handle", args).await {
-            Err(e) => Err(e),
-            Ok(user) => {
+        let old_username = crate::auth::current_username();
+        let user = client::call_as::<User>("set_handle", Vec::from([client::arg(&new_username)])).await?;
+        live::told([&user]);
+        if user.display_name == old_username {
+            let args = Vec::from([client::arg(&user.handle), client::arg(None::<String>)]);
+            // The username is changed, whatever comes of this.
+            if let Ok(user) = client::call_as::<User>("update_profile", args).await {
                 live::told([&user]);
-                Ok(ChangeUsernameResult { username: user.handle })
             }
         }
+        Ok(ChangeUsernameResult { username: user.handle })
     }
 
     // RWND holds one opaque token from the emailed reset link; idea-chat takes
@@ -192,10 +200,11 @@ impl AccountApi for IdeaChatBackend {
         })
     }
 
-    // `update_profile(display_name?, bio?)`: an empty RWND field means unset.
-    async fn set_profile(display_name: String, about: String) -> Result<ProfileFields, ServerError> {
+    // `update_profile(display_name?, bio?)`: the server keeps a field that the
+    // caller leaves out. An empty display name means none.
+    async fn set_profile(display_name: Option<String>, about: Option<String>) -> Result<ProfileFields, ServerError> {
         let mut args = Vec::new();
-        args.push(client::arg(name_to_show(display_name, crate::auth::current_username())));
+        args.push(client::arg(display_name.map(|name| name_to_show(name, crate::auth::current_username()))));
         args.push(client::arg(about));
         match client::call_as::<User>("update_profile", args).await {
             Err(e) => Err(e),

@@ -68,9 +68,15 @@ fn UsernameForm() -> Element {
     let changed = memo(move || username.with(|typed| !typed.trim().is_empty() && typed.trim() != my_username()));
     let save = Press::from(move || {
         if changed.get() {
-            let wanted = username.get().trim().to_string();
-            let sent = async move { crate::auth::rename_handle(&wanted).await.map(|_| ()) };
-            form.send(sent, "Username changed", |_| {});
+            let typed = username.get();
+            let wanted = typed.trim().to_string();
+            let sent = async move { crate::auth::rename_handle(&wanted).await };
+            form.send(sent, "Username changed", move |stored| {
+                // What was typed since then is the next change.
+                if username.get() == typed {
+                    username.set(stored);
+                }
+            });
         }
     });
     let field = ui! {

@@ -268,11 +268,12 @@ pub fn ProfileSettings() -> Element {
         });
     });
     let save = Press::from(move || {
-        if !changed.get() {
-            return;
-        }
+        let Some(before) = saved.get().filter(|_| changed.get()) else { return };
         let sent = (name.get(), about.get());
-        form.send(crate::backend::set_profile(sent.0.clone(), sent.1.clone()), "Changes saved", move |stored| {
+        // The other one may have been changed on another device meanwhile.
+        let new_name = Some(sent.0.clone()).filter(|name| *name != before.0);
+        let new_about = Some(sent.1.clone()).filter(|about| *about != before.1);
+        form.send(crate::backend::set_profile(new_name, new_about), "Changes saved", move |stored| {
             let stored = fields_of(stored.display_name, stored.about);
             // What was typed since then is the next change.
             if name.get() == sent.0 {

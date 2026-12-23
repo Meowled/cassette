@@ -42,6 +42,21 @@ pub(crate) fn set_username(username: &str) {
     crate::mentions::people_changed();
 }
 
+/// The signed-in account goes on with the session `token`, also when the app is
+/// started again. (A browser has none: its session is a cookie.)
+pub(crate) fn set_token(token: &str) {
+    *CURRENT_TOKEN.lock().unwrap_or_else(|p| p.into_inner()) = token.to_string();
+    store_token(&current_host(), token);
+}
+
+/// Keep the session token for `host` in the device's store for secrets.
+fn store_token(_host: &str, _token: &str) {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = credentials::platform_credentials(CREDS_NS).set(&host_key(TOKEN_CRED_KEY, _host), _token);
+    }
+}
+
 /// Keep under `to` what is stored under `from`.
 pub(crate) fn move_stored(from: &str, to: &str) {
     if let Some(value) = store().get_now(from).ok().flatten() {
@@ -401,11 +416,7 @@ pub(crate) fn save_host_entry(store: std::sync::Arc<dyn storage::Storage>, entry
     let _ = store.set_now(&host_key(ID_USERNAME_KEY, host), &name);
     let _ = store.set_now(&host_key(ID_AVATAR_KEY, host), &avatar);
     let _ = store.set_now(&host_key(ID_PROVIDER_KEY, host), &prov);
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let _ = credentials::platform_credentials(CREDS_NS)
-            .set(&host_key(TOKEN_CRED_KEY, host), &tok);
-    }
+    store_token(host, &tok);
     remember_host(host);
 }
 

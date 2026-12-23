@@ -175,8 +175,8 @@ impl AuthProvider for PasswordAuth {
         PasswordAuth::sign_in(username, password).await
     }
 
-    // The session token is a signature over the user id, not the password,
-    // so the caller stays signed in across the change.
+    // The caller stays signed in: the backend goes on with the session that
+    // the new password starts.
     async fn change_password(current: &str, next: &str) -> Result<(), String> {
         crate::backend::change_password(current.to_string(), next.to_string()).await
             .map(|_| ())

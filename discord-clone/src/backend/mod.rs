@@ -236,7 +236,9 @@ pub trait AccountApi {
     async fn set_avatar(avatar_url: Option<String>) -> Result<AvatarResult, ServerError>;
 
     async fn get_user_profile(user_id: i64, server_id: Option<i64>) -> Result<UserProfile, ServerError>;
-    async fn set_profile(display_name: String, about: String) -> Result<ProfileFields, ServerError>;
+    /// Change the display name, "About me", or both; what is `None` stays as
+    /// it is.
+    async fn set_profile(display_name: Option<String>, about: Option<String>) -> Result<ProfileFields, ServerError>;
     /// Wear a catalog avatar decoration (`None` takes it off); returns what is now worn.
     async fn set_avatar_decoration(decoration: Option<String>) -> Result<Option<String>, ServerError>;
     /// Put a catalog effect on the profile card (`None` takes it off); returns what is now set.
@@ -902,7 +904,7 @@ pub async fn get_user_profile(user_id: i64, server_id: Option<i64>) -> Result<Us
         .map_err(|e| crate::errors::friendly(&e))
 }
 
-pub async fn set_profile(display_name: String, about: String) -> Result<ProfileFields, String> {
+pub async fn set_profile(display_name: Option<String>, about: Option<String>) -> Result<ProfileFields, String> {
     IdeaChatBackend::set_profile(display_name, about).await
         .map_err(|e| crate::errors::friendly(&e))
 }
