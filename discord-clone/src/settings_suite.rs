@@ -37,7 +37,7 @@ use crate::confirm::Question;
 use crate::icon_button::{IconButton, IconButtonSize, Press};
 use crate::style_helpers::{col, pct, px, rounded, section_label};
 use crate::styles::{
-    ChoiceLines, NavLine, NavLineFill, NavLineTall, NavName, NavNameTone, SelectBox, SelectText,
+    ChoiceLines, NavLine, NavLineFill, NavLineTall, NavName, NavNameTone, SelectBox, SelectText, SettingsPage,
 };
 use crate::text_button::{ButtonKind, ButtonSize, TextButton};
 use std::rc::Rc;
@@ -156,15 +156,7 @@ fn notifications_tab(selected: Signal<u32>) -> Element {
     let choices = ui! { ChoiceList(options = levels, picked = selected, on_pick = on_pick) };
 
     ui! {
-        view(style = StyleRules {
-            flex_direction: Some(FlexDirection::Column),
-            gap: Some(px(16.0)),
-            padding_top: Some(px(16.0)),
-            padding_bottom: Some(px(16.0)),
-            padding_left: Some(px(16.0)),
-            padding_right: Some(px(16.0)),
-            ..Default::default()
-        }) {
+        view(style = SettingsPage()) {
             { settings_card("Message notifications".to_string(), vec![choices]) }
             text(style = StyleRules {
                 font_size: Some(px(12.0)),
@@ -286,15 +278,7 @@ fn voice_tab() -> Element {
         ChoiceList(options = vec![("15 fps", 15), ("30 fps", 30), ("60 fps", 60)], picked = fps, on_pick = pick_fps)
     };
     ui! {
-        view(style = StyleRules {
-            flex_direction: Some(FlexDirection::Column),
-            gap: Some(px(16.0)),
-            padding_top: Some(px(16.0)),
-            padding_bottom: Some(px(16.0)),
-            padding_left: Some(px(16.0)),
-            padding_right: Some(px(16.0)),
-            ..Default::default()
-        }, test_id = "voice-settings") {
+        view(style = SettingsPage(), test_id = "voice-settings") {
             { microphone }
             { speaker }
             { settings_card("Background noise reduction".to_string(), vec![noise]) }
@@ -999,15 +983,7 @@ fn appearance_tab(accent: Signal<String>) -> Element {
     ) };
 
     ui! {
-        view(style = StyleRules {
-            flex_direction: Some(FlexDirection::Column),
-            gap: Some(px(12.0)),
-            padding_top: Some(px(16.0)),
-            padding_bottom: Some(px(16.0)),
-            padding_left: Some(px(16.0)),
-            padding_right: Some(px(16.0)),
-            ..Default::default()
-        }) {
+        view(style = SettingsPage()) {
             { crate::settings_suite::settings_card("Theme".to_string(), vec![
                 ui! { view(style = StyleRules {
                     flex_direction: Some(FlexDirection::Row),
@@ -1310,7 +1286,7 @@ pub(crate) fn settings_layout(nav: Vec<Element>, panel: Element, close: Option<R
                         let pad = if crate::app::mobile::is_phone() { 16.0 } else { 40.0 };
                         StyleRules {
                             flex_direction: Some(FlexDirection::Column),
-                            max_width: Some(px(crate::app::mobile::fit_width(740.0))),
+                            max_width: Some(px(740.0)),
                             padding_top: Some(px(if crate::app::mobile::is_phone() { 16.0 } else { 60.0 })),
                             padding_bottom: Some(px(80.0)),
                             padding_left: Some(px(pad)),
