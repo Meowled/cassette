@@ -188,7 +188,7 @@ pub fn encode_choice(name: &str, base: &str, colors: &[String]) -> String {
 }
 
 /// Decode a stored selection. Anything the server's validators reject
-/// (bad name, bad base, a palette that is not the full hex set) decodes to
+/// (bad name, bad base, a palette that is not whole) decodes to
 /// None, so a corrupt value is ignored rather than trusted.
 pub fn decode_choice(text: &str) -> Option<CustomChoice> {
     let v = serde_json::from_str::<serde_json::Value>(text).ok()?;

@@ -665,10 +665,10 @@ pub fn set_accent(accent: &str) {
 /// (`"dark"` or `"light"`) as the built-in fallback for roles the palette
 /// does not cover, and the accent back to the palette's own.
 ///
-/// A palette that is not 30 colours, or a colour that is not a `#rrggbb`
-/// hex, is refused: the call returns false and the current theme is kept.
+/// A palette that is not 30 well-formed colours is refused: the call returns
+/// false and the current theme is kept.
 pub fn set_custom(base: &str, colors: &[String]) -> bool {
-    if colors.len() != ROLES.len() || !colors.iter().all(|c| hex_ok(c)) {
+    if discord_server::custom_themes::palette_ok(colors).is_err() {
         return false;
     }
     let name = base_theme(base);
@@ -685,11 +685,6 @@ pub fn set_custom(base: &str, colors: &[String]) -> bool {
 /// Dark.
 fn base_theme(base: &str) -> ThemeName {
     ThemeName::from_key(base).unwrap_or(ThemeName::Dark)
-}
-
-/// A `#rrggbb` hex colour.
-fn hex_ok(value: &str) -> bool {
-    value.len() == 7 && value.starts_with('#') && value[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// The index a palette's colour list has for role `value`.
@@ -789,7 +784,7 @@ mod tests {
     }
 
     #[test]
-    fn a_wrong_size_or_bad_hex_custom_palette_is_refused() {
+    fn a_wrong_size_or_malformed_custom_palette_is_refused() {
         __with_fresh_world(|| {
             install(Some(ThemeName::Vhs), None);
             let short: Vec<String> = (0..29).map(|i| format!("#{i:02x}0000")).collect();
@@ -800,6 +795,18 @@ mod tests {
             assert_eq!(current_custom(), None);
             assert_eq!(current(), ThemeName::Vhs);
         });
+    }
+
+    #[test]
+    fn a_copy_of_every_built_in_palette_can_be_worn() {
+        for name in ThemeName::ALL {
+            let copy: Vec<String> = name.palette().iter().map(|v| v.to_string()).collect();
+            __with_fresh_world(|| {
+                install(None, None);
+                assert!(set_custom("dark", &copy), "{}", name.label());
+                assert_eq!(current_custom(), Some(copy.clone()));
+            });
+        }
     }
 
     #[test]

@@ -212,7 +212,7 @@ mod tests {
         );
         assert_eq!(
             save(&mut list, "ok".into(), "dark".into(), vec!["not-a-hex".to_string(); COLOR_COUNT]).unwrap_err(),
-            "every colour must be a #rrggbb hex"
+            "every colour must look like #5865f2 or rgba(88, 101, 242, 0.5)"
         );
         assert!(list.is_empty());
     }

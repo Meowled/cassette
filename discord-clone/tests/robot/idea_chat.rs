@@ -2591,8 +2591,7 @@ fn themes_import_valid_applies_and_shows_a_card(_app: &mut App) {
     assert_eq!(robot_string(&mut browser.app, "cassette.custom_colors"), "",
         "a fresh browser starts on a built-in theme, not a custom palette");
 
-    // A full object in ROLES order with a distinct background, all plain hex
-    // so the import validates.
+    // A full object in ROLES order with a distinct background.
     let palette: Vec<&str> = vec![
         "#0a0a14", "#101020", "#161628", "#1c1c30", "#222238",
         "#282840", "#2e2e48", "#343450", "#3a3a58", "#f0f0f5",
@@ -2658,38 +2657,23 @@ fn themes_export_then_import_round_trips_the_colours(_app: &mut App) {
     // chip writes to the clipboard through the export hook.
     browser.app.locate(Selector::test_id("theme-copy").within(Selector::test_id("theme-card-dark"))).click();
     let exported = robot_string_with(&mut browser.app, "cassette.theme_export", json!({ "name": "dark" }));
-    let parsed: Value = serde_json::from_str(&exported).expect("the export hook answers JSON");
-    let colors = parsed.get("colors").and_then(|c| c.as_object()).expect("the export has a colors object");
+    let mut copied: Value = serde_json::from_str(&exported).expect("the export hook answers JSON");
 
-    // The store accepts hex only, so the dark palette's three rgba roles
-    // (overlay, mention-bg, mention-row) cannot ride a paste round-trip:
-    // the row keeps every hex colour exactly as exported and gives those
-    // three roles a hex stand-in, then asserts the saved palette role by role.
-    let mut kept = serde_json::Map::new();
-    let mut expected: Vec<String> = Vec::new();
-    for (i, (_, token)) in discord_clone::theme::ROLES.iter().enumerate() {
-        let hex = colors.get(*token).and_then(|v| v.as_str()).unwrap_or_default();
-        let paste = if hex.len() == 7 && hex.starts_with('#') {
-            hex.to_string()
-        } else {
-            format!("#{:06x}", i + 1)
-        };
-        kept.insert(token.to_string(), json!(paste.clone()));
-        expected.push(paste);
-    }
+    // The copy goes back in as it came out, under a name of its own. The dark
+    // palette is the role constants themselves, see-through ones included.
     let name = fresh_name("Round ");
-    let pasted = json!({ "name": name.clone(), "base": "dark", "colors": kept }).to_string();
+    copied["name"] = json!(name.clone());
+    let joined = discord_clone::theme::ROLES.iter().map(|(role, _)| *role).collect::<Vec<_>>().join(",");
 
     browser.app.test_id("theme-import-open").click();
-    browser.app.test_id("theme-import-input").fill(&pasted);
+    browser.app.test_id("theme-import-input").fill(&copied.to_string());
     browser.app.test_id("theme-import-save").click();
     let card = eventually(30, || browser.app.test_id("custom-theme-card").count() > 0);
     assert!(card, "re-importing the exported palette should show a card");
     browser.app.text(&name).assert_visible();
 
-    let joined = expected.join(",");
     let applied = eventually(20, || robot_string(&mut browser.app, "cassette.custom_colors") == joined);
-    assert!(applied, "the round trip should save exactly the pasted colours, role by role (expected {joined})");
+    assert!(applied, "the round trip should save exactly the copied colours, role by role (expected {joined})");
     shot(&mut browser.app, "themes_export_import_roundtrip");
 }
 

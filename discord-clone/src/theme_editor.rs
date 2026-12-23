@@ -1,9 +1,9 @@
 //! `theme_editor` — the "Customise" dialog of the Appearance tab. Every theme
 //! card (built-in or custom) opens it from a copy of that theme's palette: a
 //! name box, and one row per role showing the role's token name, a small
-//! swatch and a hex text input, in `theme::ROLES` order. A valid `#rrggbb`
+//! swatch and a text input, in `theme::ROLES` order. A valid colour
 //! applies live through `theme::set_custom` as the person types, so the whole
-//! app previews the palette; an invalid hex shows a red border on its row and
+//! app previews the palette; an invalid one shows a red border on its row and
 //! is not applied. Save validates with the server's validators and goes
 //! through `crate::backend::save_custom_theme`, then keeps the theme active and
 //! refreshes the cards. Cancel restores the theme that was active when the
@@ -74,7 +74,7 @@ pub(crate) fn build_editor_cx(
     );
 
     // A row edit writes the palette and previews it live; `set_custom` refuses
-    // an invalid hex, so an invalid row shows a red border but is never applied.
+    // an invalid colour, so such a row shows a red border but is never applied.
     let apply_row: Rc<dyn Fn(usize, String)> = {
         let b = base;
         Rc::new(move |i: usize, v: String| {
@@ -159,8 +159,8 @@ pub(crate) fn build_editor_cx(
     }
 }
 
-/// One role row: the token name, the live swatch, and the hex field with a red
-/// border while its value is not a valid `#rrggbb` hex.
+/// One role row: the token name, the live swatch, and the colour's field with a
+/// red border while its value is not a valid colour.
 // idealyst-lint-disable-next-line prefer-component -- matches the theme_card/icon_card idiom in this file
 fn editor_row(i: usize, colors: Signal<Vec<String>>, apply: &Rc<dyn Fn(usize, String)>) -> Element {
     let a = apply.clone();
