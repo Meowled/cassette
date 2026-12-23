@@ -5,6 +5,7 @@
 use super::completions::Completions;
 use super::*;
 use crate::composer_icons;
+use crate::emoji_picker::EmojiSet;
 use crate::gif_picker::GifPicker;
 use crate::icon_button::{Glyph, IconButton, IconButtonSize, Press};
 use crate::sticker_picker::StickerPicker;
@@ -155,8 +156,7 @@ pub(crate) fn PickerPanel(
     #[prop(required)] open: Signal<Option<BoxPicker>>,
     #[prop(required)] text: Signal<String>,
     #[prop(required)] field: Ref<TextAreaHandle>,
-    /// Whether the emoji of the open server are among those to pick from.
-    #[prop(static)] server_emoji: bool,
+    #[prop(static)] emoji: EmojiSet,
     #[prop(static)] on_gif: Option<Rc<dyn Fn(discord_server::gifs::Gif)>>,
     #[prop(static)] on_sticker: Option<Rc<dyn Fn(crate::backend::Sticker)>>,
 ) -> Element {
@@ -185,7 +185,7 @@ pub(crate) fn PickerPanel(
                 None => {},
                 Some(kind) => {{
                     let card = match kind {
-                        BoxPicker::Emoji => ui! { EmojiPicker(on_pick = Some(on_emoji.clone()), server_emoji = server_emoji) },
+                        BoxPicker::Emoji => ui! { EmojiPicker(on_pick = Some(on_emoji.clone()), set = emoji) },
                         BoxPicker::Gif => ui! { GifPicker(on_pick = on_gif.clone()) },
                         BoxPicker::Sticker => ui! { StickerPicker(on_pick = on_sticker.clone()) },
                     };

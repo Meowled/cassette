@@ -4,6 +4,7 @@
 use super::*;
 use super::completions::{CompletionList, Completions, Names};
 use super::message_box::{BoxPicker, MessageField, PickerButton, PickerPanel};
+use crate::emoji_picker::EmojiSet;
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::reply_preview_bar::ReplyBar;
 use crate::staged_files::StagedFiles;
@@ -196,7 +197,7 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
                         open = message_picker,
                         text = composer,
                         field = field,
-                        server_emoji = true,
+                        emoji = EmojiSet::Server,
                         on_gif = Some(on_gif.clone()),
                         on_sticker = Some(on_sticker.clone()),
                     )

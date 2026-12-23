@@ -2,6 +2,7 @@
 //! Split out of `app.rs`; `use super::*` keeps app.rs's imports and shared
 //! colors/helpers in scope.
 
+use crate::emoji_picker::EmojiSet;
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::picture::Picture;
 use super::*;
@@ -43,9 +44,9 @@ pub(super) type ReactionMap = HashMap<MessageKey, Vec<Reaction>>;
 /// and broadcast a `ReactionAdd` / `ReactionRemove` frame to every connected
 /// member (the caller's own echo included), so the pill map is updated in
 /// `gateway_incoming_effect` — never optimistically here. A rejected call
-/// leaves no UI change (no optimistic pill to roll back). Also closes the
-/// picker overlay when one was open for this message. MOCK rows never call
-/// this (they stay session-local demo state).
+/// leaves the pills as they are (no optimistic one to roll back) and says why
+/// in a toast. Also closes the picker overlay when one was open for this
+/// message. MOCK rows never call this (they stay session-local demo state).
 pub(super) fn request_live_reaction(
     key: MessageKey,
     emoji: String,
@@ -56,14 +57,17 @@ pub(super) fn request_live_reaction(
         MessageKey::Live { id } => id,
     };
     picker.set(None);
-    // Fire-and-forget: the pill isn't written here — the server broadcasts a
-    // ReactionAdd/ReactionRemove frame that gateway_incoming_effect applies.
-    // The request must outlive this row's handler, so it stays detached.
-    runtime_core::driver::spawn_detached(async move {
+    let request = async move {
         if remove {
-            let _ = crate::backend::remove_reaction(id, emoji).await;
+            crate::backend::remove_reaction(id, emoji).await
         } else {
-            let _ = crate::backend::add_reaction(id, emoji).await;
+            crate::backend::add_reaction(id, emoji).await
+        }
+    };
+    // The pill that was pressed may be gone when the answer comes.
+    runtime_core::spawn_then_in(&crate::app::shell_alive(), request, |answer| {
+        if let Err(why) = answer {
+            crate::toast::failed(why);
         }
     });
 }
@@ -272,7 +276,7 @@ pub(super) fn reaction_picker_overlay(
                         top: Some(px(card_top)),
                         ..Default::default()
                     }) {
-                        EmojiPicker(on_pick = Some(pick_cb))
+                        EmojiPicker(on_pick = Some(pick_cb), set = EmojiSet::Reaction)
                     }
                     .on_touch(|_| TouchResponse::CONSUMED)
                 }
