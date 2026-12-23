@@ -5,7 +5,7 @@ use super::shell_state::{open_channel, open_direct};
 use super::*;
 
 pub(super) fn build(s: &ShellState) -> Element {
-    let ShellState { active_live_channel, active_live_server, friends_snap, gateway, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_dm_active, live_dm_messages, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_servers, live_unread, live_unread_rev, unread_channel_server, notif_level, on_screen, reaction_rev, reactions, user_status, authed, user_popup, blocked_users, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, friends_snap, gateway, live_attachments, live_channels, live_delete_confirm, live_dm_active, live_dm_messages, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_servers, live_unread, live_unread_rev, unread_channel_server, notif_level, on_screen, reaction_rev, reactions, user_status, authed, user_popup, blocked_users, .. } = s.clone();
     let popup_ctx = user_popups::UserPopupCtx::of(s);
     // The rail shows connection state itself (see `rail.rs`: a red/yellow dot
     // only while Closed/Error/Connecting, nothing while connected), so no
@@ -19,7 +19,9 @@ pub(super) fn build(s: &ShellState) -> Element {
         runtime_core::effect!({
             let open = gateway.connection_status() == server::SocketStatus::Open;
             if watch.borrow_mut().update(open) {
-                if let Some(dm) = live_dm_active.peek() {
+                let dm = live_dm_active.peek();
+                pages::start_over(&[active_live_channel.peek(), dm]);
+                if let Some(dm) = dm {
                     live_dm_messages.load(dm);
                 }
             }
@@ -36,14 +38,10 @@ pub(super) fn build(s: &ShellState) -> Element {
     let live_rev = live_revision.clone();
     let mentioned_buf = live_mentioned.clone();
     let mention_rev = live_mention_rev.clone();
-    let open_chan = active_live_channel.clone();
     let unread_live = live_unread.clone();
     let unread_live_rev = live_unread_rev.clone();
     let unread_owner = unread_channel_server.clone();
     let my_id = crate::auth::CURRENT_USER_ID.load(std::sync::atomic::Ordering::SeqCst);
-    // Set by the page's `WsServerMsg::History` frame (see the `History` arm
-    // below). Cloned so the `move` closure owns it.
-    let has_more_sig = has_more_earlier.clone();
     let presence_buf = live_presence.clone();
     let presence_rev = live_presence_rev.clone();
     // Reaction handles cloned so the gateway effect's `move` closure owns them:
@@ -76,11 +74,28 @@ pub(super) fn build(s: &ShellState) -> Element {
         move |frame: &Option<discord_server::server_settings::WsServerMsg>| {
             // A page of history is one frame that holds its rows; a live message
             // is a frame of its own. Either way the list redraws once.
+            let (mut landed, mut reacted) = (false, false);
             let page = match frame {
-                Some(discord_server::server_settings::WsServerMsg::History { messages, .. }) => messages.as_slice(),
+                Some(discord_server::server_settings::WsServerMsg::History { channel_id, has_more, messages, .. }) => {
+                    let first = messages.iter().find_map(|m| match m {
+                        discord_server::server_settings::WsServerMsg::Message { message_id, created_at, .. } => {
+                            Some((*created_at, *message_id))
+                        }
+                        _ => None,
+                    });
+                    let more = pages::fit(
+                        live_buf.borrow_mut().entry(*channel_id).or_default(),
+                        pages::of(*channel_id),
+                        first,
+                        *has_more,
+                        |m| (m.4, m.0),
+                    );
+                    pages::came(*channel_id, more);
+                    landed = true;
+                    messages.as_slice()
+                }
                 _ => &[],
             };
-            let (mut landed, mut reacted) = (false, false);
             for frame in page.iter().chain(frame) {
                 let discord_server::server_settings::WsServerMsg::Message {
                     message_id,
@@ -640,23 +655,6 @@ pub(super) fn build(s: &ShellState) -> Element {
             // on another of your devices.
             if let Some(discord_server::server_settings::WsServerMsg::FriendChanged { .. }) = frame {
                 read_relations();
-            }
-            // A page of history landed. `has_more` is `true` when more older
-            // messages lie behind it: the button that loads them shows.
-            if let Some(discord_server::server_settings::WsServerMsg::History {
-                channel_id,
-                has_more,
-                ..
-            }) = frame
-            {
-                let cid = *channel_id;
-                let active = open_chan.get();
-                // Only update scrollback state for the currently open channel —
-                // a stale page for a previously open channel must not clobber
-                // the new channel's state.
-                if active == Some(cid) {
-                    has_more_sig.set(*has_more);
-                }
             }
             // Somebody came into a call, left it, or changed what they send into it.
             if let Some(discord_server::server_settings::WsServerMsg::VoiceRoster { channel_id, entries, seq: _ }) = frame {

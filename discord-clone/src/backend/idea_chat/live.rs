@@ -793,15 +793,12 @@ impl GatewayHandle {
             history(channel_id, before_id),
             move |page| {
                 match page {
-                    Ok(page) => {
-                        pages::came(channel_id);
-                        incoming.set_always(Some(WsServerMsg::History {
-                            channel_id,
-                            has_more: page.older,
-                            messages: page.messages.into_iter().map(|m| message_row(m, false)).collect(),
-                            seq: next_frame_seq(),
-                        }));
-                    }
+                    Ok(page) => incoming.set_always(Some(WsServerMsg::History {
+                        channel_id,
+                        has_more: page.older,
+                        messages: page.messages.into_iter().map(|m| message_row(m, false)).collect(),
+                        seq: next_frame_seq(),
+                    })),
                     Err(e) => {
                         pages::lost(channel_id, earlier);
                         incoming.set_always(Some(error_frame(reason(e))));

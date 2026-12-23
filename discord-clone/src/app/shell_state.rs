@@ -36,7 +36,6 @@ pub(super) struct ShellState {
     pub(super) friends_snap: Signal<Vec<crate::friends_view::FriendRow>>,
     pub(super) friends_tab: Signal<crate::friends_view::FriendsTab>,
     pub(super) gateway: crate::backend::Gateway,
-    pub(super) has_more_earlier: Signal<bool>,
     pub(super) invite_created: Signal<Option<discord_server::invites::Invite>>,
     pub(super) invite_err: Signal<String>,
     pub(super) invite_expiry: Signal<usize>,

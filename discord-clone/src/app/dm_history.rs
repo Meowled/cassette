@@ -71,7 +71,7 @@ impl DmHistory {
             })
             .collect();
         replace(self.rows.borrow_mut().entry(conversation).or_default(), page, known);
-        pages::came(conversation);
+        pages::came(conversation, false);
         self.changed();
     }
 

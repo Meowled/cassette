@@ -53,7 +53,7 @@ fn members_button(members_pref: Signal<Option<bool>>, size: IconButtonSize) -> E
 }
 
 pub(super) fn build(s: &ShellState) -> MessagesParts {
-    let ShellState { active_live_channel, active_live_server, blocked_users, gateway, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_invite_mode, live_messages, live_servers, live_presence_rev, live_revision, member_panel_width, members_pref, picker, pinned_count, pinned_error, pinned_messages, pinned_panel_open, pinned_revision, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, blocked_users, gateway, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_invite_mode, live_messages, live_servers, live_presence_rev, live_revision, member_panel_width, members_pref, picker, pinned_count, pinned_error, pinned_messages, pinned_panel_open, pinned_revision, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, .. } = s.clone();
     // --- main view -------------------------------------------------------
     let header_style = StyleRules {
         // At least as tall as the sidebar's header; the phone's two-line title
@@ -106,11 +106,8 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                 channel_id,
                 message_id,
                 live_messages: live_messages.clone(),
-                has_more_earlier,
                 live_revision,
-                load_older: Rc::new(move |before: i64| {
-                    gw.request_history(channel_id, Some(before));
-                }),
+                load: Rc::new(move |before| gw.request_history(channel_id, before)),
             });
         }
     });
@@ -370,7 +367,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
             .map(|c| c.name.clone())
             .unwrap_or_default();
         let mut out = Vec::with_capacity(mine.len() + 1);
-        if lost || (page.here && has_more_earlier.get()) {
+        if lost || page.more {
             out.push(ListRow::Missing { channel_id: live_id, oldest: mine.first().map(|m| m.0) });
         } else if page.here {
             out.push(ListRow::Start { channel });

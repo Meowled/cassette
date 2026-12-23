@@ -655,9 +655,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // mock mode re-entered) — a channel id from a different server is stale.
     let active_live_channel: Signal<Option<i64>> = signal(None);
     crate::mentions::install_channel(active_live_channel);
-    // Whether the open channel has older messages than the ones here, as its
-    // last page (`WsServerMsg::History`) said.
-    let has_more_earlier: Signal<bool> = signal(true);
     // Live @mention indicator state, driven by the real backend data (the
     // mock path's `c.mentions`/`total_mentions` is its own, untouched copy).
     // `live_mentioned` maps a live channel id -> count of UNREAD messages that
@@ -1009,7 +1006,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         friends_snap: friends_snap.clone(),
         friends_tab: friends_tab.clone(),
         gateway: gateway.clone(),
-        has_more_earlier: has_more_earlier.clone(),
         invite_created: invite_created.clone(),
         invite_err: invite_err.clone(),
         invite_expiry: invite_expiry.clone(),
@@ -1158,8 +1154,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     {
         let follow = msg_follow.clone();
         runtime_core::effect!({
-            let _ = active_live_channel.get();
-            if jump::target().is_none() {
+            if !jump::goes_to(active_live_channel.get()) {
                 follow.open_at_newest();
             }
         });
