@@ -17,7 +17,9 @@ use runtime_core::{
     component, pressable, rx, signal, ui, Element, FlexDirection, FlexWrap, IntoElement, ObjectFit, PointerEvents,
     Position, Signal, StyleRules,
 };
+use std::cell::{Cell, RefCell};
 use std::future::Future;
+use std::rc::Rc;
 
 /// What the decoration picker offers: test id, label, catalog id.
 static DECORATION_CHOICES: [(&str, &str, Option<&str>); 6] = [
@@ -142,6 +144,44 @@ fn ChoiceTile(
         .into_element()
 }
 
+/// The choices of one kind on their way to the server. They go one at a time:
+/// of several quick ones, the last follows once the one before it is answered,
+/// so that it is the one that stays.
+#[derive(Clone, Default)]
+struct Sending {
+    busy: Rc<Cell<bool>>,
+    next: Rc<RefCell<Option<Option<String>>>>,
+}
+
+thread_local! {
+    static DECORATION: Sending = Sending::default();
+    static EFFECT: Sending = Sending::default();
+}
+
+impl Sending {
+    /// Give `choice` to `store`. `refused` runs when it did not take the last
+    /// one.
+    fn send<A>(&self, choice: Option<String>, store: fn(Option<String>) -> A, refused: impl Fn() + 'static)
+    where
+        A: Future<Output = Result<Option<String>, String>> + 'static,
+    {
+        if self.busy.replace(true) {
+            self.next.replace(Some(choice));
+            return;
+        }
+        let sending = self.clone();
+        runtime_core::spawn_then_in(&crate::app::shell_alive(), store(choice), move |answer| {
+            sending.busy.set(false);
+            if let Some(next) = sending.next.take() {
+                sending.send(next, store, refused);
+            } else if let Err(why) = answer {
+                crate::toast::failed(why);
+                refused();
+            }
+        });
+    }
+}
+
 /// What this account wears, as the page shows it.
 #[derive(Clone, Copy)]
 struct Worn {
@@ -166,26 +206,20 @@ impl Worn {
         });
     }
 
+    // A choice shows before the server has it. When it is refused, what the
+    // server has comes back.
+
     fn wear_decoration(self, choice: Option<&'static str>) {
-        self.decoration.set(choice.map(str::to_string));
-        crate::auth::remember_avatar_decoration(&crate::auth::current_username(), choice.map(str::to_string));
-        self.save(crate::backend::set_avatar_decoration(choice.map(str::to_string)));
+        let choice = choice.map(str::to_string);
+        self.decoration.set(choice.clone());
+        crate::auth::remember_avatar_decoration(&crate::auth::current_username(), choice.clone());
+        DECORATION.with(|sending| sending.send(choice, crate::backend::set_avatar_decoration, move || self.load()));
     }
 
     fn wear_effect(self, choice: Option<&'static str>) {
-        self.effect.set(choice.map(str::to_string));
-        self.save(crate::backend::set_profile_effect(choice.map(str::to_string)));
-    }
-
-    /// A choice shows before the server has it. When it is refused, what the
-    /// server has comes back.
-    fn save(self, saving: impl Future<Output = Result<Option<String>, String>> + 'static) {
-        runtime_core::spawn_then_in(&crate::app::shell_alive(), saving, move |result| {
-            if let Err(why) = result {
-                crate::toast::failed(why);
-                self.load();
-            }
-        });
+        let choice = choice.map(str::to_string);
+        self.effect.set(choice.clone());
+        EFFECT.with(|sending| sending.send(choice, crate::backend::set_profile_effect, move || self.load()));
     }
 }
 
