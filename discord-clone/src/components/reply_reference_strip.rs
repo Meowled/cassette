@@ -9,10 +9,10 @@
 //! Deliberately distinct from [`reply_preview_bar`]: that bar lives above the
 //! *composer* ("Replying to …", dismissable with an ×) and reads the live
 //! `reply_ctx` signal. This strip is a passive, non-interactive caption
-//! attached to a specific message row — no signal, no controls. The caller
-//! (`live_edit_row` in `app.rs`) resolves the original's author + body from the
-//! client's already-loaded message buffer and calls this only when the row has
-//! a reply reference.
+//! attached to a specific message row — no signal, no controls. The callers
+//! (the rows of `app/messages.rs` and `UnsentMessage`) resolve the original's
+//! author + body from the client's already-loaded message buffer and call this
+//! only when the row has a reply reference.
 use crate::theme;
 use crate::style_helpers::{col, px};
 // The quote chip reuses the shared avatar component (a registered avatar when

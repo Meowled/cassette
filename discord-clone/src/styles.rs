@@ -187,6 +187,82 @@ stylesheet! {
     }
 }
 
+/// The space around the field that changes a message, and under it; and the
+/// size of the line that names its keys.
+const EDIT_PAD: f32 = 4.0;
+const EDIT_GAP: f32 = 6.0;
+const EDIT_HINT_PX: f32 = 12.0;
+const EDIT_HINT_GAP: f32 = 4.0;
+
+stylesheet! {
+    /// A message while it is changed, in the place of its text.
+    pub MessageEdit<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            gap: EDIT_GAP,
+            padding_vertical: EDIT_PAD,
+        }
+    }
+}
+
+stylesheet! {
+    /// The field, on the surface of a message box. It fades while the server
+    /// has the change; most answers come before that can be seen.
+    pub MessageEditField<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            border_radius: 8.0,
+            background: col(theme::BG_INPUT),
+        }
+        variant saving {
+            #[default]
+            no(_t) {}
+            yes(_t) { opacity: 0.5 }
+        }
+        transitions {
+            opacity: 400ms EaseIn,
+        }
+    }
+}
+
+stylesheet! {
+    /// The line under it: what ends the change, in words or as buttons.
+    pub MessageEditKeys<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: EDIT_HINT_GAP,
+        }
+        variant ways {
+            #[default]
+            words(_t) {}
+            buttons(_t) { gap: DIALOG_GAP }
+        }
+    }
+}
+
+stylesheet! {
+    pub MessageEditHint<()> {
+        base(_t) {
+            font_size: EDIT_HINT_PX,
+            color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
+stylesheet! {
+    /// A word of that line that can be pressed.
+    pub MessageEditWord<()> {
+        base(_t) {
+            font_size: EDIT_HINT_PX,
+            color: col(theme::TEXT_LINK),
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        state hovered(_t) { underline: true }
+    }
+}
+
 stylesheet! {
     /// The column beside the avatar: header line, body, extras.
     pub MessageStack<()> {

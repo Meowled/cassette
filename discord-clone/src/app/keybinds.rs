@@ -30,6 +30,12 @@ const WRITING: [(&str, &[&str]); 4] = [
     ("Take the marked suggestion", &["Tab"]),
 ];
 
+/// What a key does while a message is changed.
+const CHANGING: [(&str, &[&str]); 2] = [
+    ("Save the change", &["Enter"]),
+    ("Leave the message as it was", &["Esc"]),
+];
+
 impl Shortcut {
     fn is(&self, e: &AppKeyEvent) -> bool {
         e.phase == KeyPhase::Down
@@ -76,11 +82,14 @@ pub(crate) fn KeybindsPage() -> Element {
         .chain([("Close what is in front: a menu, a dialog, the settings", vec!["Esc"])])
         .map(|(about, keys)| ui! { KeyLine(about = about, keys = keys) })
         .collect();
-    let writing = WRITING.iter().map(|(about, keys)| ui! { KeyLine(about = *about, keys = keys.to_vec()) }).collect();
+    let lines = |keys: &[(&'static str, &[&'static str])]| {
+        keys.iter().map(|(about, keys)| ui! { KeyLine(about = *about, keys = keys.to_vec()) }).collect()
+    };
     ui! {
         view(style = SettingsPage()) {
             { settings_card("Anywhere".to_string(), anywhere) }
-            { settings_card("In a message box".to_string(), writing) }
+            { settings_card("In a message box".to_string(), lines(&WRITING)) }
+            { settings_card("While you change a message".to_string(), lines(&CHANGING)) }
         }
     }
 }

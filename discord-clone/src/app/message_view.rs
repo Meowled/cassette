@@ -6,7 +6,6 @@ use crate::icon_button::Press;
 use crate::menu::MenuItem;
 use crate::message_action_bar::MessageActionBar;
 use crate::picture::Picture;
-use crate::text_button::{ButtonKind, ButtonSize, TextButton};
 use crate::file_card::FileCard;
 use crate::spoiler_tag::SpoilerTag;
 use crate::theme;
@@ -1107,19 +1106,6 @@ pub(super) fn link_preview_props(body: &str) -> Option<(String, String)> {
     Some((host, title))
 }
 
-/// One message row: avatar chip, then author + "Today at …" line, then body.
-/// Takes `&str`s so it serves both the static seed data and runtime-authored
-/// messages (the strings are copied into the node, so the returned `Element`
-/// is self-contained). `edited` gates the "(edited)" marker: live rows pass
-/// the message's real `edited_at.is_some()`; the mock path passes `true` to
-/// preserve its previous (always-on placeholder) rendering. `grouped` is the
-/// Discord message-grouping form: the row continues the previous message's
-/// group (same author within `GROUP_WINDOW_SECS`), so it renders no avatar
-/// and no author/time header — just the body, tightly spaced (3px instead of
-/// 8px above) and left-aligned under where the name starts (66px = 16px pad
-/// + 40px avatar + 10px gap), with no right margin (a body that wide is
-/// full-width by construction). `same_group` computes the flag at each call
-/// site.
 /// A press handler for a message author's avatar and name (the live channel
 /// passes one that opens the profile card / user menu; DM and demo rows pass
 /// `None`).
@@ -1139,6 +1125,8 @@ pub(crate) fn row_key(row: &impl std::fmt::Debug) -> u64 {
 /// (P3-10): the grouped box's own padding alone leaves the bodies touching.
 pub(crate) const GROUPED_ROW_GAP_PX: f32 = 3.0;
 
+/// One message: who wrote it and when, and what it says. `edited` adds the
+/// "(edited)" marker. See [`message_frame`] for the rest.
 pub(crate) fn message_row(
     author: &str,
     color: &str,
@@ -1148,6 +1136,39 @@ pub(crate) fn message_row(
     edited: bool,
     grouped: bool,
     on_author: Option<AuthorPress>,
+) -> Element {
+    let mut says = vec![message_body(body)];
+    if edited {
+        says.push(ui! { EditedLabel() });
+    }
+    // The link preview card, only when the body carries a URL that is not a
+    // GIF's. `site_name` + `title` are parsed from the URL.
+    let link = if grouped || discord_server::gifs::gif_body(body).is_some() { None } else { link_preview_props(body) };
+    if let Some((host, title)) = link {
+        says.push(ui! {
+            crate::link_embed_preview::LinkEmbedPreview(
+                host.into(),
+                title.into(),
+                "Shared a link — preview shown automatically.".to_string().into(),
+            )
+        });
+    }
+    message_frame(author, color, when, full, grouped, on_author, says)
+}
+
+/// The avatar, the author and the time of a message around what stands in it:
+/// its text, or the field that changes it. A `grouped` one goes on with the
+/// message above (same author within `GROUP_WINDOW_SECS`, see `same_group`), so
+/// it has no avatar and no header, and stands close under it, in line with
+/// where the name starts.
+pub(super) fn message_frame(
+    author: &str,
+    color: &str,
+    when: String,
+    full: String,
+    grouped: bool,
+    on_author: Option<AuthorPress>,
+    says: Vec<Element>,
 ) -> Element {
     let name_color = match crate::mentions::name_color(author) {
         Some(c) => theme::fixed(&c),
@@ -1176,8 +1197,7 @@ pub(crate) fn message_row(
         return ui! {
             view(style = StyleRules { position: Some(Position::Relative), margin_top: Some(px(GROUPED_ROW_GAP_PX)), ..Default::default() }) {
                 view(style = crate::styles::MessageGroupedBox(), on_hover = move |on: bool| hovered.set(on)) {
-                    { message_body(body) }
-                    if edited { EditedLabel() }
+                    says
                     if hovered.get() {
                         text(style = StyleRules {
                             position: Some(Position::Absolute),
@@ -1192,14 +1212,6 @@ pub(crate) fn message_row(
             }
         };
     }
-    // Content-dependent link preview: only a body that actually contains a
-    // `http(s)://…` string gets a `LinkEmbedPreview` card rendered below it.
-    // `link_preview_props` returns `None` for a URL-less body, so no card is
-    // rendered for the other rows — this is a deliberate single instance on
-    // the one link-bearing seed message, NOT a per-row widget (the graveyard
-    // anti-pattern). `site_name` + `title` are parsed from the URL; the
-    // description is a small mock line.
-    let link = if discord_server::gifs::gif_body(body).is_some() { None } else { link_preview_props(body) };
     // With a press handler the avatar and the name open the author's
     // profile card (click) or user menu (right-click).
     let (avatar_el, name_el): (Element, Element) = match on_author {
@@ -1224,20 +1236,7 @@ pub(crate) fn message_row(
                     // and the full absolute date/time (`full`) while hovered.
                     crate::message_timestamp_tooltip::message_timestamp_tooltip(when, full)
                 }
-                // The body, split on `||…||` spoiler markers: plain runs render
-                // as text and each spoiler run as a `SpoilerTag` (blurred,
-                // click-to-reveal). Content-dependent — a marker-less body is a
-                // single plain run (the previous rendering).
-                { message_body(body) }
-                if edited { EditedLabel() }
-                // The link preview card, only when the body carries a URL.
-                if let Some((host, title)) = &link {
-                    crate::link_embed_preview::LinkEmbedPreview(
-                        host.clone().into(),
-                        title.clone().into(),
-                        "Shared a link — preview shown automatically.".to_string().into(),
-                    )
-                }
+                says
             }
         }
     }
@@ -1248,9 +1247,8 @@ pub(crate) fn message_row(
 // that also carry a `reaction_area` + the shared reaction `picker`). The wrapper
 // adds a `Position::Relative` box around the base row, drives a per-row `hovered`
 // signal from the box's `on_hover` (the voice-channel-row idiom), and floats the
-// `MessageActionBar` over the row's top-right. DM rows and the live/edit rows
-// call `message_row` directly and never reach this, so they keep rendering
-// exactly as before (no per-row controls added to a loop that shouldn't have them).
+// `MessageActionBar` over the row's top-right. DM rows and a message that is
+// being changed have no such controls.
 
 /// What the rows of a message's menu do; a row whose action is `None` is left
 /// out.
@@ -1447,9 +1445,6 @@ pub(super) fn message_row_with_actions(
         },
     );
 
-    let MessageKey::Live { id: row_id } = key;
-    let jumped_to = super::jump::target() == Some(row_id);
-
     let row = ui! {
         view(style = move || StyleRules {
             position: Some(Position::Relative),
@@ -1478,205 +1473,32 @@ pub(super) fn message_row_with_actions(
             menu_open.open(Some((x, y)));
         }))
     };
-    // The message a search result jumped to: highlighted, and measured so
-    // the list can scroll to it.
-    if jumped_to {
-        ui! {
-            view(style = StyleRules { background: Some(col(theme::MENTION_ROW)), ..Default::default() }) {
-                row
-            }
-            .bind(super::jump::row_ref())
+    let MessageKey::Live { id } = key;
+    marked_if_sought(id, row)
+}
+
+/// The row of the message a search result jumped to is highlighted, and
+/// measured so that the list can scroll to it.
+pub(super) fn marked_if_sought(message_id: i64, row: Element) -> Element {
+    if super::jump::target() != Some(message_id) {
+        return row;
+    }
+    ui! {
+        view(style = StyleRules { background: Some(col(theme::MENTION_ROW)), ..Default::default() }) {
+            row
         }
-    } else {
-        row
+        .bind(super::jump::row_ref())
     }
 }
 
 /// Asks before a message is deleted.
-fn ask_delete(message_id: i64) {
+pub(super) fn ask_delete(message_id: i64) {
     crate::confirm::ask(crate::confirm::Question::new(
         "Delete Message",
         "Deleting…",
         "Are you sure you want to delete this message?".to_string(),
         move || crate::backend::delete_message(message_id),
     ));
-}
-
-/// One LIVE (gateway-fed) message row: the `message_row_with_actions` content
-/// (the hover `MessageActionBar` + react / reply / pin, exactly
-/// like a mock row), plus — for the signed-in user's own messages — the
-/// Edit / Delete affordance (inside the overflow menu, hover-gated with the
-/// rest) and the inline edit input. Once Edit mode is
-/// actually triggered its Save/Cancel/Delete row stays
-/// always-visible. The hover bar handles the shared react/reply/pin actions.
-///
-/// `live_editing` / `live_edit_text` are
-/// `app_shell`-scope signals that drive per-row edit mode; `gateway` is
-/// a `Copy` `UseSocket` handle for sending `EditMessage`.
-/// `key` is the row's `MessageKey` (the real wire `message_id` under `Live`),
-/// plus the shared `picker` / `reply_ctx` handles threaded from `app_shell`. The row rebuilds when its state changes
-/// because the message-list `switch`'s key folds these signals in (see
-/// `sent_messages`).
-pub(super) fn live_edit_row(
-    message_id: i64,
-    author: &str,
-    color: &str,
-    body: &str,
-    when: String,
-    full: String,
-    edited: bool,
-    is_mine: bool,
-    grouped: bool,
-    live_editing: Signal<Option<i64>>,
-    live_edit_text: Signal<String>,
-    gateway: crate::backend::Gateway,
-    // Interaction parity with the mock path: the row's identity key (the real
-    // wire `message_id` under the `Live` variant) plus the shared picker /
-    // reply handles, so the hover action bar and the
-    // overflow-menu actions behave identically to a mock row.
-    key: MessageKey,
-    picker: Signal<Option<MessageKey>>,
-    reply_ctx: Signal<Option<(String, String)>>,
-    reply_target: Signal<Option<i64>>,
-    on_pin: Rc<dyn Fn()>,
-    on_author: Option<AuthorPress>,
-) -> Element {
-    // Owner-only overflow-menu entries (Edit / Delete) — the same actions the
-    // old always-visible inline Edit/Delete buttons did, now living inside the
-    // one hover-gated overflow menu (`message_overflow_menu` renders them as
-    // its last two rows when present). Built before the base row so the menu
-    // can carry them; `None` for other authors' rows, whose menu keeps only
-    // the shared entries. The backend enforces the same ownership — this is
-    // the affordance gate (the previous inline buttons used the identical
-    // `is_mine` check).
-    let (menu_edit, menu_delete): (Option<Rc<dyn Fn()>>, Option<Rc<dyn Fn()>>) = if is_mine {
-        let seed = body.to_string();
-        let editing_sig = live_editing;
-        let edit_text = live_edit_text;
-        let mid = message_id;
-        (
-            Some(Rc::new(move || {
-                // Enter edit mode: seed the draft with the current content and
-                // flag this message id; the list rebuild (keyed on
-                // `live_editing`) mounts the input for this row.
-                editing_sig.set(Some(mid));
-                edit_text.set(crate::custom_emoji::plain(&seed));
-            })),
-            Some(Rc::new(move || ask_delete(mid))),
-        )
-    } else {
-        (None, None)
-    };
-    // The base row carries the hover `MessageActionBar` + overflow menu
-    // (react / reply / pin — plus Edit / Delete above when
-    // `is_mine`) exactly like the mock path. The only differences are the
-    // real `(edited)` marker (gated on the message's `edited_at` state) and
-    // the live `MessageKey`; when `grouped` it is the headerless condensed
-    // form (see `message_row`).
-    let base = message_row_with_actions(
-        author,
-        color,
-        body,
-        when,
-        full,
-        edited,
-        grouped,
-        key,
-        picker,
-        reply_ctx,
-        reply_target,
-        on_pin,
-        menu_edit,
-        menu_delete,
-        on_author,
-    );
-    if !is_mine {
-        return base;
-    }
-    let mid = message_id;
-    let editing_sig = live_editing;
-    let edit_text = live_edit_text;
-    // --- inline edit input (reuses the composer's `text_input` idiom) -------
-    // `text_input` takes a reactive `Signal<String>` for `value`, so the draft
-    // binds straight to `live_edit_text`. `value` only drives the NATIVE field
-    // from the signal; keystrokes report back through `on_change`, which must
-    // write the typed text into `live_edit_text` or Save would read the seed
-    // instead (the "edit doesn't stick" bug). Cyclic but stable, same idiom as
-    // the composer's `on_change = update_on_type`. `autofocus = true` focuses
-    // the field at MOUNT — the input mounts when `live_editing` flips to this
-    // row (the list `switch` keys on it), so clicking Edit puts the caret in
-    // the seeded text with no extra click. Confirmation is the explicit Save
-    // button, plus Enter on the input (Enter already submits in the composer
-    // and the password fields, so it submits here too); the input is seeded
-    // with the current content on Save-cancel paths by the list rebuild.
-    let on_edit_type = move |s: String| { edit_text.set(s); };
-    // Saving, by the button or by Enter: reads the DRAFT signal, which the
-    // input's `on_change` keeps in sync with the native field.
-    let save = move || {
-        let content = edit_text.get();
-        if !content.trim().is_empty() {
-            gateway.edit_message(mid, crate::emoji_shortcode::encode_draft(&content));
-        }
-        editing_sig.set(None);
-        edit_text.set(String::new());
-    };
-    let cancel = move || {
-        editing_sig.set(None);
-        edit_text.set(String::new());
-    };
-    let on_enter = move |ev: &KeyEvent| {
-        if ev.key == "Enter" && !ev.shift && !ev.ctrl && !ev.alt && !ev.meta {
-            save();
-            KeyOutcome::PreventDefault
-        } else {
-            KeyOutcome::Default
-        }
-    };
-    let edit_input = {
-        let input_style = StyleRules {
-            font_size: Some(px(15.0)),
-            color: Some(col(TEXT)),
-            padding_top: Some(px(6.0)),
-            padding_bottom: Some(px(6.0)),
-            flex_grow: Some(grow(1.0)),
-            ..crate::style_helpers::text_field_style()
-        };
-        ui! {
-            text_input(value = live_edit_text, autofocus = true, on_change = on_edit_type, placeholder = "Edit message", style = input_style, test_id = "edit-input")
-                .on_key_down(on_enter)
-        }
-    };
-    // The edit input (Save / Cancel / Delete) stands beneath the base row. It is
-    // entered from the '...' overflow menu, not inline — see
-    // `message_overflow_menu`. The idle row has no inline controls.
-    let edit_mode = editing_sig.get() == Some(mid);
-    ui! {
-        view(style = StyleRules {
-            flex_direction: Some(FlexDirection::Column),
-            gap: Some(px(6.0)),
-            ..Default::default()
-        }) {
-            { base }
-            if edit_mode {
-                view(style = StyleRules {
-                    flex_direction: Some(FlexDirection::Column),
-                    gap: Some(px(4.0)),
-                    ..Default::default()
-                }) {
-                    { edit_input }
-                    view(style = StyleRules {
-                        flex_direction: Some(FlexDirection::Row),
-                        gap: Some(px(6.0)),
-                        ..Default::default()
-                    }) {
-                        TextButton(test_id = "save-edit", label = "Save", size = ButtonSize::Small, on_press = save)
-                        TextButton(test_id = "cancel-edit", label = "Cancel", kind = ButtonKind::Secondary, size = ButtonSize::Small, on_press = cancel)
-                        TextButton(test_id = "row-delete", label = "Delete", kind = ButtonKind::Destructive, size = ButtonSize::Small, on_press = move || ask_delete(mid))
-                    }
-                }
-            }
-        }
-    }
 }
 
 #[cfg(test)]

@@ -11,6 +11,7 @@ use crate::text_button::TextButton;
 use crate::theme;
 use crate::unsent_message::UnsentMessage;
 use super::member_list::MembersButton;
+use super::message_editor::{Changing, MessageEditor};
 use super::pinned::Pins;
 use super::*;
 use discord_server::permissions::Permissions;
@@ -50,7 +51,7 @@ pub(super) fn note_unread_on_open(channel_id: i64, count: i64) {
 }
 
 pub(super) fn build(s: &ShellState) -> MessagesParts {
-    let ShellState { active_live_channel, active_live_server, arrived, blocked_users, gateway, live_attachments, live_channels, live_edit_text, live_editing, live_messages, live_servers, live_presence_rev, live_revision, member_panel_width, members_pref, picker, pin_counts, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, arrived, blocked_users, gateway, live_attachments, live_channels, live_editing, live_messages, live_servers, live_presence_rev, live_revision, member_panel_width, members_pref, picker, pin_counts, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, .. } = s.clone();
     // --- main view -------------------------------------------------------
     let header_style = StyleRules {
         // At least as tall as the sidebar's header; the phone's two-line title
@@ -263,10 +264,6 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
     // Attachments per wire `message_id` cloned for the row renderer below —
     // the gateway effect stored each frame's list; a row looks its id up.
     let attach_render = live_attachments.clone();
-    // The handle of the per-row edit mode (see `live_edit_row`). Cloned so
-    // the `sent_messages` closure moves its own copy (the closures below all
-    // `move`-capture their handles rather than sharing one non-`Copy` value).
-    let live_editing_k = live_editing.clone();
     // Shared reply/pin handles cloned so the `sent_messages` closure can move
     // its own copies (the action-bar wiring in `message_row_with_actions`).
     let reply_ctx_k = reply_ctx.clone();
@@ -307,7 +304,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
         }
         let now = crate::data::now_secs();
         let self_id = crate::auth::CURRENT_USER_ID.load(std::sync::atomic::Ordering::SeqCst);
-        let editing = live_editing_k.get();
+        let editing = live_editing.get();
         let jumped = super::jump::target();
         let blocked_now = blocked_users.get();
         let revealed_now = revealed_blocked.get();
@@ -405,8 +402,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
     });
     let ctx = RowCtx {
         gateway,
-        editing: live_editing,
-        edit_text: live_edit_text,
+        changing: Changing::of(s),
         picker,
         reply_ctx: reply_ctx_k,
         reply_target: reply_target_k,
@@ -431,7 +427,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                     flex_direction: Some(FlexDirection::Column),
                     ..Default::default()
                 }) {
-                    for row in rows, key = row_key(&row) {
+                    for row in rows, key = row.key() {
                         { ctx.render(&row) }
                     }
                 }
@@ -602,6 +598,17 @@ enum ListRow {
     Unsent(outbox::UnsentRow),
 }
 
+impl ListRow {
+    /// Changes with what the row shows, which draws the row anew. A message
+    /// that is being changed keeps its field, whatever happens around it.
+    fn key(&self) -> u64 {
+        match self {
+            ListRow::Message(m) if m.editing => row_key(&("changing", m.id, m.jumped)),
+            row => row_key(row),
+        }
+    }
+}
+
 /// Everything one message row shows.
 #[derive(Debug, Clone, PartialEq)]
 struct MsgRow {
@@ -630,8 +637,7 @@ struct MsgRow {
 #[derive(Clone)]
 struct RowCtx {
     gateway: crate::backend::Gateway,
-    editing: Signal<Option<i64>>,
-    edit_text: Signal<String>,
+    changing: Changing,
     picker: Signal<Option<MessageKey>>,
     reply_ctx: Signal<Option<(String, String)>>,
     reply_target: Signal<Option<i64>>,
@@ -675,29 +681,8 @@ impl RowCtx {
 
     fn message(&self, m: &MsgRow) -> Element {
         let key = MessageKey::Live { id: m.id };
-        let mid = m.id;
-        let pin_counts = self.pin_counts;
-        let on_pin = Rc::new(move || super::pinned::pin(mid, pin_counts));
-        let row = live_edit_row(
-            m.id,
-            m.author.as_str(),
-            BUTTON,
-            m.body.as_str(),
-            m.when.clone(),
-            m.full.clone(),
-            m.edited,
-            m.mine,
-            m.grouped,
-            self.editing,
-            self.edit_text,
-            self.gateway,
-            key,
-            self.picker,
-            self.reply_ctx,
-            self.reply_target,
-            on_pin,
-            Some(Rc::new(self.popup_ctx.on_press(m.author_id))),
-        );
+        let on_author: AuthorPress = Rc::new(self.popup_ctx.on_press(m.author_id));
+        let row = if m.editing { self.changed(m, on_author) } else { self.said(m, on_author) };
         let row = if m.mentions_me { mention_highlight(row) } else { row };
         let reply = m
             .reply
@@ -721,5 +706,53 @@ impl RowCtx {
                 reactions
             }
         }
+    }
+
+    /// The message with its text, its bar and its menu.
+    fn said(&self, m: &MsgRow, on_author: AuthorPress) -> Element {
+        let (mid, pin_counts, changing) = (m.id, self.pin_counts, self.changing);
+        let on_pin = Rc::new(move || super::pinned::pin(mid, pin_counts));
+        // For the author alone, as the server has it.
+        let (on_edit, on_delete): (Option<Rc<dyn Fn()>>, Option<Rc<dyn Fn()>>) = if m.mine {
+            let body = m.body.clone();
+            (
+                Some(Rc::new(move || changing.begin(mid, crate::custom_emoji::plain(&body)))),
+                Some(Rc::new(move || super::message_view::ask_delete(mid))),
+            )
+        } else {
+            (None, None)
+        };
+        message_row_with_actions(
+            &m.author,
+            BUTTON,
+            &m.body,
+            m.when.clone(),
+            m.full.clone(),
+            m.edited,
+            m.grouped,
+            MessageKey::Live { id: mid },
+            self.picker,
+            self.reply_ctx,
+            self.reply_target,
+            on_pin,
+            on_edit,
+            on_delete,
+            Some(on_author),
+        )
+    }
+
+    /// The message with a field in the place of its text.
+    fn changed(&self, m: &MsgRow, on_author: AuthorPress) -> Element {
+        let editor = ui! {
+            MessageEditor(
+                message = m.id,
+                before = crate::custom_emoji::plain(&m.body),
+                has_files = !m.attachments.is_empty(),
+                changing = self.changing,
+                gateway = self.gateway,
+            )
+        };
+        let row = message_frame(&m.author, BUTTON, m.when.clone(), m.full.clone(), m.grouped, Some(on_author), vec![editor]);
+        marked_if_sought(m.id, row)
     }
 }

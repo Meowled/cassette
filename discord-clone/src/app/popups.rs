@@ -13,7 +13,7 @@
 //!   Overlays with their own backdrop (the reaction picker, the profile card)
 //!   close themselves on an outside press.
 //! - **Escape** closes the open popup, or else the open dialog or settings
-//!   screen.
+//!   screen, or else the field that changes a message.
 //!
 //! A message's "⋯" menu is per row, so which row's menu is open lives in one
 //! shared signal ([`msg_menu`]) and each row gets a [`MenuHandle`] onto it.
@@ -147,14 +147,25 @@ pub(super) fn make_way(s: &ShellState) -> bool {
     !dialogs(s).iter().any(|dialog| (dialog.open)())
 }
 
+/// The field that changes a message, while that message's channel is on the
+/// screen.
+fn message_editor(s: &ShellState) -> Entry {
+    let ShellState { live_editing, live_messages, on_screen, .. } = s.clone();
+    let is_shown = move || {
+        let (Some(message), Some(channel)) = (live_editing.get(), on_screen.get()) else { return false };
+        live_messages.borrow().get(&channel).is_some_and(|held| held.iter().any(|m| m.0 == message))
+    };
+    Entry { open: Rc::new(is_shown), close: Rc::new(move || live_editing.set(None)) }
+}
+
 /// The ONE list Escape and Android's Back share: every popup, then every
-/// dialog, more-specific popup first. Each closes the first entry whose
-/// `open` is true. Built from the shell state so both callers close the same
-/// set in the same order.
+/// dialog, more-specific popup first, then the field that changes a message.
+/// Each closes the first entry whose `open` is true. Built from the shell state
+/// so both callers close the same set in the same order.
 pub(super) fn entries(s: &ShellState) -> Rc<Vec<Entry>> {
     let popups = popups(s);
     let dialogs = dialogs(s);
-    Rc::new(popups.iter().cloned().chain(dialogs.iter().cloned()).collect())
+    Rc::new(popups.iter().chain(dialogs.iter()).cloned().chain([message_editor(s)]).collect())
 }
 
 pub(super) struct PopupsParts {

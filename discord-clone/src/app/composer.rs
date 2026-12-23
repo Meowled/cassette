@@ -15,7 +15,7 @@ pub(super) struct ComposerParts {
 }
 
 pub(super) fn build(s: &ShellState) -> ComposerParts {
-    let ShellState { active_live_channel, arrived, attach_busy, attach_error, attach_next_key, composer, live_channels, message_picker, pending_attachment, reply_ctx, reply_target, .. } = s.clone();
+    let ShellState { active_live_channel, arrived, attach_busy, attach_error, attach_next_key, composer, live_channels, live_editing, message_picker, on_screen, pending_attachment, reply_ctx, reply_target, .. } = s.clone();
     // What the message box holds.
     let in_box = move || drafts::Draft {
         text: composer.get(),
@@ -93,6 +93,16 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
             field.with(|field| field.focus());
         },
     );
+
+    // The caret comes back from a message that was being changed.
+    let was_changing = Cell::new(false);
+    runtime_core::effect!({
+        let is_changing = live_editing.get().is_some();
+        let here = || mobile::takes_caret() && on_screen.get() == active_live_channel.get();
+        if was_changing.replace(is_changing) && !is_changing && runtime_core::untrack(here) {
+            field.with(|field| field.focus());
+        }
+    });
 
     // Attach flow: open the file picker (multi-image) and stage every picked
     // file through `stage_attachment` — the SAME validate + encode the

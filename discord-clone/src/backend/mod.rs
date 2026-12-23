@@ -394,12 +394,15 @@ impl Gateway {
             Gateway::IdeaChat(handle) => { handle.request_history(channel_id, before_id); }
         }
     }
-    pub fn edit_message(self: Gateway, message_id: i64, content: String) {
+    /// Change a message's text. `done` hears what the server says; by then
+    /// [`incoming`] has the new text.
+    pub fn edit_message(self: Gateway, message_id: i64, content: String, done: impl FnOnce(Result<(), String>) + 'static) {
         match self {
             Gateway::Cassette(handle) => {
                 handle.send(WsClientMsg::EditMessage { message_id, content });
+                done(Ok(()));
             }
-            Gateway::IdeaChat(handle) => handle.edit_message(message_id, content),
+            Gateway::IdeaChat(handle) => handle.edit_message(message_id, content, done),
         }
     }
     pub fn announce_typing(self: Gateway, channel_id: i64) {

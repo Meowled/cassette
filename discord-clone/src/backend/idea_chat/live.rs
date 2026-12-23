@@ -788,16 +788,19 @@ impl GatewayHandle {
         }
     }
 
-    /// An edit is an RPC (the wire study's §3.5): the call fires detached and
-    /// the fact it causes arrives back as a live event, so nothing is injected
-    /// here — only the socket's typing is an Action. A refusal shows as an
-    /// error frame, the way a failed history page does.
-    pub fn edit_message(self: GatewayHandle, message_id: i64, content: String) {
+    /// An edit is an RPC (the wire study's §3.5). Its answer is the message as
+    /// it is now, and goes the way of the live event that the edit causes, so
+    /// the text changes also while the live connection is lost.
+    pub fn edit_message(self: GatewayHandle, message_id: i64, content: String, done: impl FnOnce(Result<(), String>) + 'static) {
         let incoming = self.incoming;
-        driver::spawn_detached(async move {
-            if let Err(e) = client_edit(message_id, content).await {
-                incoming.set_always(Some(error_frame(reason(e))));
-            }
+        runtime_core::spawn_then_in(&crate::app::shell_alive(), client_edit(message_id, content), move |answer| {
+            done(match answer {
+                Ok(message) => {
+                    incoming.set_always(Some(edited(message)));
+                    Ok(())
+                }
+                Err(e) => Err(reason(e)),
+            });
         });
     }
 

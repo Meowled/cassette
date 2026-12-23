@@ -131,6 +131,7 @@ mod search;
 mod composer;
 pub(crate) mod completions;
 pub(crate) mod message_box;
+mod message_editor;
 pub(crate) mod member_list;
 mod directs;
 mod overlays;
@@ -557,18 +558,9 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let reactions: Rc<RefCell<ReactionMap>> = Rc::new(RefCell::new(HashMap::new()));
     let reaction_rev: Signal<u32> = signal(0);
     let picker: Signal<Option<MessageKey>> = signal(None);
-    // Per-message edit mode: the wire `message_id` whose row currently shows
-    // the inline edit input (None = none). One at a time — switching rows
-    // just overwrites it, and the list rebuild (keyed on `live_revision` and
-    // this signal's value) tears down the old input and mounts the new one.
-    // It must be a top-level `Signal` (not a `Rc<RefCell>`) because the
-    // `text_input value = …` prop needs a reactive `Signal<String>`.
+    // The channel message that is being changed (one at a time), and what is
+    // typed for it (see `message_editor`).
     let live_editing: Signal<Option<i64>> = signal(None);
-    // The draft text for the row being edited. A top-level `Signal` because the
-    // inline `text_input value = …` prop needs a reactive handle; it is seeded
-    // with the row's content the moment a row enters edit mode (below) and read
-    // back on confirm. Reset to `""` after a confirmed edit so the next edit
-    // starts from the row's (now-updated) content, not a stale draft.
     let live_edit_text: Signal<String> = signal(String::new());
     // The categories whose channels the sidebar hides, by id.
     let live_collapsed: Signal<Vec<i64>> = signal(Vec::new());
