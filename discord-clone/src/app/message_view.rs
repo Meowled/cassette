@@ -1492,17 +1492,27 @@ pub(super) fn message_row_with_actions(
     }
 }
 
+/// Asks before a message is deleted.
+fn ask_delete(message_id: i64) {
+    crate::confirm::ask(crate::confirm::Question::new(
+        "Delete Message",
+        "Deleting…",
+        "Are you sure you want to delete this message?".to_string(),
+        move || crate::backend::delete_message(message_id),
+    ));
+}
+
 /// One LIVE (gateway-fed) message row: the `message_row_with_actions` content
 /// (the hover `MessageActionBar` + react / reply / pin, exactly
 /// like a mock row), plus — for the signed-in user's own messages — the
 /// Edit / Delete affordance (inside the overflow menu, hover-gated with the
-/// rest) and the inline edit input. Once Edit mode or delete-confirm is
-/// actually triggered their Save/Cancel/Delete and Confirm/No rows stay
+/// rest) and the inline edit input. Once Edit mode is
+/// actually triggered its Save/Cancel/Delete row stays
 /// always-visible. The hover bar handles the shared react/reply/pin actions.
 ///
-/// `live_editing` / `live_delete_confirm` / `live_edit_text` are
-/// `app_shell`-scope signals that drive per-row edit/delete mode; `gateway` is
-/// a `Copy` `UseSocket` handle for sending `EditMessage` / `DeleteMessage`.
+/// `live_editing` / `live_edit_text` are
+/// `app_shell`-scope signals that drive per-row edit mode; `gateway` is
+/// a `Copy` `UseSocket` handle for sending `EditMessage`.
 /// `key` is the row's `MessageKey` (the real wire `message_id` under `Live`),
 /// plus the shared `picker` / `reply_ctx` handles threaded from `app_shell`. The row rebuilds when its state changes
 /// because the message-list `switch`'s key folds these signals in (see
@@ -1519,7 +1529,6 @@ pub(super) fn live_edit_row(
     grouped: bool,
     live_editing: Signal<Option<i64>>,
     live_edit_text: Signal<String>,
-    live_delete_confirm: Signal<Option<i64>>,
     gateway: crate::backend::Gateway,
     // Interaction parity with the mock path: the row's identity key (the real
     // wire `message_id` under the `Live` variant) plus the shared picker /
@@ -1544,7 +1553,6 @@ pub(super) fn live_edit_row(
         let seed = body.to_string();
         let editing_sig = live_editing;
         let edit_text = live_edit_text;
-        let confirm_sig = live_delete_confirm;
         let mid = message_id;
         (
             Some(Rc::new(move || {
@@ -1554,9 +1562,7 @@ pub(super) fn live_edit_row(
                 editing_sig.set(Some(mid));
                 edit_text.set(crate::custom_emoji::plain(&seed));
             })),
-            Some(Rc::new(move || {
-                confirm_sig.set(Some(mid));
-            })),
+            Some(Rc::new(move || ask_delete(mid))),
         )
     } else {
         (None, None)
@@ -1590,7 +1596,6 @@ pub(super) fn live_edit_row(
     let mid = message_id;
     let editing_sig = live_editing;
     let edit_text = live_edit_text;
-    let confirm_sig = live_delete_confirm;
     // --- inline edit input (reuses the composer's `text_input` idiom) -------
     // `text_input` takes a reactive `Signal<String>` for `value`, so the draft
     // binds straight to `live_edit_text`. `value` only drives the NATIVE field
@@ -1641,13 +1646,10 @@ pub(super) fn live_edit_row(
                 .on_key_down(on_enter)
         }
     };
-    // Two mutually-exclusive per-row control states, each rendered beneath the
-    // base row in place of nothing else: the edit input (Save / Cancel / Delete)
-    // and the delete-confirm strip (Delete this message? / Confirm / No). Edit
-    // and Delete are entered from the '...' overflow menu, not inline — see
+    // The edit input (Save / Cancel / Delete) stands beneath the base row. It is
+    // entered from the '...' overflow menu, not inline — see
     // `message_overflow_menu`. The idle row has no inline controls.
     let edit_mode = editing_sig.get() == Some(mid);
-    let delete_mode = confirm_sig.get() == Some(mid);
     ui! {
         view(style = StyleRules {
             flex_direction: Some(FlexDirection::Column),
@@ -1669,27 +1671,8 @@ pub(super) fn live_edit_row(
                     }) {
                         TextButton(test_id = "save-edit", label = "Save", size = ButtonSize::Small, on_press = save)
                         TextButton(test_id = "cancel-edit", label = "Cancel", kind = ButtonKind::Secondary, size = ButtonSize::Small, on_press = cancel)
-                        TextButton(test_id = "row-delete", label = "Delete", kind = ButtonKind::Destructive, size = ButtonSize::Small, on_press = move || confirm_sig.set(Some(mid)))
+                        TextButton(test_id = "row-delete", label = "Delete", kind = ButtonKind::Destructive, size = ButtonSize::Small, on_press = move || ask_delete(mid))
                     }
-                }
-            } else if delete_mode {
-                view(style = StyleRules {
-                    flex_direction: Some(FlexDirection::Row),
-                    align_items: Some(AlignItems::Center),
-                    gap: Some(px(6.0)),
-                    ..Default::default()
-                }) {
-                    text(style = StyleRules {
-                        font_size: Some(px(12.0)),
-                        color: Some(col(TEXT_MUTED)),
-                        flex_grow: Some(grow(1.0)),
-                        ..Default::default()
-                    }) { "Delete this message?".to_string() }
-                    TextButton(test_id = "confirm-delete", label = "Confirm", kind = ButtonKind::DestructiveConfirm, size = ButtonSize::Small, on_press = move || {
-                        gateway.delete_message(mid);
-                        confirm_sig.set(None);
-                    })
-                    TextButton(test_id = "cancel-delete", label = "No", kind = ButtonKind::Secondary, size = ButtonSize::Small, on_press = move || confirm_sig.set(None))
                 }
             }
         }

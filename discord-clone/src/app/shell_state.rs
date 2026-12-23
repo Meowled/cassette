@@ -51,7 +51,6 @@ pub(super) struct ShellState {
     pub(super) live_attachments: Rc<RefCell<HashMap<i64, Vec<discord_server::server_settings::MessageAttachment>>>>,
     pub(super) live_chan_menu: Signal<Option<i64>>,
     pub(super) live_channels: Signal<Vec<crate::servers::ChannelSummary>>,
-    pub(super) live_delete_confirm: Signal<Option<i64>>,
     pub(super) live_dm_active: Signal<Option<i64>>,
     pub(super) live_dm_messages: super::dm_history::DmHistory,
     pub(super) live_dm_mode: Signal<bool>,

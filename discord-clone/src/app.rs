@@ -570,10 +570,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // back on confirm. Reset to `""` after a confirmed edit so the next edit
     // starts from the row's (now-updated) content, not a stale draft.
     let live_edit_text: Signal<String> = signal(String::new());
-    // Per-message delete confirm: the wire `message_id` whose row is showing
-    // "are you sure?" (None = none). One step, mirroring the composer's
-    // "simple confirm" ask — no two-step kick-style confirm.
-    let live_delete_confirm: Signal<Option<i64>> = signal(None);
     // The categories whose channels the sidebar hides, by id.
     let live_collapsed: Signal<Vec<i64>> = signal(Vec::new());
     // The open profile card / user context menu and the profile it shows
@@ -893,7 +889,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         live_attachments: live_attachments.clone(),
         live_chan_menu: live_chan_menu.clone(),
         live_channels: live_channels.clone(),
-        live_delete_confirm: live_delete_confirm.clone(),
         live_dm_active: live_dm_active.clone(),
         live_dm_messages: live_dm_messages.clone(),
         live_dm_mode: live_dm_mode.clone(),

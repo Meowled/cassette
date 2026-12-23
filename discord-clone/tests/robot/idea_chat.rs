@@ -557,8 +557,7 @@ fn a_edits_and_deletes_her_message_and_b_follows(_app: &mut App) {
     browser_a.app.text(edited).hover_native();
     browser_a.app.test_id("msg-more").click();
     browser_a.app.test_id("menu-delete-message").click();
-    browser_a.app.text("Delete this message?").assert_visible();
-    browser_a.app.test_id("confirm-delete").click();
+    browser_a.app.test_id("confirm-go").click();
     browser_a.app.text(edited).assert_hidden();
     browser_b.app.text(edited).assert_hidden();
     assert_eq!(rows_in_channel(&server, &format!("m.body like {}", q("the edited text%"))), "0",

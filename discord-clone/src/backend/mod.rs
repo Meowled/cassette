@@ -97,6 +97,10 @@ pub trait MessagesApi {
         sticker_id: Option<i64>,
     ) -> Result<i64, ServerError>;
 
+    /// Delete a message. It leaves the screen with the live event, as it does
+    /// for everybody else.
+    async fn delete_message(message_id: i64) -> Result<(), ServerError>;
+
     async fn unread_counts(server_id: i64) -> Result<Vec<UnreadCount>, ServerError>;
     async fn mark_read(channel_id: i64, message_id: i64) -> Result<MarkReadResult, ServerError>;
 
@@ -369,8 +373,8 @@ pub(crate) use capabilities_impl::VoiceProvider;
 pub(crate) use capabilities_impl::capabilities;
 
 /// The event-stream handle: what the UI holds after [`connect`]. Cheap to
-/// clone. Its verbs ask the backend for a history page, a message edit /
-/// delete, the typing indicator, or a status pick; [`incoming`]
+/// clone. Its verbs ask the backend for a history page, a message edit,
+/// the typing indicator, or a status pick; [`incoming`]
 /// yields every frame the backend pushes and [`connection_status`] reports
 /// the connection. The UI only calls these — it never builds a frame or
 /// connects itself.
@@ -396,12 +400,6 @@ impl Gateway {
                 handle.send(WsClientMsg::EditMessage { message_id, content });
             }
             Gateway::IdeaChat(handle) => handle.edit_message(message_id, content),
-        }
-    }
-    pub fn delete_message(self: Gateway, message_id: i64) {
-        match self {
-            Gateway::Cassette(handle) => { handle.send(WsClientMsg::DeleteMessage { message_id }); },
-            Gateway::IdeaChat(handle) => { handle.delete_message(message_id); },
         }
     }
     pub fn announce_typing(self: Gateway, channel_id: i64) {
@@ -653,6 +651,11 @@ pub async fn mark_read(channel_id: i64, message_id: i64) -> Result<MarkReadResul
 
 pub async fn unread_counts(server_id: i64) -> Result<Vec<UnreadCount>, String> {
     IdeaChatBackend::unread_counts(server_id).await
+        .map_err(|e| crate::errors::friendly(&e))
+}
+
+pub async fn delete_message(message_id: i64) -> Result<(), String> {
+    IdeaChatBackend::delete_message(message_id).await
         .map_err(|e| crate::errors::friendly(&e))
 }
 

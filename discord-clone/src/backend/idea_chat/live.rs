@@ -788,23 +788,14 @@ impl GatewayHandle {
         }
     }
 
-    /// Edit and delete are RPCs (the wire study's §3.5): the calls fire
-    /// detached and the facts they cause arrive back as live events, so
-    /// nothing is injected here — only the socket's typing is an Action. A
-    /// refusal shows as an error frame, the way a failed history page does.
+    /// An edit is an RPC (the wire study's §3.5): the call fires detached and
+    /// the fact it causes arrives back as a live event, so nothing is injected
+    /// here — only the socket's typing is an Action. A refusal shows as an
+    /// error frame, the way a failed history page does.
     pub fn edit_message(self: GatewayHandle, message_id: i64, content: String) {
         let incoming = self.incoming;
         driver::spawn_detached(async move {
             if let Err(e) = client_edit(message_id, content).await {
-                incoming.set_always(Some(error_frame(reason(e))));
-            }
-        });
-    }
-
-    pub fn delete_message(self: GatewayHandle, message_id: i64) {
-        let incoming = self.incoming;
-        driver::spawn_detached(async move {
-            if let Err(e) = client_delete(message_id).await {
                 incoming.set_always(Some(error_frame(reason(e))));
             }
         });
@@ -856,15 +847,6 @@ async fn client_edit(message_id: i64, content: String) -> Result<Message, Server
     args.push(client::arg(wire_of(message_id)));
     args.push(client::arg(emoji::to_wire(&content)));
     client::call_as::<Message>("edit", args).await
-}
-
-async fn client_delete(message_id: i64) -> Result<(), ServerError> {
-    let mut args = Vec::new();
-    args.push(client::arg(wire_of(message_id)));
-    match client::post("delete", args).await {
-        Err(e) => Err(e),
-        Ok(_) => Ok(()),
-    }
 }
 
 async fn client_set_status(status: String) -> Result<Me, ServerError> {

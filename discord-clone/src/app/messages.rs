@@ -50,7 +50,7 @@ pub(super) fn note_unread_on_open(channel_id: i64, count: i64) {
 }
 
 pub(super) fn build(s: &ShellState) -> MessagesParts {
-    let ShellState { active_live_channel, active_live_server, arrived, blocked_users, gateway, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_messages, live_servers, live_presence_rev, live_revision, member_panel_width, members_pref, picker, pin_counts, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, arrived, blocked_users, gateway, live_attachments, live_channels, live_edit_text, live_editing, live_messages, live_servers, live_presence_rev, live_revision, member_panel_width, members_pref, picker, pin_counts, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, .. } = s.clone();
     // --- main view -------------------------------------------------------
     let header_style = StyleRules {
         // At least as tall as the sidebar's header; the phone's two-line title
@@ -263,11 +263,10 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
     // Attachments per wire `message_id` cloned for the row renderer below —
     // the gateway effect stored each frame's list; a row looks its id up.
     let attach_render = live_attachments.clone();
-    // Handles for the per-row edit/delete mode (see `live_edit_row`). Cloned so
-    // the `sent_messages` closure moves its own copies (the closures below all
+    // The handle of the per-row edit mode (see `live_edit_row`). Cloned so
+    // the `sent_messages` closure moves its own copy (the closures below all
     // `move`-capture their handles rather than sharing one non-`Copy` value).
     let live_editing_k = live_editing.clone();
-    let live_delete_k = live_delete_confirm.clone();
     // Shared reply/pin handles cloned so the `sent_messages` closure can move
     // its own copies (the action-bar wiring in `message_row_with_actions`).
     let reply_ctx_k = reply_ctx.clone();
@@ -309,7 +308,6 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
         let now = crate::data::now_secs();
         let self_id = crate::auth::CURRENT_USER_ID.load(std::sync::atomic::Ordering::SeqCst);
         let editing = live_editing_k.get();
-        let confirming = live_delete_k.get();
         let jumped = super::jump::target();
         let blocked_now = blocked_users.get();
         let revealed_now = revealed_blocked.get();
@@ -376,7 +374,6 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                 grouped,
                 reply,
                 editing: editing == Some(*mid),
-                confirming: confirming == Some(*mid),
                 mentions_me: crate::mentions::mentions_me(*mid),
                 jumped: jumped == Some(*mid),
                 attachments: attach_render.borrow().get(mid).cloned().unwrap_or_default(),
@@ -410,7 +407,6 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
         gateway,
         editing: live_editing,
         edit_text: live_edit_text,
-        delete_confirm: live_delete_confirm,
         picker,
         reply_ctx: reply_ctx_k,
         reply_target: reply_target_k,
@@ -621,7 +617,6 @@ struct MsgRow {
     /// The quoted original (author, snippet) when this is a reply.
     reply: Option<(String, String)>,
     editing: bool,
-    confirming: bool,
     mentions_me: bool,
     jumped: bool,
     attachments: Vec<discord_server::server_settings::MessageAttachment>,
@@ -637,7 +632,6 @@ struct RowCtx {
     gateway: crate::backend::Gateway,
     editing: Signal<Option<i64>>,
     edit_text: Signal<String>,
-    delete_confirm: Signal<Option<i64>>,
     picker: Signal<Option<MessageKey>>,
     reply_ctx: Signal<Option<(String, String)>>,
     reply_target: Signal<Option<i64>>,
@@ -696,7 +690,6 @@ impl RowCtx {
             m.grouped,
             self.editing,
             self.edit_text,
-            self.delete_confirm,
             self.gateway,
             key,
             self.picker,

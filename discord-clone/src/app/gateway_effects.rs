@@ -5,7 +5,7 @@ use super::shell_state::{open_channel, open_direct};
 use super::*;
 
 pub(super) fn build(s: &ShellState) -> Element {
-    let ShellState { active_live_channel, active_live_server, friends_snap, gateway, live_attachments, live_delete_confirm, live_dm_active, live_dm_messages, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_unread, live_unread_rev, unread_channel_server, notif_level, on_screen, reaction_rev, reactions, user_status, authed, user_popup, blocked_users, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, friends_snap, gateway, live_attachments, live_dm_active, live_dm_messages, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_unread, live_unread_rev, unread_channel_server, notif_level, on_screen, reaction_rev, reactions, user_status, authed, user_popup, blocked_users, .. } = s.clone();
     let popup_ctx = user_popups::UserPopupCtx::of(s);
     // The rail shows connection state itself (see `rail.rs`: a red/yellow dot
     // only while Closed/Error/Connecting, nothing while connected), so no
@@ -394,16 +394,13 @@ pub(super) fn build(s: &ShellState) -> Element {
                             .is_some()
                     })
                     .unwrap_or(false);
-                // Also clear a pending edit-mode/confirm for this message so the
+                // Also clear a pending edit mode for this message so the
                 // row drops back to its normal (edited) rendering rather than
                 // staying in an input that no longer matches the server.
                 if changed {
                     if live_editing.get() == Some(message_id) {
                         live_editing.set(None);
                         live_edit_text.set(String::new());
-                    }
-                    if live_delete_confirm.get() == Some(message_id) {
-                        live_delete_confirm.set(None);
                     }
                     live_rev.set(live_rev.get() + 1);
                 }
@@ -429,15 +426,12 @@ pub(super) fn build(s: &ShellState) -> Element {
                         msgs.len() != before
                     })
                     .unwrap_or(false);
-                // Clear any pending edit/delete state for the now-gone message so
-                // a stale input/confirm can't outlive it.
+                // Clear a pending edit of the now-gone message so a stale input
+                // can't outlive it.
                 if changed {
                     if live_editing.get() == Some(message_id) {
                         live_editing.set(None);
                         live_edit_text.set(String::new());
-                    }
-                    if live_delete_confirm.get() == Some(message_id) {
-                        live_delete_confirm.set(None);
                     }
                     live_rev.set(live_rev.get() + 1);
                 }

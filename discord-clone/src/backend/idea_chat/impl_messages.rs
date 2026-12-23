@@ -59,6 +59,10 @@ impl MessagesApi for IdeaChatBackend {
         }
     }
 
+    async fn delete_message(message_id: i64) -> Result<(), ServerError> {
+        client::post("delete", vec![client::arg(live::wire_of(message_id))]).await.map(|_| ())
+    }
+
     async fn pin_message(message_id: i64) -> Result<PinResult, ServerError> {
         pin_toggle(message_id, true).await
     }
