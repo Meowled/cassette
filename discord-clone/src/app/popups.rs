@@ -121,7 +121,7 @@ fn popups(s: &ShellState) -> Rc<Vec<Entry>> {
 /// Dialogs and full-screen panes Escape closes when no popup is open.
 fn dialogs(s: &ShellState) -> Rc<Vec<Entry>> {
     let ShellState {
-        cc_open, create_open, friend_picker, invite_to, join_open,
+        create_open, friend_picker, invite_to, join_open, new_channel,
         notif_mode, profile_mode, rc_open, share_dialog_open, share_viewer_open, ss_open, ..
     } = s.clone();
     Rc::new(vec![
@@ -129,7 +129,7 @@ fn dialogs(s: &ShellState) -> Rc<Vec<Entry>> {
         opt(crate::confirm::open_signal()),
         opt(crate::moderation::open_signal()),
         entry(|| crate::avatar_crop::open_signal().get().is_some(), crate::avatar_crop::close),
-        flag(cc_open),
+        opt(new_channel),
         flag(rc_open),
         settings(ss_open),
         flag(create_open),

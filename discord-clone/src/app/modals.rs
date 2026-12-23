@@ -25,7 +25,7 @@ pub(super) struct ModalsParts {
 }
 
 pub(super) fn build(s: &ShellState) -> ModalsParts {
-    let ShellState { active_live_server, cc_busy, cc_err, cc_kind, cc_name, cc_open, create_busy, create_error, create_name, create_open, invite_to, join_open, live_channels, live_members, live_servers, rc_busy, rc_err, rc_name, rc_open, rc_what, ss_open, share_viewer_open, share_watch, joined_voice, live_voice_rev, live_voice_roster, ..} = s.clone();
+    let ShellState { active_live_server, cc_busy, cc_err, cc_name, create_busy, create_error, create_name, create_open, invite_to, join_open, live_channels, live_members, live_servers, new_channel, rc_busy, rc_err, rc_name, rc_open, rc_what, ss_open, share_viewer_open, share_watch, joined_voice, live_voice_rev, live_voice_roster, ..} = s.clone();
     let enter_joined: Rc<dyn Fn(i64)> = Rc::new({
         let shell = s.clone();
         move |server| {
@@ -81,12 +81,11 @@ pub(super) fn build(s: &ShellState) -> ModalsParts {
         move |server, channel| open_channel(&shell, server, channel)
     });
     let cc_el = ui! {
-        if cc_open.get() {
+        if let Some(what) = new_channel.get() {
             CreateChannelModal(
-                open = cc_open,
-                server_id = active_live_server,
+                open = new_channel,
+                what = what,
                 name = cc_name,
-                kind = cc_kind,
                 busy = cc_busy,
                 error = cc_err,
                 channels = live_channels,

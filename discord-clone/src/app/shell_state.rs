@@ -15,9 +15,7 @@ pub(super) struct ShellState {
     pub(super) authed: Signal<bool>,
     pub(super) cc_busy: Signal<bool>,
     pub(super) cc_err: Signal<String>,
-    pub(super) cc_kind: Signal<String>,
     pub(super) cc_name: Signal<String>,
-    pub(super) cc_open: Signal<bool>,
     pub(super) composer: Signal<String>,
     pub(super) deafened: Signal<bool>,
     pub(super) camera: Signal<bool>,
@@ -75,6 +73,8 @@ pub(super) struct ShellState {
     pub(super) arrived: Memo<bool>,
     pub(super) member_panel_width: Signal<f32>,
     pub(super) muted: Signal<bool>,
+    /// What the dialog that adds a channel or a category is open for.
+    pub(super) new_channel: Signal<Option<NewChannel>>,
     pub(super) notif_level: Signal<u32>,
     pub(super) notif_mode: Signal<bool>,
     pub(super) on_dm_message: Rc<dyn Fn(i64)>,
@@ -232,11 +232,11 @@ impl ShellState {
     /// Open the dialog that adds a channel (`kind` "text" or "voice") or a
     /// "category" to the open server.
     pub(super) fn ask_new_channel(&self, kind: &str) {
+        let Some(server) = self.active_live_server.get() else { return };
         self.cc_name.set(String::new());
-        self.cc_kind.set(kind.to_string());
         self.cc_busy.set(false);
         self.cc_err.set(String::new());
-        self.cc_open.set(true);
+        self.new_channel.set(Some(NewChannel { server, kind: kind.to_string() }));
     }
 
     /// Open the dialog that gives `what`, now called `name`, another name.

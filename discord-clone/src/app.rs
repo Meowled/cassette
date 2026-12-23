@@ -71,7 +71,7 @@ use member_list::MembersPlace;
 use crate::style_helpers::{borderless_input, col, pct, px, rounded, section_label};
 use crate::join_modal::JoinServerModal;
 use crate::create_server_modal::CreateServerModal;
-use crate::create_channel_modal::CreateChannelModal;
+use crate::create_channel_modal::{CreateChannelModal, NewChannel};
 use crate::rename_channel_modal::{RenameChannelModal, Renamed};
 use crate::typing_indicator::TypingIndicator;
 use crate::share_viewer::ShareViewer;
@@ -772,18 +772,14 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let notif_level: Signal<u32> =
         signal(crate::notify::load_mode().unwrap_or(crate::notify::ALL_MESSAGES));
     // --- Live channel management (create / rename / delete) -----------------
-    // Only active in live mode: the `server_id` for every call is read from
-    // `active_live_server` at submit time (the modals are built once and live
-    // across re-opens, so a `None` server is a no-op). The three modals reuse
-    // the build-once/toggle backdrop idiom of `join_modal.rs`; the live channel
-    // list they refresh is the same `live_channels` the live sidebar renders,
-    // so a successful op re-fetches `list_channels` and the sidebar's `switch`
+    // Only active in live mode. Each dialog keeps the server it was opened in.
+    // The live channel list they refresh is the same `live_channels` the live
+    // sidebar renders, so a successful op re-fetches `list_channels` and the sidebar's `switch`
     // (keyed on the channel fingerprint) rebuilds with the new rows. There is
     // no client-side permission logic — the backend decides and its message is
     // surfaced inline by the modal on failure.
-    let cc_open: Signal<bool> = signal(false);
+    let new_channel: Signal<Option<NewChannel>> = signal(None);
     let cc_name: Signal<String> = signal(String::new());
-    let cc_kind: Signal<String> = signal("text".to_string());
     let cc_busy: Signal<bool> = signal(false);
     let cc_err: Signal<String> = signal(String::new());
     let rc_open: Signal<bool> = signal(false);
@@ -854,9 +850,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
         authed: authed.clone(),
         cc_busy: cc_busy.clone(),
         cc_err: cc_err.clone(),
-        cc_kind: cc_kind.clone(),
         cc_name: cc_name.clone(),
-        cc_open: cc_open.clone(),
         composer: composer.clone(),
         deafened: deafened.clone(),
         camera: camera.clone(),
@@ -906,6 +900,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
         }),
         member_panel_width: member_panel_width.clone(),
         muted: muted.clone(),
+        new_channel,
         notif_level: notif_level.clone(),
         notif_mode: notif_mode.clone(),
         on_dm_message: on_dm_message.clone(),

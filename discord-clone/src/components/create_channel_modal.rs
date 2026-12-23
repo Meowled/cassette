@@ -13,34 +13,41 @@ use crate::icon_button::Press;
 use crate::switch_row::SwitchRow;
 use crate::text_button::{ButtonKind, TextButton};
 
-/// `kind` is `"text"`, `"voice"` or `"category"`: the first two are picked in
-/// the dialog, the last one by the caller. `channels` is refreshed when the
-/// server made the channel, and `on_text_channel` then gets the server and the
-/// new text channel.
+/// What the dialog adds to `server`. `kind` is `"text"`, `"voice"` or
+/// `"category"`: the first two are picked in the dialog, the last one by the
+/// caller.
+#[derive(Clone, PartialEq, Debug)]
+pub struct NewChannel {
+    pub server: i64,
+    pub kind: String,
+}
+
+/// `channels` is refreshed when the server made the channel, and
+/// `on_text_channel` then gets the server and the new text channel.
 #[component]
 pub fn CreateChannelModal(
-    open: Signal<bool>,
-    server_id: Signal<Option<i64>>,
+    open: Signal<Option<NewChannel>>,
+    #[prop(required)] what: NewChannel,
     name: Signal<String>,
-    kind: Signal<String>,
     busy: Signal<bool>,
     error: Signal<String>,
     channels: Signal<Vec<crate::servers::ChannelSummary>>,
     #[prop(required)] on_text_channel: Rc<dyn Fn(i64, i64)>,
 ) -> Element {
-    let is_category = kind.peek() == "category";
+    let server = what.server;
+    let is_category = what.kind == "category";
     let (title, label, placeholder) = if is_category {
         ("Create Category", "Category name", "New Category")
     } else {
         ("Create Channel", "Channel name", "new-channel")
     };
+    let kind = signal(what.kind);
     // Hidden from everybody but its maker and the people let in later.
     let private = signal(false);
 
-    let close = move || open.set(false);
+    let close = move || open.set(None);
     let create = Press::from(move || {
         let typed = name.get().trim().to_string();
-        let Some(server) = server_id.get() else { return };
         if typed.is_empty() || busy.get() {
             return;
         }
@@ -68,7 +75,7 @@ pub fn CreateChannelModal(
                         // The permission snapshot predates this channel: reload it, or the new channel reads as
                         // "no permission to send" (it is not in the per-channel list).
                         crate::mentions::reload_perms(server);
-                        open.set(false);
+                        open.set(None);
                         if let Some(on_made) = on_made {
                             on_made(server, made.channel_id);
                         }
