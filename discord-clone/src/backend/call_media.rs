@@ -33,9 +33,12 @@ fn forget(channel_id: i64) {
     });
 }
 
-/// Point this tab's media at `ticket` for `channel_id`. Errors are the
-/// sentences the voice row shows.
+/// Point this tab's media at `ticket` for `channel_id`, in place of whatever
+/// call it holds.
 pub(crate) async fn connect(channel_id: i64, ticket: &CallTicket) -> Result<(), String> {
+    for before in CHANNELS.with(|c| c.take()) {
+        crate::backend::video_feeds::drop_channel(before);
+    }
     match ticket {
         CallTicket::IdeaChat { relay, grant } => {
             calls::connect(channel_id, relay.clone(), grant.clone()).await?;
@@ -55,6 +58,11 @@ pub(crate) async fn disconnect(channel_id: i64) -> bool {
     forget(channel_id);
     crate::backend::video_feeds::drop_channel(channel_id);
     calls::disconnect(channel_id).await
+}
+
+/// Whether the call in `channel_id` is connected.
+pub(crate) fn is_open(channel_id: i64) -> bool {
+    holds(channel_id) && calls::is_open()
 }
 
 /// Apply this tab's mute (the mic) and deafen (local playback) to the call.

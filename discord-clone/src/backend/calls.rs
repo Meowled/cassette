@@ -70,6 +70,9 @@ thread_local! {
     /// The one live call. Dropping the `Call` hangs up: it closes the link,
     /// releases the mic, and stops every playback output.
     static LIVE: Rc<RefCell<Option<Call>>> = Rc::default();
+    /// Moves with every hang-up. A dial that finds it moved was given up
+    /// before the relay answered, and does not become the live call.
+    static DIAL: Cell<u32> = const { Cell::new(0) };
     /// The channel the live call belongs to, and 0 for none.
     static CHANNEL: RefCell<i64> = RefCell::new(0);
     /// The user our own grant speaks for (the grant's user field): our mic
@@ -232,10 +235,13 @@ pub(crate) fn renewal_fetch(_channel_id: i64) -> Fetch {
 
 /// Dial the relay and hold the call. The ticket carries the relay URL and
 /// the signed grant; a refused grant or an unreachable relay answers with
-/// `call-session`'s own sentence, shown under the voice row.
+/// `call-session`'s own sentence. A dial that was hung up meanwhile fails too,
+/// and lets go of the microphone.
 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
 pub(crate) async fn connect(channel_id: i64, relay: String, grant: String) -> Result<(), String> {
     hang_up();
+    let dial = DIAL.with(Cell::get);
+    let hear = move |text: String| on_control(dial, text);
     apply_audio_devices();
     let access = || Access {
         room: room_of(&grant),
@@ -250,14 +256,17 @@ pub(crate) async fn connect(channel_id: i64, relay: String, grant: String) -> Re
         crate::voice_prefs::BROWSER => Suppression::Browser,
         _ => Suppression::Neural,
     };
-    let joined = call_session::join(&relay, &relay_cert_hash(), access(), session_settings(suppression), on_control).await;
+    let joined = call_session::join(&relay, &relay_cert_hash(), access(), session_settings(suppression), hear).await;
     let call = match joined {
-        Err(e) if suppression == Suppression::Neural => {
+        Err(e) if suppression == Suppression::Neural && is_latest(dial) => {
             log(&format!("[voice] noise suppression model unavailable ({e}); joining with the built-in suppressor"));
-            call_session::join(&relay, &relay_cert_hash(), access(), session_settings(Suppression::Browser), on_control).await?
+            call_session::join(&relay, &relay_cert_hash(), access(), session_settings(Suppression::Browser), hear).await?
         }
         other => other?,
     };
+    if !is_latest(dial) {
+        return Err("hung up before the relay answered".to_string());
+    }
     let publish = can_publish(&grant);
     LIVE.with(|l| *l.borrow_mut() = Some(call));
     CHANNEL.with(|c| c.replace(channel_id));
@@ -276,15 +285,22 @@ pub(crate) async fn connect(_channel_id: i64, _relay: String, _grant: String) ->
     Ok(())
 }
 
+/// Whether `dial` is still the one that counts.
+#[cfg(any(target_arch = "wasm32", target_os = "android"))]
+fn is_latest(dial: u32) -> bool {
+    DIAL.with(Cell::get) == dial
+}
+
 /// The session's control channel, for what took the call out of ours: the
 /// relay says `revoked` before closing a link the server kicked the caller
 /// out of (or `refused …` after a renewal the backend denied); anything
-/// else closing it is an ordinary loss. Either way we hang up: the server
-/// no longer lets this caller in, and the call's own state must not keep
-/// pretending they are in it.
+/// else closing it is an ordinary loss, which [`is_open`] tells of. On the
+/// first two we hang up: the server no longer lets this caller in, and the
+/// call's own state must not keep pretending they are in it. The last words of
+/// an earlier `dial` say nothing about the call of now.
 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
-pub(crate) fn on_control(text: String) {
-    if text == "revoked" || text.starts_with("refused") {
+pub(crate) fn on_control(dial: u32, text: String) {
+    if is_latest(dial) && (text == "revoked" || text.starts_with("refused")) {
         log("call dropped: the relay took it out");
         hang_up();
     }
@@ -294,6 +310,7 @@ pub(crate) fn on_control(text: String) {
 /// stops every playback output. Answers whether a call was live.
 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
 pub(crate) fn hang_up() -> bool {
+    DIAL.with(|d| d.set(d.get().wrapping_add(1)));
     DEAFENED.with(|d| d.set(false));
     JOINED_AT.with(|j| j.replace(0));
     OWN_USER.with(|u| u.borrow_mut().clear());
@@ -305,6 +322,18 @@ pub(crate) fn hang_up() -> bool {
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 pub(crate) fn hang_up() -> bool {
     false
+}
+
+/// Whether there is a live call and its link to the relay stands.
+#[cfg(any(target_arch = "wasm32", target_os = "android"))]
+pub(crate) fn is_open() -> bool {
+    with_call(|c| c.is_open()).unwrap_or(false)
+}
+
+/// Where calls have no media there is no link to lose.
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+pub(crate) fn is_open() -> bool {
+    true
 }
 
 /// Leave the call (the seam's disconnect and channel-switch use this).

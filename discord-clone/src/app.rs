@@ -109,6 +109,7 @@ mod share_dialog;
 mod user_popups;
 mod popups;
 mod sidebar;
+mod voice_call;
 mod voice_people;
 mod voice_strip;
 mod messages;
@@ -522,6 +523,8 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // in a voice channel. Drives the voice-row membership lists AND the
     // profile strip's voice-connection bar.
     let joined_voice: Signal<Option<(u32, u32)>> = signal(None);
+    let joining: Signal<Option<voice_call::Joining>> = signal(None);
+    let call_trouble: Signal<Option<String>> = signal(None);
     // Who is connected to each live voice channel, per the `VoiceRoster`
     // frames the backend pushes on every join/leave: a whole-list per channel
     // buffer (like the presence buffer) redrawn via `live_voice_rev`, so the
@@ -1388,6 +1391,8 @@ fn app_shell(authed: Signal<bool>) -> Element {
         invite_expiry: invite_expiry.clone(),
         invite_mode: invite_mode.clone(),
         joined_voice: joined_voice.clone(),
+        joining,
+        call_trouble,
         live_voice_roster: live_voice_roster.clone(),
         live_voice_rev: live_voice_rev.clone(),
         voice_error: voice_error.clone(),
@@ -1494,11 +1499,12 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // On a phone the chat column gives way to the channel list (see `mobile`).
     // Not inside an extra view: the stage is a full-size absolute layer, and on Android a percentage resolves against the
     // direct parent, so a zero-size wrapper made it 0x0 there.
+    voice_call::follow(&s);
+    let shell = s.clone();
     let voice_stage_el = ui! {
         VoiceStage(
-            stage = voice_stage,
             shown = stage_shown,
-            joined = joined_voice,
+            on_leave = move || voice_call::leave(&shell),
             rev = live_voice_rev,
             muted = muted,
             deafened = deafened,

@@ -40,8 +40,8 @@ pub(crate) fn clear_pinned_cert_hash() {
 
 /// The media failure of the current join, if the dial failed after the server
 /// already put the caller in the call. The join stays good — the server's
-/// answer is the truth — so the message only sits here until the next join or
-/// the leave clears it.
+/// answer is the truth — so the message sits here, for `call_trouble`, until
+/// the next join or the leave clears it.
 static MEDIA_ERROR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 pub(crate) fn media_error() -> Option<String> {
@@ -57,7 +57,62 @@ fn set_media_error(value: Option<String>) {
 fn media_outcome(result: Result<(), String>) -> Option<String> {
     match result {
         Ok(()) => None,
-        Err(msg) => Some(msg),
+        Err(msg) => Some(for_the_caller(&msg).map(str::to_string).unwrap_or(msg)),
+    }
+}
+
+/// The dial's words are for whoever runs the relay ("is its UDP port reachable
+/// from here?"). For the common failures, what the person in the call can do.
+fn for_the_caller(why: &str) -> Option<&'static str> {
+    if why.contains("permission was refused") {
+        Some("The microphone is blocked. Allow it, then try again.")
+    } else if why.contains("no audio device") {
+        Some("No microphone was found. Connect one, then try again.")
+    } else if why.starts_with("microphone: ") {
+        Some("The microphone could not be opened. Another app may be using it.")
+    } else if ["did not answer", "did not let us in", "did not open"].iter().any(|said| why.contains(said)) {
+        Some("The call's server could not be reached.")
+    } else {
+        None
+    }
+}
+
+/// The number of this tab's latest join, and whether its call is still wanted.
+/// A press on Disconnect, or on another channel, can come before the server
+/// has answered the join.
+static LATEST_JOIN: std::sync::Mutex<(u32, bool)> = std::sync::Mutex::new((0, false));
+
+fn latest_join() -> (u32, bool) {
+    *LATEST_JOIN.lock().unwrap()
+}
+
+fn begin_join() -> u32 {
+    let mut latest = LATEST_JOIN.lock().unwrap();
+    *latest = (latest.0.wrapping_add(1), true);
+    latest.0
+}
+
+fn give_up_join() {
+    LATEST_JOIN.lock().unwrap().1 = false;
+}
+
+/// What became of a join while it waited for an answer.
+#[derive(Debug, PartialEq)]
+enum Standing {
+    Wanted,
+    /// Its call was left again.
+    GivenUp,
+    /// Another channel was joined.
+    Replaced,
+}
+
+fn standing(join: u32, (latest, wanted): (u32, bool)) -> Standing {
+    if join != latest {
+        Standing::Replaced
+    } else if wanted {
+        Standing::Wanted
+    } else {
+        Standing::GivenUp
     }
 }
 
@@ -90,9 +145,22 @@ impl CallApi for IdeaChatBackend {
         let mut args = Vec::new();
         args.push(client::arg(live::wire_of(channel_id)));
         args.push(client::arg(device_id));
+        let join = begin_join();
         match client::call_as::<model::CallTicket>("join_call", args).await {
             Err(e) => Err(e),
             Ok(chat) => {
+                match standing(join, latest_join()) {
+                    Standing::Wanted => {}
+                    // The leave may have reached the server before the join.
+                    Standing::GivenUp => {
+                        client::post("leave_call", Vec::new()).await?;
+                        return Err(ServerError::failed("You left the call before it was joined.".to_string()));
+                    }
+                    // The newer join takes the caller out of this call.
+                    Standing::Replaced => {
+                        return Err(ServerError::failed("Another call was joined instead.".to_string()));
+                    }
+                }
                 // The server's own grant for this caller's call is what the
                 // media layer dials with: keep the ticket's certificate hash
                 // for `relay_cert_hash`, then point this tab's room at the
@@ -102,7 +170,10 @@ impl CallApi for IdeaChatBackend {
                 set_media_error(None);
                 set_pinned_cert_hash(chat.cert_hash.clone());
                 let ticket = ticket_of(chat);
-                set_media_error(media_outcome(crate::backend::call_media::connect(channel_id, &ticket).await));
+                let dialled = crate::backend::call_media::connect(channel_id, &ticket).await;
+                if standing(join, latest_join()) == Standing::Wanted {
+                    set_media_error(media_outcome(dialled));
+                }
                 Ok(ticket)
             }
         }
@@ -114,6 +185,10 @@ impl CallApi for IdeaChatBackend {
         // already out posts nothing.
         let world = live::snapshot();
         let was_in = was_in_of(call_channel_of(&world), channel_id);
+        give_up_join();
+        // The microphone goes off with the press, not when the relay has
+        // heard of it, which it never does once the link is lost.
+        crate::backend::call_media::disconnect(channel_id).await;
         clear_pinned_cert_hash();
         set_media_error(None);
         if !was_in {
@@ -299,6 +374,32 @@ mod tests {
     fn a_connected_dial_has_no_media_error_and_a_failed_one_keeps_its_message() {
         assert_eq!(media_outcome(Ok(())), None);
         assert_eq!(media_outcome(Err("no microphone".to_string())), Some("no microphone".to_string()));
+    }
+
+    #[test]
+    fn a_failed_dial_says_what_the_person_in_the_call_can_do() {
+        let said = |why: &str| media_outcome(Err(why.to_string())).unwrap();
+        assert_eq!(said("microphone: microphone permission was refused"), "The microphone is blocked. Allow it, then try again.");
+        assert_eq!(said("microphone: no audio device"), "No microphone was found. Connect one, then try again.");
+        assert_eq!(
+            said("microphone: NotReadableError: Could not start audio source"),
+            "The microphone could not be opened. Another app may be using it."
+        );
+        for why in [
+            "https://relay.example:9000/ did not answer within 5000 ms — is the relay running, and is its UDP port reachable from here?",
+            "https://relay.example:9000/ did not let us in: closed — is the grant for this room, and still valid?",
+            "https://relay.example:9000/ did not open: closed",
+        ] {
+            assert_eq!(said(why), "The call's server could not be reached.");
+        }
+    }
+
+    #[test]
+    fn a_join_counts_until_it_is_left_or_another_begins() {
+        assert_eq!(standing(3, (3, true)), Standing::Wanted);
+        assert_eq!(standing(3, (3, false)), Standing::GivenUp);
+        assert_eq!(standing(3, (4, true)), Standing::Replaced);
+        assert_eq!(standing(3, (4, false)), Standing::Replaced, "whoever left, left the newer one");
     }
 
     #[test]

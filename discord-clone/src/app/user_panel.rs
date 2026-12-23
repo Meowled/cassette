@@ -31,7 +31,7 @@ const PANEL_PAD: f32 = 6.0;
 /// While the user is in a voice channel, a strip above the row says so (see
 /// `voice_strip`).
 pub(super) fn user_panel(s: &ShellState) -> Element {
-    let ShellState { user_status, joined_voice, profile_mode, notif_mode, muted, deafened, camera, screen_share, voice_error, status_menu, share_dialog_open: share_dialog, live_channels, live_servers, gateway, .. } = s.clone();
+    let ShellState { user_status, joined_voice, joining, call_trouble, profile_mode, notif_mode, muted, deafened, camera, screen_share, voice_error, status_menu, share_dialog_open: share_dialog, live_channels, live_servers, gateway, .. } = s.clone();
     // The signed-in account: sign-in stores its username, which
     // outlives this screen.
     let username = crate::auth::current_username();
@@ -368,14 +368,26 @@ pub(super) fn user_panel(s: &ShellState) -> Element {
             }
         }
     };
+    let shell = s.clone();
+    let leave = move || voice_call::leave(&shell);
+    let shell = s.clone();
+    let retry = move || {
+        if let Some((server, channel)) = joined_voice.get() {
+            voice_call::join(&shell, server.into(), channel.into());
+        }
+    };
     ui! {
         view(style = panel_style) {
             menu
             VoiceStrip(
+                joining = joining,
                 joined = joined_voice,
+                trouble = call_trouble,
                 channels = live_channels,
                 servers = live_servers,
                 button_size = button_size,
+                on_retry = retry,
+                on_leave = leave,
             )
             view(style = row_style) {
                 view(style = UserTagSlot()) {

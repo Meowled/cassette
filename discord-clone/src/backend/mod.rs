@@ -1105,6 +1105,13 @@ pub fn set_screen_options(height: u32, fps: u32) {
     calls::set_screen_options(height, fps)
 }
 
+/// What keeps sound from going through the call in `channel_id`, as a sentence, or `None` while it does: the microphone or the
+/// call's server could not be had when the call was joined, or the connection to it was lost since.
+pub fn call_trouble(channel_id: i64) -> Option<String> {
+    idea_chat::impl_voice::media_error()
+        .or_else(|| (!call_media::is_open(channel_id)).then(|| "The connection to the call was lost.".to_string()))
+}
+
 /// The live call's microphone: "muted", "live" or "no call" (robot hook).
 pub fn mic_state() -> String {
     call_media::mic_state()

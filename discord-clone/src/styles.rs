@@ -1730,20 +1730,29 @@ stylesheet! {
 
 const VOICE_STRIP_GAP: f32 = 8.0;
 const VOICE_STRIP_PAD: f32 = 6.0;
-const VOICE_STRIP_TITLE_PX: f32 = 13.0;
 const VOICE_STRIP_PLACE_PX: f32 = 12.0;
 
 stylesheet! {
-    /// The call this tab is in, above the user panel's own row.
+    /// The call this tab is in, above the user panel's own row: its line, and
+    /// below that what is wrong with it.
     pub VoiceStripBox<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            gap: VOICE_STRIP_PAD,
+            padding_bottom: VOICE_STRIP_PAD,
+            border_bottom_width: 1.0,
+            border_bottom_color: col(theme::BG_TERTIARY),
+        }
+    }
+}
+
+stylesheet! {
+    pub VoiceStripLine<()> {
         base(_t) {
             flex_direction: FlexDirection::Row,
             align_items: AlignItems::Center,
             gap: VOICE_STRIP_GAP,
             padding_left: VOICE_STRIP_PAD,
-            padding_bottom: VOICE_STRIP_PAD,
-            border_bottom_width: 1.0,
-            border_bottom_color: col(theme::BG_TERTIARY),
         }
     }
 }
@@ -1760,22 +1769,23 @@ stylesheet! {
 }
 
 stylesheet! {
-    pub VoiceStripTitle<()> {
-        base(_t) {
-            font_size: VOICE_STRIP_TITLE_PX,
-            font_weight: FontWeight::SemiBold,
-            color: col(theme::SUCCESS),
-        }
-    }
-}
-
-stylesheet! {
     /// Where the call is. A long name ends in "…".
     pub VoiceStripPlace<()> {
         base(_t) {
             font_size: VOICE_STRIP_PLACE_PX,
             color: col(theme::TEXT_MUTED),
             max_lines: 1u32,
+        }
+    }
+}
+
+stylesheet! {
+    /// Why no sound goes through the call.
+    pub VoiceStripWhy<()> {
+        base(_t) {
+            padding_horizontal: VOICE_STRIP_PAD,
+            font_size: VOICE_STRIP_PLACE_PX,
+            color: col(theme::TEXT_NORMAL),
         }
     }
 }

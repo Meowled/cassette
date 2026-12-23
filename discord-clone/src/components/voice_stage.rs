@@ -274,10 +274,10 @@ fn StageButton(
 
 #[component]
 pub fn VoiceStage(
-    /// The channel the stage was opened for, and the one it shows now (see [`open_channel`]).
-    stage: Signal<Option<i64>>,
-    #[prop(required)] shown: Memo<Option<i64>>,
-    joined: Signal<Option<(u32, u32)>>,
+    /// The channel whose stage is open (see [`open_channel`]).
+    #[prop(required)]
+    shown: Memo<Option<i64>>,
+    #[prop(static)] on_leave: Press,
     rev: Signal<u32>,
     muted: Signal<bool>,
     deafened: Signal<bool>,
@@ -374,17 +374,7 @@ pub fn VoiceStage(
                         },
                     );
                 };
-                let leave = move || {
-                    runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::leave_voice(cid), move |result| {
-                        if let Err(msg) = result {
-                            err.set(Some((cid, msg)));
-                        }
-                        if matches!(joined.get(), Some((_, ch)) if ch as i64 == cid) {
-                            joined.set(None);
-                        }
-                        stage.set(None);
-                    });
-                };
+                let leave = on_leave.clone();
                 ui! {
                     view(style = StyleRules {
                         flex_direction: Some(FlexDirection::Row),

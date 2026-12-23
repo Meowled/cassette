@@ -286,9 +286,8 @@ fn server_column(s: &ShellState, server: i64) -> Element {
 /// `server`'s channels, each category followed by its own. Built again when
 /// something about them changes; what scrolls them is outside.
 fn channel_list(s: &ShellState, server: i64) -> Element {
-    // The microphone and deafen buttons' state (a voice row's own `muted` below is the CHANNEL's notification mute).
-    let (mic_muted, mic_deafened) = (s.muted, s.deafened);
-    let ShellState { active_live_channel, collapsed, dc_busy, dc_cid, dc_err, dc_is_category, dc_name, dc_open, gateway, joined_voice, live_chan_menu, live_channels, live_collapsed, live_mentioned, live_mention_rev, live_unread, live_unread_rev, live_voice_roster, live_voice_rev, notif_level, rc_busy, rc_cid, rc_err, rc_is_category, rc_name, rc_open, voice_error, voice_row_menu, voice_tile_menu, share_viewer_open, share_watch, stage_shown, voice_stage, .. } = s.clone();
+    let shell = s.clone();
+    let ShellState { active_live_channel, collapsed, dc_busy, dc_cid, dc_err, dc_is_category, dc_name, dc_open, gateway, joined_voice, joining, live_chan_menu, live_channels, live_collapsed, live_mentioned, live_mention_rev, live_unread, live_unread_rev, live_voice_roster, live_voice_rev, notif_level, rc_busy, rc_cid, rc_err, rc_is_category, rc_name, rc_open, voice_error, voice_row_menu, voice_tile_menu, share_viewer_open, share_watch, stage_shown, voice_stage, .. } = s.clone();
     // The `collapsed` map is `Rc<RefCell<..>>` (not `Copy`, since `RefCell`
     // isn't `Copy`). The key and render closures are both `move`, so each
     // captures its own clone; the shared `RefCell` inside keeps them in sync.
@@ -629,9 +628,10 @@ fn channel_list(s: &ShellState, server: i64) -> Element {
                             // channel, or the voice channel whose stage covers
                             // it. The row takes the selected fill.
                             let selected = memo(move || stage_shown.get().or(live_sel.get()) == Some(cid));
-                            // The voice channel this tab is in. Its name is as
-                            // bright as the selected one's.
-                            let joined_here = memo(move || joined_voice.get().is_some_and(|(_, at)| i64::from(at) == cid));
+                            // The voice channel this tab is in, or joining. Its
+                            // name is as bright as the selected one's.
+                            let joined_here =
+                                memo(move || voice_call::current(joining.get(), joined_voice.get()).is_some_and(|(_, at)| at == cid));
                             let hovered = signal(false);
                             let row_ref: Ref<ViewHandle> = Ref::<ViewHandle>::new();
                             // Unread with no mention shows Discord's unread
@@ -761,12 +761,11 @@ fn channel_list(s: &ShellState, server: i64) -> Element {
                                     .on_hover(move |on| hovered.set(on))
                                 }
                             } else {
-                                // A press on a voice channel joins it (the backend
-                                // issues a call ticket the client treats as opaque);
-                                // on the one this tab is in it opens or closes the
-                                // stage. A refusal is shown under the row.
-                                let joined_row = joined_voice.clone();
-                                let err_row = voice_error.clone();
+                                // A press on a voice channel joins it; on the one
+                                // this tab is in it opens or closes the stage. The
+                                // stage of one it is joining opens when the call is
+                                // there. A refusal is shown under the row.
+                                let shell = shell.clone();
                                 let people = crate::call_people::people_in(cid, &live_voice_roster, live_voice_rev);
                                 let problem = memo(move || voice_error.get().and_then(|(at, why)| (at == cid).then_some(why)));
                                 let no_calls = crate::backend::capabilities().voice == crate::backend::VoiceProvider::None;
@@ -814,43 +813,11 @@ fn channel_list(s: &ShellState, server: i64) -> Element {
                                             return TouchResponse::CONSUMED;
                                         }
                                         if ev.phase == TouchPhase::Ended {
-                                            let already_in = match joined_row.get() {
-                                                Some((_, ch)) => (ch as i64) == cid,
-                                                None => false,
-                                            };
-                                            if already_in {
-                                                // A second tap on the channel you are in opens (or closes) its stage; leaving is the Leave button.
+                                            if joined_here.peek() {
+                                                // Leaving is the strip's button, and the stage's.
                                                 voice_stage.set(if voice_stage.get() == Some(cid) { None } else { Some(cid) });
                                             } else {
-                                                runtime_core::spawn_then_in(
-                                                    &crate::app::shell_alive(),
-                                                    crate::backend::join_voice(cid),
-                                                    move |result| {
-                                                        match result {
-                                                            Ok(_) => {
-                                                                joined_row.set(Some((server as u32, cid as u32)));
-                                                                err_row.set(None);
-                                                                voice_stage.set(None);
-                                                                watch_call(cid, joined_row, live_voice_rev, err_row);
-                                                                // Muted or deafened before joining: the button only flipped its icon then, and the new call starts
-                                                                // with an open mic. Tell the call (and the server) what the buttons say.
-                                                                let (m, d) = (mic_muted.get(), mic_deafened.get());
-                                                                if m || d {
-                                                                    runtime_core::spawn_then_in(
-                                                                        &crate::app::shell_alive(),
-                                                                        crate::backend::set_voice_flags(cid, m, d, false, false),
-                                                                        move |result| {
-                                                                            if let Err(msg) = result {
-                                                                                err_row.set(Some((cid, msg)));
-                                                                            }
-                                                                        },
-                                                                    );
-                                                                }
-                                                            }
-                                                            Err(msg) => err_row.set(Some((cid, msg))),
-                                                        };
-                                                    },
-                                                );
+                                                voice_call::join(&shell, server, cid);
                                             }
                                         }
                                         TouchResponse::CONSUMED
@@ -1200,49 +1167,6 @@ fn server_dropdown(
             }
         },
     )
-}
-
-/// While this tab is in voice channel `cid`: every 400 ms ask the call who is
-/// speaking and repaint the voice rows when that changes, and say so under
-/// the row while the browser is holding the call's audio back. Stops (and
-/// clears the speaking marks) once the tab leaves or switches channel.
-fn watch_call(
-    cid: i64,
-    joined: Signal<Option<(u32, u32)>>,
-    voice_rev: Signal<u32>,
-    err: Signal<Option<(i64, String)>>,
-) {
-    const BLOCKED: &str = "click anywhere on the page to hear the call";
-    runtime_core::after_ms_detached(400, move || {
-        let here = matches!(joined.get(), Some((_, ch)) if ch as i64 == cid);
-        if !here {
-            if crate::backend::clear_speaking() {
-                voice_rev.update(|r| r.wrapping_add(1));
-            }
-            return;
-        }
-        runtime_core::spawn_then_in(
-            &crate::app::shell_alive(),
-            async move {
-                let speaking = crate::backend::refresh_speaking(cid).await;
-                let videos = crate::backend::refresh_video_feeds(cid).await;
-                let blocked = crate::backend::call_audio_blocked(cid).await;
-                (speaking || videos, blocked)
-            },
-            move |(changed, blocked)| {
-                if changed {
-                    voice_rev.update(|r| r.wrapping_add(1));
-                }
-                let showing = matches!(err.get(), Some((c, ref m)) if c == cid && m == BLOCKED);
-                if blocked && !showing {
-                    err.set(Some((cid, BLOCKED.to_string())));
-                } else if !blocked && showing {
-                    err.set(None);
-                }
-                watch_call(cid, joined, voice_rev, err);
-            },
-        );
-    });
 }
 
 #[cfg(test)]

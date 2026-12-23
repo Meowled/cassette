@@ -44,6 +44,10 @@ pub(super) struct ShellState {
     pub(super) invite_expiry: Signal<usize>,
     pub(super) invite_mode: Signal<bool>,
     pub(super) joined_voice: Signal<Option<(u32, u32)>>,
+    /// The voice channel this tab is on its way into, and what keeps sound from
+    /// going through the call of the one it is in (see `voice_call`).
+    pub(super) joining: Signal<Option<super::voice_call::Joining>>,
+    pub(super) call_trouble: Signal<Option<String>>,
     pub(super) live_voice_roster: Rc<RefCell<HashMap<i64, Vec<discord_server::voice::VoiceUser>>>>,
     pub(super) live_voice_rev: Signal<u32>,
     pub(super) voice_error: Signal<Option<(i64, String)>>,
