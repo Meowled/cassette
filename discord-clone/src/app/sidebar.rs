@@ -145,7 +145,7 @@ fn no_server(s: &ShellState) -> Element {
 /// An open server: its name with its menu, the phone's search field, and the
 /// channels, which scroll.
 fn server_column(s: &ShellState, server: i64) -> Element {
-    let ShellState { active_live_channel, active_live_server, cc_busy, cc_err, cc_kind, cc_name, cc_open, invite_created, invite_err, invite_expiry, invite_mode, live_channels, live_mentioned, live_mention_rev, live_servers, live_unread, live_unread_rev, server_menu_open, ss_add_user_id, ss_busy, ss_err, ss_icon, ss_name, ss_open, ss_owner, .. } = s.clone();
+    let ShellState { active_live_server, cc_busy, cc_err, cc_kind, cc_name, cc_open, invite_created, invite_err, invite_expiry, invite_mode, live_channels, live_mentioned, live_mention_rev, live_servers, live_unread, live_unread_rev, server_menu_open, ss_add_user_id, ss_busy, ss_err, ss_icon, ss_name, ss_open, ss_owner, .. } = s.clone();
     let header_style = StyleRules {
         position: Some(Position::Relative),
         padding_top: Some(px(14.0)),
@@ -183,7 +183,6 @@ fn server_column(s: &ShellState, server: i64) -> Element {
         active_live_server,
         live_servers,
         live_channels,
-        active_live_channel,
         live_unread.clone(),
         live_unread_rev,
         live_mentioned.clone(),
@@ -1015,7 +1014,6 @@ fn server_dropdown(
     server: Signal<Option<i64>>,
     servers: Signal<Vec<crate::servers::ServerSummary>>,
     channels: Signal<Vec<crate::servers::ChannelSummary>>,
-    channel: Signal<Option<i64>>,
     unread: Rc<RefCell<HashMap<i64, (i64, i64)>>>,
     unread_rev: Signal<u32>,
     mentioned: Rc<RefCell<HashMap<i64, i64>>>,
@@ -1119,19 +1117,12 @@ fn server_dropdown(
                     }
                     confirm_leave.set(false);
                     let Some(sid) = server.get() else { return };
-                    let request = async move {
-                        crate::backend::leave_server(sid).await.ok()?;
-                        Some(crate::backend::list_servers().await.ok())
-                    };
-                    // The menu that started this closes, so anchor to the shell.
-                    runtime_core::spawn_then_in(&crate::app::shell_alive(), request, move |left| {
-                        if let Some(list) = left {
-                            server.set(None);
-                            channel.set(None);
-                            channels.set(Vec::new());
-                            if let Some(list) = list {
-                                servers.set(list);
-                            }
+                    // The menu that started this closes, so anchor to the
+                    // shell. The server goes off the screen as it does for
+                    // somebody who was taken out of it (`start::told_servers`).
+                    runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::leave_server(sid), |left| {
+                        if let Err(why) = left {
+                            crate::toast::failed(why);
                         }
                     });
                 }))));

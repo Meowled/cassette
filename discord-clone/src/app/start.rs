@@ -1,8 +1,10 @@
 //! Where the app starts: at the place the user was last, as soon as a
-//! connection has said what they are in.
+//! connection has said what they are in. And where it goes when they are out of
+//! the server that is open.
 
 use super::shell_state::{enter_live_server, show_direct};
 use super::*;
+use crate::servers::ServerSummary;
 
 /// What to open: a server, with one of its channels if that was open, and in
 /// front of it a direct conversation.
@@ -42,17 +44,47 @@ pub(super) fn state_arrived(s: &ShellState) {
             let direct_ids: Vec<i64> = directs.iter().map(|dm| dm.channel_id).collect();
             open(&s, start_at(crate::auth::load_last_view(), &server_ids, &direct_ids));
         }
-        s.live_servers.set(servers);
+        told_servers(&s, servers);
         s.live_dms.set(directs);
     });
 }
 
+/// Take over `servers`, the ones the user is in now. Says which they are out of
+/// since the last time: they left, were taken out, or it was deleted. When that
+/// one is open, the first of the others opens in its place.
+pub(super) fn told_servers(s: &ShellState, servers: Vec<ServerSummary>) {
+    let gone = no_longer_in(&s.live_servers.get(), &servers);
+    for server in &gone {
+        crate::toast::done(format!("You are no longer in {}.", server.name));
+    }
+    if gone.iter().any(|server| s.active_live_server.get() == Some(server.id)) {
+        // Whoever has a direct conversation in front stays there.
+        if !s.live_dm_mode.get() {
+            mobile::show(mobile::Pane::List);
+        }
+        let ids: Vec<i64> = servers.iter().map(|server| server.id).collect();
+        open(s, start_at(None, &ids, &[]));
+    }
+    s.live_servers.set(servers);
+}
+
+/// The servers of `before` that are not in `now`.
+fn no_longer_in(before: &[ServerSummary], now: &[ServerSummary]) -> Vec<ServerSummary> {
+    before.iter().filter(|old| !now.iter().any(|server| server.id == old.id)).cloned().collect()
+}
+
 fn open(s: &ShellState, start: Start) {
-    // Entering a server puts it in front, but the user may have turned to
-    // their direct messages while there was nothing else to see.
+    // Entering a server puts it in front, but the user may be at their direct
+    // messages.
     let in_directs = s.live_dm_mode.get();
-    if let Some(server) = start.server {
-        enter_live_server(s.clone(), server, s.live_unread.clone(), start.channel);
+    match start.server {
+        Some(server) => enter_live_server(s.clone(), server, s.live_unread.clone(), start.channel),
+        None => {
+            s.active_live_server.set(None);
+            s.active_live_channel.set(None);
+            s.live_channels.set(Vec::new());
+            s.live_members.set(Vec::new());
+        }
     }
     s.live_dm_mode.set(in_directs);
     if let Some(direct) = start.direct {
@@ -62,7 +94,17 @@ fn open(s: &ShellState, start: Start) {
 
 #[cfg(test)]
 mod tests {
-    use super::{start_at, Start};
+    use super::{no_longer_in, start_at, ServerSummary, Start};
+
+    #[test]
+    fn a_server_that_is_not_in_the_new_list_is_gone() {
+        let server = |id: i64| ServerSummary { id, name: format!("Server {id}"), icon_url: None };
+        let (seven, eight, nine) = (server(7), server(8), server(9));
+        let before = [seven.clone(), eight.clone()];
+        assert_eq!(no_longer_in(&before, &[eight, nine]), vec![seven]);
+        assert!(no_longer_in(&before, &before).is_empty());
+        assert!(no_longer_in(&[], &before).is_empty());
+    }
 
     #[test]
     fn it_starts_where_the_user_was() {

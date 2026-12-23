@@ -12,7 +12,13 @@ impl ServersApi for IdeaChatBackend {
     // No list RPC: the snapshot carries every space the viewer is in, in
     // `space_order` order.
     async fn list_servers() -> Result<Vec<ServerSummary>, ServerError> {
-        Ok(servers_of(live::snapshot()))
+        let world = live::snapshot();
+        // Without a connection's state there is no telling, and an empty list
+        // would say that the viewer is in no server.
+        if world.me.is_none() {
+            return Err(ServerError::Network("not connected yet".to_string()));
+        }
+        Ok(servers_of(world))
     }
 
     // `create_space(name)` answers the new space's id; its first channels
