@@ -380,9 +380,17 @@ pub(super) fn user_panel(
             // The voice strip (Discord's "Voice Connected" panel): while in a call, a strip above the profile row with a green
             // "Voice Connected", the channel and server under it, and the disconnect button.
             let voice_strip = joined.map(|(server, channel)| {
-                let channel_name = live_channels.get().into_iter().find(|c| c.id == channel as i64).map(|c| c.name).unwrap_or_else(|| "Voice".to_string());
-                let server_name = live_servers.get().into_iter().find(|s| s.id == server as i64).map(|s| s.name).unwrap_or_default();
-                let place = if server_name.is_empty() { channel_name } else { format!("{channel_name} / {server_name}") };
+                // Another server than the one of the call can be open, so the
+                // channel is looked up by itself; `live_channels` only tells
+                // when to look again.
+                let place = move || {
+                    live_channels.get();
+                    let channel = crate::backend::channel_name(channel as i64).unwrap_or_else(|| "Voice".to_string());
+                    match live_servers.get().into_iter().find(|s| s.id == server as i64) {
+                        Some(server) => format!("{channel} / {}", server.name),
+                        None => channel,
+                    }
+                };
                 ui! {
                     view(style = StyleRules {
                         flex_direction: Some(FlexDirection::Row),

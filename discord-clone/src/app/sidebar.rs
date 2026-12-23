@@ -336,11 +336,7 @@ pub(super) struct SidebarParts {
 }
 
 pub(super) fn build(s: &ShellState) -> SidebarParts {
-    // The microphone and deafen buttons' state (a voice row's own `muted` below is the CHANNEL's notification mute).
-    let (mic_muted, mic_deafened) = (s.muted, s.deafened);
-    // Which voice-list row's volume menu is open (by user id): one at a time, kept outside the rows (they rebuild as people speak).
-    let voice_row_menu: Signal<Option<i64>> = signal(None);
-    let ShellState { active_live_channel, active_live_server, cc_busy, cc_err, cc_kind, cc_name, cc_open, collapsed, create_busy, create_error, create_name, create_open, dc_busy, dc_cid, dc_err, dc_is_category, dc_name, dc_open, deafened, gateway, invite_created, invite_err, invite_expiry, invite_mode, joined_voice, live_chan_menu, live_channels, live_collapsed, live_mentioned, live_mention_rev, live_servers, live_unread, live_unread_rev, live_voice_roster, live_voice_rev, member_panel_width, muted, notif_level, notif_mode, profile_mode, camera, screen_share, rc_busy, rc_cid, rc_err, rc_is_category, rc_name, rc_open, server_menu_open, sidebar_width, ss_add_user_id, ss_busy, ss_err, ss_icon, ss_name, ss_open, ss_owner, status_menu, user_status, voice_error, voice_tile_menu, share_viewer_open, share_dialog_open, share_watch, voice_stage, ..} = s.clone();
+    let ShellState { active_live_server, camera, deafened, gateway, joined_voice, live_channels, live_servers, member_panel_width, muted, notif_mode, profile_mode, screen_share, share_dialog_open, sidebar_width, status_menu, user_status, voice_error, .. } = s.clone();
     // --- channel sidebar -------------------------------------------------
     // Width is driven by the `sidebar_width` signal (a thin drag handle on the
     // sidebar's right edge resizes it). A rules *closure* so the width
@@ -374,7 +370,106 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
             ..Default::default()
         }
     };
-    let sidebar_header_style = StyleRules {
+    let shell = s.clone();
+    // Built again only for another server. What changes within a server is
+    // redrawn further in, so its channel list stays where it was scrolled to.
+    let server = switch(
+        move || active_live_server.get(),
+        move |open: &Option<i64>| match open {
+            Some(id) => server_column(&shell, *id),
+            None => no_server(&shell),
+        },
+    );
+    let user = user_panel(
+        user_status,
+        joined_voice,
+        profile_mode,
+        notif_mode,
+        muted,
+        deafened,
+        camera,
+        screen_share,
+        voice_error,
+        status_menu,
+        share_dialog_open,
+        live_channels,
+        live_servers,
+        gateway,
+    );
+    let sidebar = ui! {
+        view(style = sidebar_style, test_id = "live-sidebar") {
+            { server }
+            { user }
+        }
+    };
+
+    SidebarParts { sidebar }
+}
+
+/// The small uppercase line that stands in for a list with nothing in it.
+fn empty_note() -> StyleRules {
+    StyleRules {
+        padding_top: Some(px(14.0)),
+        padding_bottom: Some(px(4.0)),
+        padding_left: Some(px(16.0)),
+        padding_right: Some(px(16.0)),
+        ..section_label()
+    }
+}
+
+/// The sidebar while no server is open: a call to create or join one, which
+/// opens the dialog behind the rail's green button.
+fn no_server(s: &ShellState) -> Element {
+    let ShellState { create_busy, create_error, create_name, create_open, .. } = s.clone();
+    ui! {
+        view(style = StyleRules {
+            flex_grow: Some(grow(1.0)),
+            align_items: Some(AlignItems::Center),
+            justify_content: Some(JustifyContent::Center),
+            padding_top: Some(px(16.0)),
+            ..Default::default()
+        }, test_id = "sidebar-no-servers") {
+            view(style = StyleRules {
+                width: Some(px(48.0)),
+                height: Some(px(48.0)),
+                align_items: Some(AlignItems::Center),
+                justify_content: Some(JustifyContent::Center),
+                background: Some(col(BG_SIDEBAR)),
+                // Never squeezed: the heading wraps beside it.
+                flex_shrink: Some(grow(0.0)),
+                ..rounded(24.0)
+            }) {
+                icon(PLUS).color(|| theme::live(theme::SUCCESS)).size(20.0)
+            }
+            // The heading wraps inside the drawer (and shrinks to
+            // the space beside the icon) instead of clipping
+            // mid-phrase at the right edge.
+            text(style = StyleRules {
+                flex_shrink: Some(grow(1.0)),
+                min_width: Some(px(0.0)),
+                ..empty_note()
+            }) {
+                "No server selected — create or join one to get started.".to_string()
+            }
+        }
+        .on_touch(move |ev| {
+            if ev.phase == TouchPhase::Ended {
+                create_name.set(String::new());
+                create_error.set(String::new());
+                create_busy.set(false);
+                create_open.set(true);
+            }
+            TouchResponse::CONSUMED
+        })
+    }
+}
+
+/// An open server: its name with its menu, the phone's search field, and the
+/// channels, which scroll.
+fn server_column(s: &ShellState, server: i64) -> Element {
+    let ShellState { active_live_channel, active_live_server, cc_busy, cc_err, cc_kind, cc_name, cc_open, invite_created, invite_err, invite_expiry, invite_mode, live_channels, live_mentioned, live_mention_rev, live_servers, live_unread, live_unread_rev, server_menu_open, ss_add_user_id, ss_busy, ss_err, ss_icon, ss_name, ss_open, ss_owner, .. } = s.clone();
+    let header_style = StyleRules {
+        position: Some(Position::Relative),
         padding_top: Some(px(14.0)),
         padding_bottom: Some(px(14.0)),
         padding_left: Some(px(16.0)),
@@ -386,25 +481,145 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
         gap: Some(px(6.0)),
         ..Default::default()
     };
-    // Category section header: the small uppercase "TEXT CHANNELS" label.
-    let cat_style = StyleRules {
-        padding_top: Some(px(14.0)),
-        padding_bottom: Some(px(4.0)),
-        padding_left: Some(px(16.0)),
-        padding_right: Some(px(16.0)),
-        ..section_label()
+    // The server's name keeps to one line and shrinks below its natural width,
+    // so the chevron next to it keeps its room.
+    let header_label_style = StyleRules {
+        font_size: Some(px(15.0)),
+        font_weight: Some(FontWeight::SemiBold),
+        color: Some(col(TEXT)),
+        max_lines: Some(1u32),
+        ..Default::default()
     };
+    let header_hovered = signal(false);
+    let header_name = move || {
+        live_servers
+            .get()
+            .into_iter()
+            .find(|s| s.id == server)
+            .map(|s| s.name)
+            .unwrap_or_default()
+    };
+    let server_header_ref: Ref<ViewHandle> = Ref::<ViewHandle>::new();
+    let server_menu = server_dropdown(
+        server_menu_open,
+        active_live_server,
+        live_servers,
+        live_channels,
+        active_live_channel,
+        live_unread.clone(),
+        live_unread_rev,
+        live_mentioned.clone(),
+        live_mention_rev,
+        Rc::new(move || {
+            invite_expiry.set(0);
+            invite_created.set(None);
+            invite_err.set(String::new());
+            invite_mode.set(true);
+        }),
+        Rc::new(move || {
+            if let Some(s) = live_servers.get().into_iter().find(|s| s.id == server) {
+                ss_name.set(s.name.clone());
+                ss_icon.set(s.icon_url.clone().unwrap_or_default());
+            }
+            ss_owner.set(String::new());
+            ss_add_user_id.set(String::new());
+            ss_busy.set(false);
+            ss_err.set(String::new());
+            ss_open.set(true);
+        }),
+        Rc::new(move |kind: &str| {
+            cc_name.set(String::new());
+            cc_kind.set(kind.to_string());
+            cc_busy.set(false);
+            cc_err.set(String::new());
+            cc_open.set(true);
+        }),
+        server_header_ref,
+    );
+    let phone_search = ui! {
+        view(style = move || StyleRules {
+            height: Some(px(if super::mobile::is_phone() { 38.0 } else { 0.0 })),
+            margin_left: Some(px(if super::mobile::is_phone() { 10.0 } else { 0.0 })),
+            margin_right: Some(px(if super::mobile::is_phone() { 10.0 } else { 0.0 })),
+            margin_bottom: Some(px(if super::mobile::is_phone() { 8.0 } else { 0.0 })),
+            background: Some(col(theme::BG_TERTIARY)),
+            flex_direction: Some(FlexDirection::Row),
+            align_items: Some(AlignItems::Center),
+            justify_content: Some(JustifyContent::Center),
+            gap: Some(px(6.0)),
+            overflow: Some(Overflow::Hidden),
+            flex_shrink: Some(grow(0.0)),
+            ..rounded(8.0)
+        }, test_id = "phone-search-open") {
+            icon(icons_lucide::SEARCH).color(|| theme::live(TEXT_MUTED)).size(16.0)
+            text(style = StyleRules { font_size: Some(px(14.0)), color: Some(col(TEXT_MUTED)), ..Default::default() }) { "Search".to_string() }
+        }
+        .on_touch(move |ev| {
+            if ev.phase == TouchPhase::Ended {
+                super::mobile::set_search(true);
+            }
+            TouchResponse::CONSUMED
+        })
+    };
+    let channels = channel_list(s, server);
+    ui! {
+        view(style = StyleRules {
+            flex_direction: Some(FlexDirection::Column),
+            flex_grow: Some(grow(1.0)),
+            // Lets the list be lower than its channels are together.
+            min_height: Some(px(0.0)),
+            ..Default::default()
+        }) {
+            view(style = header_style) {
+                view(style = move || StyleRules {
+                    flex_direction: Some(FlexDirection::Row),
+                    align_items: Some(AlignItems::Center),
+                    gap: Some(px(6.0)),
+                    // The whole width of the header opens the menu.
+                    flex_grow: Some(grow(1.0)),
+                    overflow: Some(Overflow::Hidden),
+                    background: Some(col(if header_hovered.get() { BG_HOVER } else { "transparent" })),
+                    ..rounded(6.0)
+                }, test_id = "server-header") {
+                    text(style = header_label_style) { header_name }
+                    icon(CHEVRON_DOWN).color(|| theme::live(TEXT_MUTED)).size(14.0)
+                }
+                .on_hover(move |on| header_hovered.set(on))
+                .on_touch(move |ev| {
+                    if ev.phase == TouchPhase::Ended {
+                        server_menu_open.set(!server_menu_open.get());
+                    }
+                    TouchResponse::CONSUMED
+                })
+                { server_menu }
+            }
+            .bind(server_header_ref)
+            // Phones: a search bar under the server name, as Discord has it; it opens the chat with its search.
+            { phone_search }
+            scroll_view(style = StyleRules {
+                flex_grow: Some(grow(1.0)),
+                min_height: Some(px(0.0)),
+                ..Default::default()
+            }) {
+                { channels }
+            }
+        }
+    }
+}
 
-    // Profile panel toggle, cloned so the `move` switch closure below can
-    // own this copy while the overlay (built later) keeps the original.
-    let user_profile_mode = profile_mode.clone();
-    // Notification panel toggle, cloned the same way.
-    let user_notif_mode = notif_mode.clone();
+/// `server`'s channels, each category followed by its own. Built again when
+/// something about them changes; what scrolls them is outside.
+fn channel_list(s: &ShellState, server: i64) -> Element {
+    // The microphone and deafen buttons' state (a voice row's own `muted` below is the CHANNEL's notification mute).
+    let (mic_muted, mic_deafened) = (s.muted, s.deafened);
+    // Which voice-list row's volume menu is open (by user id): one at a time, kept outside the rows (they rebuild as people speak).
+    let voice_row_menu: Signal<Option<i64>> = signal(None);
+    let ShellState { active_live_channel, collapsed, dc_busy, dc_cid, dc_err, dc_is_category, dc_name, dc_open, gateway, joined_voice, live_chan_menu, live_channels, live_collapsed, live_mentioned, live_mention_rev, live_unread, live_unread_rev, live_voice_roster, live_voice_rev, notif_level, rc_busy, rc_cid, rc_err, rc_is_category, rc_name, rc_open, voice_error, voice_tile_menu, share_viewer_open, share_watch, voice_stage, .. } = s.clone();
     // The `collapsed` map is `Rc<RefCell<..>>` (not `Copy`, since `RefCell`
     // isn't `Copy`). The key and render closures are both `move`, so each
     // captures its own clone; the shared `RefCell` inside keeps them in sync.
     let collapsed_key = collapsed.clone();
-    let sidebar = switch(
+    switch(
         move || {
             // Fingerprint (id, name, kind) so the key is `PartialEq` even
             // though `ChannelSummary` itself isn't; it changes when a live
@@ -418,7 +633,7 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
                     // the server's: the bell and the dim name follow either,
                     // so the key must carry both.
                     let muted = crate::notif_prefs::muted(discord_server::notification_settings::Scope::Channel, c.id)
-                        || crate::notif_prefs::muted(discord_server::notification_settings::Scope::Server, active_live_server.get().unwrap_or(0));
+                        || crate::notif_prefs::muted(discord_server::notification_settings::Scope::Server, server);
                     (c.id, c.name.clone(), format!("{}{}{}", c.kind, if c.private { " private" } else { "" }, if muted { " muted" } else { "" }))
                 })
                 .collect();
@@ -440,7 +655,6 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
             };
             (
                 joined_voice.get(),
-                active_live_server.get(),
                 live_fp,
                 live_mention_rev.get(),
                 live_unread_rev.get(),
@@ -464,9 +678,8 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
                 crate::notif_prefs::revision(),
             )
         },
-        move |(_voice, _live_server, _live_fp, _mention_rev, _unread_rev, _cat_collapsed, _chan_menu, _voice_status, _voice_rev, _voice_provider, _notif_rev): &(
+        move |(_voice, _live_fp, _mention_rev, _unread_rev, _cat_collapsed, _chan_menu, _voice_status, _voice_rev, _voice_provider, _notif_rev): &(
             Option<(u32, u32)>,
-            Option<i64>,
             Vec<(i64, String, String)>,
             u32,
             u32,
@@ -477,93 +690,6 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
             crate::backend::VoiceProvider,
             u32,
         )| {
-            // `switch`'s render is `Fn` — clone the captured styles so the
-            // closure borrows them rather than moving them out (whiteboard idiom).
-            let sidebar_style = sidebar_style.clone();
-            // [Feature 16] A signed-in account with no live channel selected
-            // renders the onboarding hint (below) instead of any mock render.
-            if _live_server.is_none() {
-                // The profile bar still shows here — a real (authed) user's
-                // bottom-left sidebar bar is present for the login -> fetch
-                // race and the zero-server state, not just once a live server
-                // is entered. Without it this onboarding hint is the only thing
-                // in the sidebar, leaving it without a profile bar. `user_panel` renders the presence
-                // status dot ON the avatar, coexisting with the gateway badge.
-                let user = user_panel(
-                    user_status,
-                    joined_voice,
-                    user_profile_mode,
-                    user_notif_mode,
-                    muted,
-                    deafened,
-                    camera,
-                    screen_share,
-                    voice_error,
-                    status_menu,
-                    share_dialog_open,
-                    live_channels,
-                    live_servers,
-                    gateway.clone(),
-                );
-                return ui! {
-                    view(style = sidebar_style.clone()) {
-                        // "No servers yet" is a call to action: the same
-                        // green add-server affordance the rail shows, wired
-                        // to the create-server modal it opens.
-                        view(style = StyleRules {
-                            flex_grow: Some(grow(1.0)),
-                            align_items: Some(AlignItems::Center),
-                            justify_content: Some(JustifyContent::Center),
-                            padding_top: Some(px(16.0)),
-                            ..Default::default()
-                        }, test_id = "sidebar-no-servers") {
-                            view(style = StyleRules {
-                                width: Some(px(48.0)),
-                                height: Some(px(48.0)),
-                                align_items: Some(AlignItems::Center),
-                                justify_content: Some(JustifyContent::Center),
-                                background: Some(col(BG_SIDEBAR)),
-                                // Never squeezed: the heading wraps beside it.
-                                flex_shrink: Some(grow(0.0)),
-                                ..rounded(24.0)
-                            }) {
-                                icon(PLUS).color(|| theme::live(theme::SUCCESS)).size(20.0)
-                            }
-                            // The heading wraps inside the drawer (and shrinks to
-                            // the space beside the icon) instead of clipping
-                            // mid-phrase at the right edge.
-                            text(style = StyleRules {
-                                flex_shrink: Some(grow(1.0)),
-                                min_width: Some(px(0.0)),
-                                ..cat_style.clone()
-                            }) {
-                                "No server selected — create or join one to get started.".to_string()
-                            }
-                        }
-                        .on_touch(move |ev| {
-                            if ev.phase == TouchPhase::Ended {
-                                create_name.set(String::new());
-                                create_error.set(String::new());
-                                create_busy.set(false);
-                                create_open.set(true);
-                            }
-                            TouchResponse::CONSUMED
-                        })
-                        // Keeps the user panel at the bottom, as with a server.
-                        view(style = StyleRules {
-                            flex_grow: Some(grow(1.0)),
-                            ..Default::default()
-                        }) {}
-                        user
-                    }
-                };
-            }
-            let sidebar_style = sidebar_style.clone();
-            let sidebar_header_style = sidebar_header_style.clone();
-            let cat_style = cat_style.clone();
-
-            // Live (backend) mode: build the live channel rows up front
-            // (harmless when not in live mode — `live_channels` is empty).
             let live = live_channels.get();
                 // Static row style mirroring the mock channel rows' geometry
                 // (34px pill, inset 8px) so live rows line up with the mock
@@ -606,9 +732,6 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
                     // `Vec<Element>` out of the inner `ui!` closure would be a
                     // move out of an `Fn` closure (`Element` is not `Clone`).
                     let live_sel = active_live_channel.clone();
-                    // The live server id — read by the channel-row select
-                    // handler to key the persisted last view (server+channel).
-                    let live_sid = active_live_server.clone();
                     let gw = gateway.clone();
                     let live_unread_map = live_unread.clone();
                     // The channel-row management-menu state (which hovered row's
@@ -829,11 +952,11 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
                             let cid = c.id;
                             let private = c.private;
                             let muted = crate::notif_prefs::muted(discord_server::notification_settings::Scope::Channel, cid)
-                                || crate::notif_prefs::muted(discord_server::notification_settings::Scope::Server, live_sid.get().unwrap_or(0));
+                                || crate::notif_prefs::muted(discord_server::notification_settings::Scope::Server, server);
                             // Which marks this row may show at the viewer's current
                             // settings (`(unread dot, mention badge)`), so a level
                             // change redraws the row.
-                            let marks = crate::notif_prefs::shows(live_sid.get().unwrap_or(0), cid, notif_level.get());
+                            let marks = crate::notif_prefs::shows(server, cid, notif_level.get());
                             // The REAL per-channel unread state from the backend
                             // `unread_counts` fetch (fetched when the live server
                             // was selected, bumped per new inbound frame, zeroed
@@ -992,9 +1115,7 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
                                             // the user last clicked — a
                                             // non-first server AND a non-first
                                             // channel.
-                                            if let Some(sid) = live_sid.get() {
-                                                crate::auth::save_last_view_channel(sid, cid);
-                                            }
+                                            crate::auth::save_last_view_channel(server, cid);
                                             gw.request_history(cid, None);
                                         }
                                         TouchResponse::CONSUMED
@@ -1255,9 +1376,7 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
                                                     move |result| {
                                                         match result {
                                                             Ok(_) => {
-                                                                if let Some(sid) = live_sid.get() {
-                                                                    joined_row.set(Some((sid as u32, cid as u32)));
-                                                                }
+                                                                joined_row.set(Some((server as u32, cid as u32)));
                                                                 err_row.set(None);
                                                                 voice_stage.set(None);
                                                                 watch_call(cid, joined_row, live_voice_rev, err_row);
@@ -1298,183 +1417,18 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
                     // splatting `rows` directly, never in a conditional.
                     let live_content: Element = if live_rows.is_empty() {
                         ui! {
-                            text(style = cat_style.clone()) {
+                            text(style = empty_note()) {
                                 "No channels yet".to_string()
                             }
                         }
                     } else {
                         ui! {
-                            view { live_rows }
+                            view(style = StyleRules { padding_bottom: Some(px(8.0)), ..Default::default() }) { live_rows }
                         }
                     };
-                    // The header's server-name label: clamped to one line
-                    // ("…" tails it when it doesn't fit), and `max_lines`
-                    // makes it shrink below its natural width so the chevron
-                    // next to it keeps its room.
-                    let header_label_style = move || StyleRules {
-                        font_size: Some(px(15.0)),
-                        font_weight: Some(FontWeight::SemiBold),
-                        color: Some(col(TEXT)),
-                        max_lines: Some(1u32),
-                        ..Default::default()
-                    };
-                    // Hovering the name+chevron row previews the click that
-                    // opens the server dropdown — same hover fill as rows.
-                    let header_hovered = signal(false);
-                    // The user profile bar is the bottom-left of the sidebar in
-                    // BOTH branches (Discord convention). The mock branch builds
-                    // it as `user` below; the live branch must do the same. Real
-                    // logged-in users always take the live branch (they have a
-                    // backend server), so omitting it here is the "missing
-                    // bottom-left profile bar" bug: the header shows a live
-                    // channel but the sidebar never renders the profile.
-                    // `user_panel` renders the presence status dot ON the avatar
-                    // (like real Discord), so it coexists with the gateway
-                    // "Open/Closed" badge in the 72px rail — no separate text
-                    // badge is needed in the sidebar slot.
-                    let user = user_panel(
-                        user_status,
-                        joined_voice,
-                        user_profile_mode,
-                        user_notif_mode,
-                        muted,
-                        deafened,
-                        camera,
-                        screen_share,
-                        voice_error,
-                        status_menu,
-                        share_dialog_open,
-                        live_channels,
-                        live_servers,
-                        gateway.clone(),
-                    );
-                    // The header: the server's name and a chevron; a click
-                    // toggles the server dropdown below it.
-                    let header_name = move || {
-                        let sid = active_live_server.get();
-                        live_servers
-                            .get()
-                            .into_iter()
-                            .find(|s| Some(s.id) == sid)
-                            .map(|s| s.name)
-                            .unwrap_or_default()
-                    };
-                    let server_header_ref: Ref<ViewHandle> = Ref::<ViewHandle>::new();
-                    let server_menu = server_dropdown(
-                        server_menu_open,
-                        active_live_server,
-                        live_servers,
-                        live_channels,
-                        active_live_channel,
-                        live_unread.clone(),
-                        live_unread_rev,
-                        live_mentioned.clone(),
-                        live_mention_rev,
-                        Rc::new(move || {
-                            invite_expiry.set(0);
-                            invite_created.set(None);
-                            invite_err.set(String::new());
-                            invite_mode.set(true);
-                        }),
-                        Rc::new(move || {
-                            if let Some(active_id) = active_live_server.get() {
-                                if let Some(s) = live_servers.get().into_iter().find(|s| s.id == active_id) {
-                                    ss_name.set(s.name.clone());
-                                    ss_icon.set(s.icon_url.clone().unwrap_or_default());
-                                }
-                            }
-                            ss_owner.set(String::new());
-                            ss_add_user_id.set(String::new());
-                            ss_busy.set(false);
-                            ss_err.set(String::new());
-                            ss_open.set(true);
-                        }),
-                        Rc::new(move |kind: &str| {
-                            cc_name.set(String::new());
-                            cc_kind.set(kind.to_string());
-                            cc_busy.set(false);
-                            cc_err.set(String::new());
-                            cc_open.set(true);
-                        }),
-                        server_header_ref,
-                    );
-                    let phone_search = ui! {
-                        view(style = move || StyleRules {
-                            height: Some(px(if super::mobile::is_phone() { 38.0 } else { 0.0 })),
-                            margin_left: Some(px(if super::mobile::is_phone() { 10.0 } else { 0.0 })),
-                            margin_right: Some(px(if super::mobile::is_phone() { 10.0 } else { 0.0 })),
-                            margin_bottom: Some(px(if super::mobile::is_phone() { 8.0 } else { 0.0 })),
-                            background: Some(col(theme::BG_TERTIARY)),
-                            flex_direction: Some(FlexDirection::Row),
-                            align_items: Some(AlignItems::Center),
-                            justify_content: Some(JustifyContent::Center),
-                            gap: Some(px(6.0)),
-                            overflow: Some(Overflow::Hidden),
-                            flex_shrink: Some(grow(0.0)),
-                            ..rounded(8.0)
-                        }, test_id = "phone-search-open") {
-                            icon(icons_lucide::SEARCH).color(|| theme::live(TEXT_MUTED)).size(16.0)
-                            text(style = StyleRules { font_size: Some(px(14.0)), color: Some(col(TEXT_MUTED)), ..Default::default() }) { "Search".to_string() }
-                        }
-                        .on_touch(move |ev| {
-                            if ev.phase == TouchPhase::Ended {
-                                super::mobile::set_search(true);
-                            }
-                            TouchResponse::CONSUMED
-                        })
-                    };
-                    ui! {
-                        view(style = sidebar_style.clone(), test_id = "live-sidebar") {
-                            view(style = StyleRules { position: Some(Position::Relative), ..sidebar_header_style.clone() }) {
-                                view(style = move || StyleRules {
-                                    flex_direction: Some(FlexDirection::Row),
-                                    align_items: Some(AlignItems::Center),
-                                    gap: Some(px(6.0)),
-                                    // The name+chevron row spans the header's
-                                    // full width so it is the whole click target
-                                    // for the dropdown.
-                                    flex_grow: Some(runtime_core::Tokenized::Literal(1.0)),
-                                    overflow: Some(runtime_core::Overflow::Hidden),
-                                    background: Some(col(if header_hovered.get() { BG_HOVER } else { "transparent" })),
-                                    ..rounded(6.0)
-                                }, test_id = "server-header") {
-                                    text(style = header_label_style.clone()) { move || header_name() }
-                                    icon(CHEVRON_DOWN).color(|| theme::live(TEXT_MUTED)).size(14.0)
-                                }
-                                .on_hover(move |on| header_hovered.set(on))
-                                .on_touch(move |ev| {
-                                    if ev.phase == TouchPhase::Ended {
-                                        server_menu_open.set(!server_menu_open.get());
-                                    }
-                                    TouchResponse::CONSUMED
-                                })
-                                { server_menu }
-                            }
-                            .bind(server_header_ref)
-                            // Phones: a search bar under the server name, as Discord has it; it opens the chat with its search.
-                            { phone_search }
-                            // Channel list fills the available vertical space
-                            // (flex_grow:1), pinning the user profile bar to
-                            // the bottom of the sidebar — Discord convention,
-                            // and the same layout the mock branch below uses
-                            // (its `view(flex_grow){ scroll_view }` wraps `rows`
-                            // before `user`). Without the grow, a short live
-                            // channel list leaves the profile bar floating
-                            // mid-sidebar instead of bottom-left.
-                            view(style = StyleRules {
-                                flex_grow: Some(runtime_core::Tokenized::Literal(1.0)),
-                                overflow: Some(runtime_core::Overflow::Hidden),
-                                ..Default::default()
-                            }) {
-                                live_content
-                            }
-                            user
-                        }
-                    }
+                    live_content
         },
-    );
-
-    SidebarParts { sidebar }
+    )
 }
 
 /// A live channel category: a small uppercase name with a chevron. Clicking
