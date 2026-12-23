@@ -1240,9 +1240,9 @@ pub(super) fn message_frame(
 }
 
 // --- per-row hover action bar + overflow menu (channel message list) --------
-// These wrap `message_row` for the CHANNEL message list only (the mock rows
-// that also carry a `reaction_area` + the shared reaction `picker`). The wrapper
-// adds a `Position::Relative` box around the base row, drives a per-row `hovered`
+// These wrap a message of the CHANNEL message list only, with all that belongs
+// to it (its files, its cards, its `reaction_area`). The wrapper
+// adds a `Position::Relative` box around it, drives a per-row `hovered`
 // signal from the box's `on_hover` (the voice-channel-row idiom), and floats the
 // `MessageActionBar` over the row's top-right. DM rows and a message that is
 // being changed have no such controls.
@@ -1342,20 +1342,16 @@ fn message_overflow_menu(open: super::popups::MenuHandle, bar: Ref<ViewHandle>, 
 }
 
 /// A channel message row with the hover `MessageActionBar` + overflow menu.
-/// Wraps `message_row` (the base content) in a `Position::Relative` box and
+/// Wraps `message` (all that shows of it) in a `Position::Relative` box and
 /// floats the action bar over the row's top-right while hovered. React points
 /// the SHARED reaction `picker` at this row (the same picker `reaction_area`'s
 /// add button opens — no second reaction UI); Reply populates the composer's
 /// `reply_ctx` (read by `ReplyPreviewBar`); More opens `message_overflow_menu`
 /// whose "Pin message" runs `on_pin`.
 pub(super) fn message_row_with_actions(
+    message: Element,
     author: &str,
-    color: &str,
     body: &str,
-    when: String,
-    full: String,
-    edited: bool,
-    grouped: bool,
     key: MessageKey,
     picker: Signal<Option<MessageKey>>,
     reply_ctx: Signal<Option<(String, String)>>,
@@ -1369,14 +1365,12 @@ pub(super) fn message_row_with_actions(
     // Left out of the bar and the menu where the user may not do it.
     on_edit: Option<Rc<dyn Fn()>>,
     on_delete: Option<Rc<dyn Fn()>>,
-    on_author: Option<AuthorPress>,
 ) -> Element {
     use discord_server::permissions::Permissions;
     // A sticker has no text to edit.
     let on_edit = if crate::sticker_msgs::from_body(body).is_some() { None } else { on_edit };
     let hovered = signal(false);
     let menu_open = super::popups::MenuHandle { key };
-    let base = message_row(author, color, body, when, full, edited, grouped, on_author);
 
     // Reply context: author name + a short snippet of the body. `Signal` is
     // `Copy`, so each `move` handler captures its own copy; the `String`s are
@@ -1452,15 +1446,15 @@ pub(super) fn message_row_with_actions(
         },
     );
 
-    let row = ui! {
+    ui! {
         view(style = move || StyleRules {
             position: Some(Position::Relative),
             flex_direction: Some(FlexDirection::Column),
             // The row stays marked while its menu is open and has the pointer.
-            background: Some(col(if menu_open.get() { BG_HOVER } else { "transparent" })),
+            background: Some(col(if hovered.get() || menu_open.get() { BG_HOVER } else { "transparent" })),
             ..Default::default()
         }, test_id = "msg-row") {
-            { base }
+            message
             MessageActionBar(
                 shown = hovered,
                 menu_open = rx!(menu_open.get()),
@@ -1479,9 +1473,7 @@ pub(super) fn message_row_with_actions(
             picker.set(None);
             menu_open.open(Some((x, y)));
         }))
-    };
-    let MessageKey::Live { id } = key;
-    marked_if_sought(id, row)
+    }
 }
 
 /// The row of the message a search result jumped to is highlighted, and

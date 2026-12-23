@@ -674,7 +674,12 @@ impl RowCtx {
     fn message(&self, m: &MsgRow) -> Element {
         let key = MessageKey::Live { id: m.id };
         let on_author: AuthorPress = Rc::new(self.popup_ctx.on_press(m.author_id));
-        let row = if m.editing { self.changed(m, on_author) } else { self.said(m, on_author) };
+        let row = if m.editing {
+            self.changed(m, on_author)
+        } else {
+            let (when, full) = (m.when.clone(), m.full.clone());
+            message_row(&m.author, BUTTON, &m.body, when, full, m.edited, m.grouped, Some(on_author))
+        };
         let row = if m.mentions_me { mention_highlight(row) } else { row };
         let reply = m
             .reply
@@ -683,7 +688,7 @@ impl RowCtx {
         let attachments = (!m.attachments.is_empty()).then(|| attachment_row(&m.attachments, self.col_w.get()));
         let cards = (!m.embeds.is_empty()).then(|| super::message_view::embed_cards(&m.embeds, self.col_w.get()));
         let reactions = reaction_area(key, self.reactions.clone(), self.picker);
-        ui! {
+        let message = ui! {
             view(style = StyleRules { flex_direction: Some(FlexDirection::Column), ..Default::default() }) {
                 if let Some(el) = reply {
                     el
@@ -697,11 +702,13 @@ impl RowCtx {
                 }
                 reactions
             }
-        }
+        };
+        let message = if m.editing { message } else { self.with_actions(m, message) };
+        marked_if_sought(m.id, message)
     }
 
-    /// The message with its text, its bar and its menu.
-    fn said(&self, m: &MsgRow, on_author: AuthorPress) -> Element {
+    /// The `message` with its bar and its menu.
+    fn with_actions(&self, m: &MsgRow, message: Element) -> Element {
         let (mid, gateway, pin_counts, changing) = (m.id, self.gateway, self.pin_counts, self.changing);
         let on_pin = Rc::new(move || super::pinned::pin(mid, pin_counts));
         let on_edit = m.can_edit.then(|| -> Rc<dyn Fn()> {
@@ -711,13 +718,9 @@ impl RowCtx {
         let on_delete =
             m.can_delete.then(|| -> Rc<dyn Fn()> { Rc::new(move || super::message_view::ask_delete(gateway, mid)) });
         message_row_with_actions(
+            message,
             &m.author,
-            BUTTON,
             &m.body,
-            m.when.clone(),
-            m.full.clone(),
-            m.edited,
-            m.grouped,
             MessageKey::Live { id: mid },
             self.picker,
             self.reply_ctx,
@@ -725,7 +728,6 @@ impl RowCtx {
             on_pin,
             on_edit,
             on_delete,
-            Some(on_author),
         )
     }
 
@@ -740,7 +742,6 @@ impl RowCtx {
                 gateway = self.gateway,
             )
         };
-        let row = message_frame(&m.author, BUTTON, m.when.clone(), m.full.clone(), m.grouped, Some(on_author), vec![editor]);
-        marked_if_sought(m.id, row)
+        message_frame(&m.author, BUTTON, m.when.clone(), m.full.clone(), m.grouped, Some(on_author), vec![editor])
     }
 }
