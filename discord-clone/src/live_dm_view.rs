@@ -788,13 +788,18 @@ fn live_dm_conversation(
         crate::mentions::revision();
         let Some(open) = active.get() else { return Vec::new() };
         let page = pages.get();
-        // What came in live waits for the conversation's newest page.
-        let here = if page.here { history.of(open) } else { Vec::new() };
+        let me = crate::auth::current_username();
+        let mut here = history.of(open);
+        // What came in live waits for the conversation's newest page, unless it
+        // is your own.
+        if !page.here {
+            here.retain(|m| m.0 == me && pages::is_fresh(m.4));
+        }
         let blocked: Vec<String> = blocked.get().into_iter().map(|b| b.username).collect();
         let mut rows = dm_rows(
             &here,
             &outbox::waiting_in(open),
-            &crate::auth::current_username(),
+            &me,
             &blocked,
             &revealed.get(),
             open_dm.get().as_ref().and_then(other_person).as_ref(),

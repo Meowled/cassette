@@ -294,15 +294,19 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
         let _ = (live_revision.get(), reaction_rev.get());
         let Some(live_id) = active_live_channel.get() else { return Vec::new() };
         let page = pages::of(live_id);
-        // What came in live waits for the channel's newest page.
-        let mine: Vec<LiveMsg> = live_read.borrow().get(&live_id).filter(|_| page.here).cloned().unwrap_or_default();
+        let self_id = crate::auth::CURRENT_USER_ID.load(std::sync::atomic::Ordering::SeqCst);
+        let mut mine: Vec<LiveMsg> = live_read.borrow().get(&live_id).cloned().unwrap_or_default();
+        // What came in live waits for the channel's newest page, unless it is
+        // your own.
+        if !page.here {
+            mine.retain(|m| m.1 == self_id && pages::is_fresh(m.0));
+        }
         let unsent = outbox::waiting_in(live_id);
         let lost = page.lost && !page.here;
-        if !page.here && unsent.is_empty() && !lost {
+        if !page.here && mine.is_empty() && unsent.is_empty() && !lost {
             return Vec::new();
         }
         let now = crate::data::now_secs();
-        let self_id = crate::auth::CURRENT_USER_ID.load(std::sync::atomic::Ordering::SeqCst);
         let editing = live_editing.get();
         let jumped = super::jump::target();
         let blocked_now = blocked_users.get();
@@ -315,7 +319,8 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
             .unwrap_or_default();
         let mut out = Vec::with_capacity(mine.len() + 1);
         if lost || page.more {
-            out.push(ListRow::Missing { channel_id: live_id, oldest: mine.first().map(|m| m.0) });
+            let oldest = mine.first().filter(|_| page.here).map(|m| m.0);
+            out.push(ListRow::Missing { channel_id: live_id, oldest });
         } else if page.here {
             out.push(ListRow::Start { channel });
         }
