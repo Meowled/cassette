@@ -73,6 +73,7 @@ mod custom_emoji;
 mod emoji_settings;
 mod emoji_shortcode;
 mod emoji_upload;
+mod slash_commands;
 mod sticker_msgs;
 mod sticker_settings;
 mod notif_prefs;
@@ -173,8 +174,6 @@ mod rename_channel_modal;
 mod delete_channel_modal;
 #[path = "components/server_settings_panel.rs"]
 mod server_settings_panel;
-#[path = "components/slash_command_dropdown.rs"]
-mod slash_command_dropdown;
 #[path = "components/emoji_picker.rs"]
 pub mod emoji_picker;
 #[path = "components/gif_picker.rs"]

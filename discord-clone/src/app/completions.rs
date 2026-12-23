@@ -1,16 +1,17 @@
 //! The list over the message box: what can stand where the word at the end of
 //! the text stands. After an `@` it offers people, everyone and roles, after a
-//! `:` emoji.
+//! `:` emoji, and after a `/` that starts the message its commands.
 
 use super::*;
 use crate::emoji_autocomplete::{shortcode_context, suggestions, EmojiSuggestion};
 use crate::mentions::Mentionable;
 use crate::pick_row::PickRow;
+use crate::slash_commands::{self, Command};
 use crate::styles::{
     CompletionAnchor, CompletionHeading, CompletionPanel, PickName, PickNote, PickSign, PICK_FACE_PX,
 };
-use icons_lucide::AT_SIGN;
-use runtime_core::{component, Memo};
+use icons_lucide::{AT_SIGN, SLASH};
+use runtime_core::{component, IconData, Memo};
 
 /// The most lines the list has. One more letter finds the others.
 const MOST: usize = 8;
@@ -19,6 +20,7 @@ const MOST: usize = 8;
 enum Offer {
     Mention(Mentionable),
     Emoji(EmojiSuggestion),
+    Command(&'static Command),
 }
 
 /// What is offered for the word at the end of a text.
@@ -65,7 +67,8 @@ fn offers(text: &str) -> Offers {
             word: format!(":{name}"),
         };
     }
-    Offers::default()
+    let commands = slash_commands::beginning_with(text);
+    Offers { about: "Commands", word: text.to_string(), lines: commands.into_iter().map(Offer::Command).collect() }
 }
 
 /// `text` with `offer` in the place of its last word.
@@ -73,6 +76,7 @@ fn completed(text: &str, offer: &Offer) -> String {
     let (sign, word) = match offer {
         Offer::Mention(who) => ('@', format!("@{} ", who.name())),
         Offer::Emoji(emoji) => (':', emoji.insertion()),
+        Offer::Command(command) => ('/', format!("/{} ", command.name)),
     };
     let start = text.rfind(sign).unwrap_or(text.len());
     format!("{}{word}", &text[..start])
@@ -167,6 +171,13 @@ pub(super) fn CompletionList(#[prop(required)] of: Completions) -> Element {
     }
 }
 
+/// What stands in the place of a picture, for what is not a person.
+fn sign(glyph: IconData) -> Element {
+    ui! {
+        view(style = PickSign()) { icon(glyph).color(|| theme::live(theme::INTERACTIVE)).size(14.0) }
+    }
+}
+
 #[component]
 fn CompletionLine(#[prop(required)] of: Completions, #[prop(required)] offer: Offer) -> Element {
     let (face, name, note) = match &offer {
@@ -181,15 +192,13 @@ fn CompletionLine(#[prop(required)] of: Completions, #[prop(required)] offer: Of
                 Mentionable::Here => "Notify everyone online",
                 _ => "Role",
             };
-            let sign = ui! {
-                view(style = PickSign()) { icon(AT_SIGN).color(|| theme::live(theme::INTERACTIVE)).size(14.0) }
-            };
-            (sign, format!("@{}", others.name()), note.to_string())
+            (sign(AT_SIGN), format!("@{}", others.name()), note.to_string())
         }
         Offer::Emoji(emoji) => {
             let note = if emoji.is_custom() { "From this server" } else { "" };
             (emoji.face(PICK_FACE_PX), format!(":{}:", emoji.name()), note.to_string())
         }
+        Offer::Command(command) => (sign(SLASH), format!("/{}", command.name), format!("Ends the message with {}", command.face)),
     };
     let marked = {
         let offer = offer.clone();

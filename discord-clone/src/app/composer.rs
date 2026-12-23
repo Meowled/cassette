@@ -113,7 +113,7 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
             return;
         }
         crate::app::request_scroll_to_latest();
-        let text = crate::emoji_shortcode::encode_draft(&draft.text);
+        let text = crate::emoji_shortcode::encode_draft(&crate::slash_commands::run(&draft.text));
         outbox::send(channel, drafts::Draft { text, ..draft }, None);
         take_reply();
         composer.set(String::new());
@@ -445,13 +445,6 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
             emoji_popover
             gif_popover
             sticker_popover
-            // Slash-command autocomplete: shown only while the composer
-            // text actually starts with "/" (a real slash command is
-            // being typed), not on every render. `composer` is the
-            // live text signal.
-            if composer.get().starts_with('/') {
-                SlashCommandDropdown()
-            }
             // Without a channel there is nowhere to write to. Until it is
             // known which one opens, the bar keeps its place.
             if active_live_channel.get().is_some() {
