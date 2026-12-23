@@ -280,18 +280,21 @@ pub fn can_in(channel_id: i64, perm: Permissions) -> bool {
     })
 }
 
+/// The open channel.
+pub fn here() -> Option<i64> {
+    with(|c| c.channel).and_then(|ch| ch.get())
+}
+
 /// Whether the signed-in user has `perm` in the open channel.
 pub fn can_here(perm: Permissions) -> bool {
-    let channel = with(|c| c.channel).and_then(|ch| ch.get());
-    channel.is_some_and(|id| can_in(id, perm))
+    here().is_some_and(|id| can_in(id, perm))
 }
 
 /// Whether the signed-in user is known to lack `perm` in the open channel. That
 /// is not known before the permissions have loaded, nor for a channel that was
 /// made since.
 pub fn denied_here(perm: Permissions) -> bool {
-    let channel = with(|c| c.channel).and_then(|ch| ch.get());
-    channel.is_some_and(|id| denied_in(id, perm))
+    here().is_some_and(|id| denied_in(id, perm))
 }
 
 fn denied_in(channel_id: i64, perm: Permissions) -> bool {

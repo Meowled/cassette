@@ -1497,14 +1497,20 @@ pub(super) fn marked_if_sought(message_id: i64, row: Element) -> Element {
     }
 }
 
-/// Asks before a message is deleted.
-pub(super) fn ask_delete(message_id: i64) {
-    crate::confirm::ask(crate::confirm::Question::new(
+/// Asks before a message of the open channel is deleted.
+pub(super) fn ask_delete(gateway: crate::backend::Gateway, message_id: i64) {
+    let channel = crate::mentions::here();
+    let question = crate::confirm::Question::new(
         "Delete Message",
         "Deleting…",
         "Are you sure you want to delete this message?".to_string(),
         move || crate::backend::delete_message(message_id),
-    ));
+    );
+    crate::confirm::ask(question.then(move || {
+        if let Some(channel) = channel {
+            gateway.message_deleted(channel, message_id);
+        }
+    }));
 }
 
 #[cfg(test)]

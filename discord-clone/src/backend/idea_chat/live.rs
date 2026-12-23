@@ -819,6 +819,12 @@ impl GatewayHandle {
         });
     }
 
+    /// `message_id` was deleted from here. What the live event does is done now,
+    /// so the message goes also while the live connection is lost.
+    pub fn message_deleted(self: GatewayHandle, channel_id: i64, message_id: i64) {
+        self.incoming.set_always(Some(deleted(wire_of(channel_id), wire_of(message_id))));
+    }
+
     pub fn set_status(self: GatewayHandle, status: String) {
         let incoming = self.incoming;
         runtime_core::spawn_then_in(&crate::app::shell_alive(), client_set_status(status), move |answer| {

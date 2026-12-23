@@ -681,14 +681,14 @@ impl RowCtx {
 
     /// The message with its text, its bar and its menu.
     fn said(&self, m: &MsgRow, on_author: AuthorPress) -> Element {
-        let (mid, pin_counts, changing) = (m.id, self.pin_counts, self.changing);
+        let (mid, gateway, pin_counts, changing) = (m.id, self.gateway, self.pin_counts, self.changing);
         let on_pin = Rc::new(move || super::pinned::pin(mid, pin_counts));
         // For the author alone, as the server has it.
         let (on_edit, on_delete): (Option<Rc<dyn Fn()>>, Option<Rc<dyn Fn()>>) = if m.mine {
             let body = m.body.clone();
             (
                 Some(Rc::new(move || changing.begin(mid, crate::custom_emoji::plain(&body)))),
-                Some(Rc::new(move || super::message_view::ask_delete(mid))),
+                Some(Rc::new(move || super::message_view::ask_delete(gateway, mid))),
             )
         } else {
             (None, None)

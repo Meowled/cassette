@@ -407,6 +407,13 @@ impl Gateway {
             Gateway::IdeaChat(handle) => handle.edit_message(message_id, content, done),
         }
     }
+    /// Tell [`incoming`] of a message that was deleted from here.
+    pub fn message_deleted(self: Gateway, channel_id: i64, message_id: i64) {
+        match self {
+            Gateway::Cassette(_) => {}
+            Gateway::IdeaChat(handle) => handle.message_deleted(channel_id, message_id),
+        }
+    }
     pub fn announce_typing(self: Gateway, channel_id: i64) {
         match self {
             Gateway::Cassette(handle) => { handle.send(WsClientMsg::Typing { channel_id }); },

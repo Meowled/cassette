@@ -66,7 +66,7 @@ pub(super) fn MessageEditor(
         } else if typed.is_empty() && !has_files {
             // The keys are for the question now.
             field.with(|field| field.blur());
-            message_view::ask_delete(message);
+            message_view::ask_delete(gateway, message);
         } else {
             saving.set(true);
             error.set(String::new());
