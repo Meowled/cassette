@@ -126,6 +126,23 @@ fn own_gains() -> HashMap<String, f32> {
     users.into_iter().map(|user| (relay_name(user), gain_of(user))).collect()
 }
 
+/// The gain for everybody [`own_gains`] leaves out.
+#[cfg(any(target_arch = "wasm32", target_os = "android"))]
+fn default_gain() -> f32 {
+    if DEAFENED.with(Cell::get) { 0.0 } else { 1.0 }
+}
+
+/// Play the live call at the volumes this tab has now.
+#[cfg(any(target_arch = "wasm32", target_os = "android"))]
+fn apply_gains() {
+    with_call(|c| {
+        c.set_default_volume(default_gain());
+        for (user, gain) in own_gains() {
+            c.set_user_volume(&user, gain);
+        }
+    });
+}
+
 /// A handle to the live call for the `call-session` functions that take one
 /// by reference: a fresh `Rc` of the same cell, so a borrow never crosses a
 /// thread_local boundary.
@@ -227,7 +244,7 @@ pub(crate) fn session_settings(suppression: Suppression) -> Settings {
         // words a muted or dialed remote says after a rejoin are already at
         // their level.
         gains: own_gains(),
-        default_gain: if DEAFENED.with(|d| d.get()) { 0.0 } else { 1.0 },
+        default_gain: default_gain(),
     }
 }
 
@@ -291,6 +308,8 @@ pub(crate) async fn connect(channel_id: i64, relay: String, grant: String) -> Re
     if !publish || MIC_OFF.with(Cell::get) {
         set_muted(&live(), true);
     }
+    // The settings are from before the dial, which takes a moment.
+    apply_gains();
     watch_audio(channel_id);
     Ok(())
 }
@@ -386,12 +405,7 @@ pub(crate) fn hush(mic_off: bool, deafened: bool) {
         set_muted(&live(), mic_off);
     }
     DEAFENED.with(|d| d.set(deafened));
-    with_call(|c| {
-        c.set_default_volume(if deafened { 0.0 } else { 1.0 });
-        for (user, gain) in own_gains() {
-            c.set_user_volume(&user, gain);
-        }
-    });
+    apply_gains();
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
