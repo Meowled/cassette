@@ -96,19 +96,16 @@ pub(super) struct ComposerParts {
     pub(super) composer_area: Element,
 }
 
-pub(super) fn build(s: &ShellState) -> ComposerParts {
-    let ShellState { active_live_channel, attach_busy, attach_error, attach_next_key, composer, emoji_open, gif_open, live_channels, live_messages, pending_attachment, reply_ctx, reply_target, .. } = s.clone();
-    // --- composer --------------------------------------------------------
-    // One rounded bar holds the whole composer row: the '+' attach icon on
-    // the left, the borderless text input filling the middle, and the GIF
-    // and emoji icon buttons inside on the right (Discord's composer).
-    // `COMPOSER` (theme's BG_INPUT, #383a40) is the bar's fill, 48px tall,
-    // 8px corners; the input itself is transparent so the bar reads as one
-    // surface. With the 8px gap under it, its top lines up with the user
-    // panel's (a 56px band) and its rounded bottom stays clear of the
-    // window edge.
-    let composer_style = StyleRules {
-        // Holds the "no permission" cover (below).
+/// One rounded bar holds the whole composer row: the '+' attach icon on the
+/// left, the borderless text input filling the middle, and the GIF and emoji
+/// icon buttons inside on the right (Discord's composer). `COMPOSER` (theme's
+/// BG_INPUT, #383a40) is the bar's fill, 48px tall, 8px corners; the input
+/// itself is transparent so the bar reads as one surface. With the 8px gap
+/// under it, its top lines up with the user panel's (a 56px band) and its
+/// rounded bottom stays clear of the window edge.
+fn composer_bar() -> StyleRules {
+    StyleRules {
+        // Holds the "no permission" cover (see `build`).
         position: Some(Position::Relative),
         min_height: Some(px(48.0)),
         margin_bottom: Some(px(8.0)),
@@ -120,7 +117,12 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
         flex_direction: Some(FlexDirection::Row),
         align_items: Some(AlignItems::Center),
         ..rounded(8.0)
-    };
+    }
+}
+
+pub(super) fn build(s: &ShellState) -> ComposerParts {
+    let ShellState { active_live_channel, attach_busy, attach_error, attach_next_key, composer, emoji_open, gif_open, live_channels, live_messages, loaded, pending_attachment, reply_ctx, reply_target, .. } = s.clone();
+    // --- composer --------------------------------------------------------
     // The composer input is a real multi-line text area: it fills the middle
     // of the bar, transparent so the bar's own background reads as one
     // surface, starts at the bar's 40px field height, and grows with the
@@ -727,23 +729,15 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
     // closures are not `Clone`.
     let composer_key_rc: Rc<dyn Fn(&KeyEvent) -> KeyOutcome> = Rc::new(composer_key);
     let update_on_type_rc: Rc<dyn Fn(String)> = Rc::new(update_on_type);
-    let composer_for_input = composer.clone();
-    let composer_input = switch(
-        {
-            let placeholder = composer_placeholder.read_only();
-            move || (placeholder.get(), mobile::hidden(mobile::Pane::Chat))
-        },
-        move |(ph, _): &(Option<String>, bool)| {
+    let composer_input = move || {
+        let (update, key) = (update_on_type_rc.clone(), composer_key_rc.clone());
+        let placeholder = composer_placeholder.read_only();
+        switch(move || (placeholder.get(), mobile::hidden(mobile::Pane::Chat)), move |(ph, _): &(Option<String>, bool)| {
+            let (update, key) = (update.clone(), key.clone());
             let mut builder = runtime_vocabulary::builders::text_area()
-                .value(composer_for_input.clone())
-                .on_change({
-                    let update = update_on_type_rc.clone();
-                    move |v: String| (update)(v)
-                })
-                .on_key_down({
-                    let key = composer_key_rc.clone();
-                    move |ev: &KeyEvent| (key)(ev)
-                })
+                .value(composer)
+                .on_change(move |v: String| (update)(v))
+                .on_key_down(move |ev: &KeyEvent| (key)(ev))
                 .max_rows(COMPOSER_MAX_ROWS)
                 .style(move || StyleRules {
                     // Starts at the bar's 40px field height and grows with
@@ -768,8 +762,8 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
                 builder = builder.placeholder(placeholder.clone());
             }
             builder.test_id("composer").on_handle(move |handle| field.fill(handle)).build()
-        },
-    );
+        })
+    };
 
     // The composer column: built from the send handlers (enter/stop/close)
     // defined in the closures above.
@@ -801,88 +795,76 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
             if composer.get().starts_with('/') {
                 SlashCommandDropdown()
             }
-            view(style = composer_style) {
-                // `+` = open the file picker and stage a real image
-                // attachment (up to the shared per-message cap). The
-                // strip above the composer mirrors the staged list.
-                // Left out without Attach Files (once permissions have loaded).
-                if !crate::mentions::perms_known() || crate::mentions::can_here(discord_server::permissions::Permissions::ATTACH_FILES) {
+            // Without a channel there is nowhere to write to. Until it is
+            // known which one opens, the bar keeps its place.
+            if active_live_channel.get().is_some() {
+                view(style = composer_bar()) {
+                    // `+` = open the file picker and stage a real image
+                    // attachment (up to the shared per-message cap). The
+                    // strip above the composer mirrors the staged list.
+                    // Left out without Attach Files (once permissions have loaded).
+                    if !crate::mentions::perms_known() || crate::mentions::can_here(discord_server::permissions::Permissions::ATTACH_FILES) {
+                        IconButton(
+                            test_id = "composer-attach",
+                            label = "Attach a File",
+                            glyph = PLUS,
+                            size = IconButtonSize::Large,
+                            on_press = do_attach,
+                        )
+                    }
+                    { composer_input() }
+                    // GIF = open/close the GIF picker (closes the emoji one,
+                    // like the reference app). Chip shared with the DM composer.
+                    // Hidden when the backend has no GIF service.
+                    if crate::backend::capabilities().gifs {
+                        gif_button(gif_open, vec![emoji_open, sticker_open])
+                    }
+                    // Sticker = open/close the sticker picker (closes the others).
+                    // Hidden when the backend has no stickers.
+                    if crate::backend::capabilities().stickers {
+                        StickerButton(on = sticker_open, close_others = vec![gif_open, emoji_open])
+                    }
+                    // Smile = open/close the emoji popover (closes the others).
                     IconButton(
-                        test_id = "composer-attach",
-                        label = "Attach a File",
-                        glyph = PLUS,
+                        test_id = "composer-emoji",
+                        label = "Emoji",
+                        glyph = Glyph::Drawing(crate::composer_icons::emoji_url),
                         size = IconButtonSize::Large,
-                        on_press = do_attach,
+                        open = emoji_open,
+                        on_press = move || {
+                            gif_open.set(false);
+                            sticker_open.set(false);
+                            emoji_open.set(!emoji_open.get());
+                        },
                     )
-                }
-                composer_input
-                // GIF = open/close the GIF picker (closes the emoji one,
-                // like the reference app). Chip shared with the DM composer.
-                // Hidden when the backend has no GIF service.
-                if crate::backend::capabilities().gifs {
-                    gif_button(gif_open, vec![emoji_open, sticker_open])
-                }
-                // Sticker = open/close the sticker picker (closes the others).
-                // Hidden when the backend has no stickers.
-                if crate::backend::capabilities().stickers {
-                    StickerButton(on = sticker_open, close_others = vec![gif_open, emoji_open])
-                }
-                // Smile = open/close the emoji popover (closes the others).
-                IconButton(
-                    test_id = "composer-emoji",
-                    label = "Emoji",
-                    glyph = Glyph::Drawing(crate::composer_icons::emoji_url),
-                    size = IconButtonSize::Large,
-                    open = emoji_open,
-                    on_press = move || {
-                        gif_open.set(false);
-                        sticker_open.set(false);
-                        emoji_open.set(!emoji_open.get());
-                    },
-                )
-                // When the open channel lacks Send Messages, a muted line
-                // covers the bar (once permissions have loaded). Reactive so
-                // a denial that lands while the composer is open — and a
-                // channel switch — re-evaluates it.
-                switch(
-                    // Only with a channel open: `can_here` is false when none is,
-                    // which would show a denial before the user has chosen one.
-                    move || active_live_channel.get().is_some()
-                        && crate::mentions::perms_known()
-                        && !crate::mentions::can_here(discord_server::permissions::Permissions::SEND_MESSAGES),
-                    move |show: &bool| {
-                        if !show {
-                            return ui! {
-                                view(style = StyleRules {
-                                    width: Some(px(0.0)),
-                                    height: Some(px(0.0)),
-                                    ..Default::default()
-                                }) {}
-                            };
+                    // When the open channel lacks Send Messages, a muted line
+                    // covers the bar (once permissions have loaded). Reactive so
+                    // a denial that lands while the composer is open — and a
+                    // channel switch — re-evaluates it.
+                    if crate::mentions::perms_known() && !crate::mentions::can_here(discord_server::permissions::Permissions::SEND_MESSAGES) {
+                        view(style = StyleRules {
+                            position: Some(Position::Absolute),
+                            left: Some(px(0.0)),
+                            right: Some(px(0.0)),
+                            top: Some(px(0.0)),
+                            bottom: Some(px(0.0)),
+                            padding_left: Some(px(16.0)),
+                            flex_direction: Some(FlexDirection::Row),
+                            align_items: Some(AlignItems::Center),
+                            background: Some(col(COMPOSER)),
+                            ..rounded(8.0)
+                        }, test_id = "composer-no-permission") {
+                            text(style = StyleRules {
+                                font_size: Some(px(14.0)),
+                                color: Some(col(TEXT_MUTED)),
+                                ..Default::default()
+                            }) { "You don't have permission to send messages in this channel.".to_string() }
                         }
-                        ui! {
-                            view(style = StyleRules {
-                                position: Some(Position::Absolute),
-                                left: Some(px(0.0)),
-                                right: Some(px(0.0)),
-                                top: Some(px(0.0)),
-                                bottom: Some(px(0.0)),
-                                padding_left: Some(px(16.0)),
-                                flex_direction: Some(FlexDirection::Row),
-                                align_items: Some(AlignItems::Center),
-                                background: Some(col(COMPOSER)),
-                                ..rounded(8.0)
-                            }, test_id = "composer-no-permission") {
-                                text(style = StyleRules {
-                                    font_size: Some(px(14.0)),
-                                    color: Some(col(TEXT_MUTED)),
-                                    ..Default::default()
-                                }) { "You don't have permission to send messages in this channel.".to_string() }
-                            }
-                            .on_touch(|_| TouchResponse::CONSUMED)
-                        }
-                    },
-                )
+                        .on_touch(|_| TouchResponse::CONSUMED)
+                    }
+                }
+            } else if !loaded.get() {
+                view(style = composer_bar()) {}
             }
             // Visible rejection line for the attach flow: a bad type
             // / oversize / over-count pick (or a picker error) shows
