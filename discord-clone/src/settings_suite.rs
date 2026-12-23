@@ -34,13 +34,35 @@ use crate::style_helpers::{col, pct, px, rounded, section_label};
 use crate::styles::{
     ChoiceLines, NavLine, NavLineFill, NavLineTall, NavName, NavNameTone, SelectBox, SelectText, SettingsPage,
 };
+use std::cell::Cell;
 use std::rc::Rc;
 use runtime_core::accessibility::{AccessibilityTraits, Role};
 use runtime_core::primitives::portal::ElementSide;
 use runtime_core::{
     component, icon, memo, pressable, rx, signal, ui, AlignItems, Element, FlexDirection, IntoElement,
-    JustifyContent, Signal, StyleRules,
+    JustifyContent, Ref, ScrollViewHandle, Signal, StyleRules,
 };
+
+thread_local! {
+    static PAGE: Cell<Option<Ref<ScrollViewHandle>>> = const { Cell::new(None) };
+}
+
+/// Set up the handle of a settings screen's page (once, from `app_shell`).
+pub(crate) fn install() {
+    PAGE.with(|page| page.set(Some(Ref::new())));
+}
+
+fn page() -> Ref<ScrollViewHandle> {
+    PAGE.with(|page| page.get()).expect("settings_suite::install runs in app_shell")
+}
+
+/// Show the top of the open settings page, where its content is about to
+/// change.
+pub(crate) fn to_top() {
+    if let Some(page) = page().get() {
+        page.scroll_to_top();
+    }
+}
 
 /// Sidebar entries in order: (group heading, or "" to continue the group; label).
 const SECTIONS: [(&str, &str); 7] = [
@@ -522,6 +544,7 @@ pub(crate) fn settings_layout(nav: Vec<Element>, panel: Element, close: Option<R
                         { panel }
                     }
                 }
+                .bind(page())
                 view(style = StyleRules { flex_grow: Some(runtime_core::Tokenized::Literal(1.0)), ..Default::default() }) {}
                 // The ESC column: not on a phone, where the header's back arrow and the system Back close settings and the
                 // 72px column only narrowed every card.
@@ -571,6 +594,7 @@ fn close_ring(on_press: impl Fn() + 'static) -> Element {
 /// place of the list.
 pub(crate) fn open_section(section: Signal<usize>, index: usize) {
     section.set(index);
+    to_top();
     crate::app::mobile::show_settings_nav(false);
 }
 

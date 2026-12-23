@@ -12,7 +12,7 @@ use crate::backend::CustomTheme;
 use crate::cassette_pair::{cassette_for, dismiss, dismissed, theme_for, CassetteOfferView, ThemeOfferView};
 use crate::choice::{ChoiceColor, ChoicePicture};
 use crate::confirm::Question;
-use crate::settings_suite::settings_card;
+use crate::settings_suite::{settings_card, to_top};
 use crate::style_helpers::{px, rounded, section_label};
 use crate::styles::{ChoicePictures, SettingsCardHead, SettingsNote, SettingsPage, ThemeSlot};
 use crate::text_button::{ButtonKind, ButtonSize, TextButton};
@@ -132,7 +132,12 @@ enum Open {
 #[component]
 fn Themes(#[prop(required)] look: Look) -> Element {
     let open = signal(Open::Choice);
-    let close = move || open.set(Open::Choice);
+    let show = move |part: Open| {
+        open.set(part);
+        to_top();
+    };
+    let close = move || show(Open::Choice);
+    let on_open: Rc<dyn Fn(Open)> = Rc::new(show);
     let on_saved: Rc<dyn Fn(CustomTheme)> = Rc::new(move |saved| {
         look.wear_own(saved);
         look.load();
@@ -140,7 +145,7 @@ fn Themes(#[prop(required)] look: Look) -> Element {
     });
     ui! {
         match open.get() {
-            Open::Choice => { ThemeChoice(look = look, open = open) },
+            Open::Choice => { ThemeChoice(look = look, on_open = on_open.clone()) },
             Open::Import => { ThemeImport(on_saved = on_saved.clone(), on_close = close) },
             Open::Editor(draft) => {
                 ThemeEditor(draft = draft.clone(), on_saved = on_saved.clone(), on_close = close)
@@ -161,9 +166,13 @@ fn copy_name(label: &str, taken: &[CustomTheme]) -> String {
 
 /// All themes, and what can be done with the one that is worn.
 #[component]
-fn ThemeChoice(#[prop(required)] look: Look, #[prop(required)] open: Signal<Open>) -> Element {
+fn ThemeChoice(#[prop(required)] look: Look, #[prop(required)] on_open: Rc<dyn Fn(Open)>) -> Element {
     let Look { built_in, own, themes, icon, cassette_offer, .. } = look;
     let is_own = memo(move || own.with(|own| own.is_some()));
+    let import = {
+        let on_open = on_open.clone();
+        move || on_open(Open::Import)
+    };
     let customise = move || {
         let colors = theme::worn().colors();
         let draft = match own.get() {
@@ -174,7 +183,7 @@ fn ThemeChoice(#[prop(required)] look: Look, #[prop(required)] open: Signal<Open
                 Draft { saved_as: None, name, base: builtin_base(from).to_string(), colors }
             }
         };
-        open.set(Open::Editor(draft));
+        on_open(Open::Editor(draft));
     };
     let copy = move || {
         let built_in = built_in.get();
@@ -228,7 +237,7 @@ fn ThemeChoice(#[prop(required)] look: Look, #[prop(required)] open: Signal<Open
                 label = "Import",
                 kind = ButtonKind::Secondary,
                 size = ButtonSize::Small,
-                on_press = move || open.set(Open::Import),
+                on_press = import,
             )
         }
     };

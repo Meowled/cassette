@@ -451,6 +451,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     crate::notif_menu::install();
     crate::moderation::install();
     crate::confirm::install();
+    crate::settings_suite::install();
     crate::toast::install();
     drafts::install();
     pages::install();
