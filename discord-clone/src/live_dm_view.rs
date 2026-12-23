@@ -29,19 +29,20 @@ use runtime_core::accessibility::Role;
 use runtime_core::primitives::portal::ElementSide;
 use runtime_core::{
     AlignItems, Element, FlexDirection, FontWeight, JustifyContent, KeyEvent,
-    KeyOutcome, Memo, Overflow, Position, Ref, Signal, StyleRules, TextInputHandle, Tokenized,
+    KeyOutcome, Memo, Overflow, Position, Ref, Signal, StyleRules, TextAreaHandle, Tokenized,
     TouchEvent, TouchPhase, TouchResponse, component, fragment, icon, memo,
     rx, signal, switch, ui,
 };
 
+use crate::app::completions::{CompletionList, Completions, Names};
 use crate::app::dm_history::DmHistory;
+use crate::app::message_box::{BoxPicker, MessageField, PickerButton, PickerPanel};
 use crate::app::pages::Pages;
-use crate::app::{drafts, format_full_when, format_when, message_row, outbox, pages, row_key, same_group, typing, PresenceRole};
+use crate::app::{drafts, format_full_when, format_when, message_row, outbox, pages, row_key, same_group, PresenceRole};
 use crate::dms::Dm;
 use crate::connection_bar::ConnectionBar;
 use crate::controls::on_press_key;
 use crate::count_badge::CountBadge;
-use crate::gif_picker::{GifPicker, gif_button};
 use crate::hint::{Hint, HintPlace};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::message_scroller::{Follow, MessageScroller};
@@ -49,12 +50,12 @@ use crate::missing_messages::MissingMessages;
 use crate::pick_row::PickRow;
 use crate::presence_dot::PresenceDot;
 use crate::skeleton::{Skeleton, SkeletonKind};
-use crate::sticker_picker::{StickerPicker, StickerButton};
 use crate::typing_indicator::TypingIndicator;
 use crate::unsent_message::UnsentMessage;
 use crate::style_helpers::{col, pct, px, section_label, rounded};
 use crate::styles::{
-    HomeRow, HomeRowFill, HomeRowName, HomeRowNameTone, HomeRowTall, HomeRowTexts, PickName, PICK_FACE_PX,
+    HomeRow, HomeRowFill, HomeRowName, HomeRowNameTone, HomeRowTall, HomeRowTexts, MessageArea, MessageAreaNarrow,
+    MessageBox, PickName, PICK_FACE_PX,
 };
 
 // --- palette -----------------------------------------------------------------
@@ -74,10 +75,6 @@ fn border_width(px: f32) -> Tokenized<f32> {
 /// `edited_at` (UTC epoch ms, `None` until the first edit), and the wire
 /// `message_id` that row actions and dedup key on.
 pub(crate) type LiveDmMsg = (String, String, i64, Option<i64>, i64);
-
-/// How far above the composer strip the floating GIF picker anchors (same
-/// offset as the channel composer in `app/composer.rs`).
-const GIF_PICKER_BOTTOM_PX: f32 = 76.0;
 
 /// Convert the wire's UTC epoch *milliseconds* to the unix *seconds*
 /// `format_when` expects (the gateway path does the same `/1000` on ingest).
@@ -673,6 +670,7 @@ fn live_dm_conversation(
     live_dms: Signal<Vec<Dm>>,
     active: Signal<Option<i64>>,
     msgs: DmHistory,
+    message_picker: Signal<Option<BoxPicker>>,
     picker: Signal<Option<crate::group_dm::Picker>>,
     members_open: Signal<bool>,
     blocked: Signal<Vec<crate::blocks::BlockedUser>>,
@@ -739,7 +737,7 @@ fn live_dm_conversation(
                     DmHeader(dm = open_dm, picker = picker, members_open = members_open)
                     DmMessages(rows = rows, pages = pages, follow = follow.clone(), revealed = revealed, msgs = msgs.clone())
                     TypingIndicator(conversation = active)
-                    DmComposer(active = active, follow = follow.clone())
+                    DmComposer(active = active, dm = open_dm, follow = follow.clone(), picker = message_picker)
                 } else {
                     Hint(text = "Select a conversation", glyph = Some(icons_lucide::MESSAGE_CIRCLE))
                 }
@@ -936,112 +934,84 @@ fn DmTitle(#[prop(required)] dm: Dm) -> Element {
     }
 }
 
-/// The message box under a conversation: the text, Enter to send it, and the
-/// GIF and sticker pickers. It is built once and stays while messages arrive,
-/// so the caret stays in it.
+/// The message box under a conversation, like that of a channel. It is built
+/// once and stays while messages arrive, so the caret stays in it. A sticker
+/// belongs to a server, so there are none to send here.
 #[component]
 fn DmComposer(
     #[prop(required)] active: Signal<Option<i64>>,
+    #[prop(required)] dm: Memo<Option<Dm>>,
     #[prop(required)] follow: Follow,
+    #[prop(required)] picker: Signal<Option<BoxPicker>>,
 ) -> Element {
     let text: Signal<String> = signal(String::new());
-    let gif_open: Signal<bool> = signal(false);
-    let sticker_open: Signal<bool> = signal(false);
-    let field: Ref<TextInputHandle> = Ref::new();
+    let field: Ref<TextAreaHandle> = Ref::new();
+    let others = memo(move || {
+        let me = current_user_id();
+        let people = dm.get().map(|dm| dm.participants).unwrap_or_default();
+        people.into_iter().filter(|p| p.user_id != me).map(|p| p.username).collect()
+    });
+    let completions = Completions::of(text, Names::People(others));
     drafts::keep(
         active,
         move || drafts::Draft { text: text.get(), ..Default::default() },
-        move |draft| text.set(draft.text),
+        move |draft| {
+            text.set(draft.text);
+            completions.close();
+        },
         move || {
             field.with(|field| field.focus());
         },
     );
-    // Another conversation closes the pickers.
-    runtime_core::effect!({
-        let _ = active.get();
-        gif_open.set(false);
-        sticker_open.set(false);
+    let placeholder = memo(move || {
+        // A display name can change.
+        crate::mentions::revision();
+        dm.with(|dm| match dm {
+            Some(dm) if dm.is_group => format!("Message {}", crate::group_dm::dm_title(dm)),
+            Some(dm) => format!("Message @{}", crate::group_dm::dm_title(dm)),
+            None => String::new(),
+        })
     });
 
-    let on_type = move |typed: String| {
-        typing::announce(active.get(), &typed);
-        text.set(typed);
+    let send = move |body: String| {
+        let Some(conversation) = active.get() else { return };
+        follow.to_newest();
+        outbox::send(conversation, drafts::Draft { text: body, ..Default::default() }, None);
     };
-
-    let on_enter = {
-        let follow = follow.clone();
-        move |ev: &KeyEvent| {
-            if ev.key != "Enter" || ev.shift || ev.ctrl || ev.alt || ev.meta {
-                return KeyOutcome::Default;
+    let on_send = {
+        let send = send.clone();
+        move || {
+            let written = text.get();
+            if !written.trim().is_empty() {
+                text.set(String::new());
+                send(crate::emoji_shortcode::encode_direct_draft(&crate::slash_commands::run(&written)));
             }
-            let Some(cid) = active.get() else { return KeyOutcome::PreventDefault };
-            let body = text.get();
-            if body.trim().is_empty() {
-                return KeyOutcome::PreventDefault;
-            }
-            text.set(String::new());
-            follow.to_newest();
-            outbox::send(cid, drafts::Draft { text: body, ..Default::default() }, None);
-            KeyOutcome::PreventDefault
         }
     };
-
-    // A picked GIF or sticker is a message of its own; the typed draft stays.
-    let send_picked = move |body: String, sticker: Option<&crate::backend::Sticker>| {
-        gif_open.set(false);
-        sticker_open.set(false);
-        let Some(cid) = active.get() else { return };
-        follow.to_newest();
-        outbox::send(cid, drafts::Draft { text: body, ..Default::default() }, sticker);
-    };
-    let on_gif: Rc<dyn Fn(discord_server::gifs::Gif)> = {
-        let send = send_picked.clone();
-        Rc::new(move |gif| send(discord_server::gifs::gif_message(&gif), None))
-    };
-    let on_sticker: Rc<dyn Fn(crate::backend::Sticker)> =
-        Rc::new(move |sticker| send_picked(String::new(), Some(&sticker)));
-
-    // The pickers float over the box's right end, as in a channel.
-    let picker_style = StyleRules {
-        position: Some(Position::Absolute),
-        right: Some(px(16.0)),
-        bottom: Some(px(GIF_PICKER_BOTTOM_PX)),
-        ..Default::default()
-    };
-    let sticker_style = picker_style.clone();
+    // A picked GIF is a message of its own; the typed draft stays.
+    let on_gif: Rc<dyn Fn(discord_server::gifs::Gif)> = Rc::new(move |gif| {
+        picker.set(None);
+        send(discord_server::gifs::gif_message(&gif));
+    });
     ui! {
-        // One rounded bar: the borderless input fills most of it, and the
-        // pickers' buttons stand inside on the right.
-        view(style = StyleRules {
-            min_height: Some(px(44.0)),
-            padding_left: Some(px(4.0)),
-            padding_right: Some(px(4.0)),
-            background: Some(col(theme::BG_INPUT)),
-            gap: Some(px(8.0)),
-            position: Some(Position::Relative),
-            flex_direction: Some(FlexDirection::Row),
-            align_items: Some(AlignItems::Center),
-            flex_shrink: Some(grow(0.0)),
-            ..rounded(8.0)
-        }) {
-            text_input(value = text, on_change = on_type, placeholder = "Message", style = StyleRules {
-                flex_grow: Some(grow(1.0)),
-                ..crate::style_helpers::text_field_style()
-            }, test_id = "live-dm-composer")
-                .on_key_down(on_enter)
-                .bind(field)
-            gif_button(gif_open, vec![sticker_open])
-            if gif_open.get() {
-                view(style = picker_style.clone()) {
-                    GifPicker(on_pick = Some(on_gif.clone()))
+        view(style = MessageArea().narrow(rx!(if crate::app::mobile::is_phone() { MessageAreaNarrow::Yes } else { MessageAreaNarrow::No }))) {
+            CompletionList(of = completions)
+            PickerPanel(open = picker, text = text, field = field, on_gif = Some(on_gif))
+            view(style = MessageBox()) {
+                MessageField(
+                    test_id = "live-dm-composer",
+                    conversation = active,
+                    text = text,
+                    placeholder = placeholder,
+                    completions = completions,
+                    field = field,
+                    on_send = on_send,
+                )
+                if crate::backend::capabilities().gifs {
+                    PickerButton(kind = BoxPicker::Gif, open = picker)
                 }
+                PickerButton(kind = BoxPicker::Emoji, open = picker)
             }
-            if sticker_open.get() {
-                view(style = sticker_style.clone()) {
-                    StickerPicker(on_pick = Some(on_sticker.clone()))
-                }
-            }
-            StickerButton(on = sticker_open, close_others = vec![gif_open])
         }
     }
 }
@@ -1127,7 +1097,8 @@ pub fn dm_incoming_effect(
 /// same paint-last idiom as the mock `dm_region`).
 ///
 /// `live_dms` is the fetched conversation list, `active` the selected DM id,
-/// `msgs` the messages of the opened conversations, `friends`/`members` the
+/// `msgs` the messages of the opened conversations, `message_picker` the
+/// picker over the message box, `friends`/`members` the
 /// people "Find or start a conversation" searches, and
 /// `gateway` the connection the `DmMessage` frames come from.
 /// All are owned in `app_shell` scope so state survives a close/re-open.
@@ -1135,6 +1106,7 @@ pub fn live_dm_screen(
     live_dms: Signal<Vec<Dm>>,
     active: Signal<Option<i64>>,
     msgs: DmHistory,
+    message_picker: Signal<Option<BoxPicker>>,
     friends: Signal<Vec<crate::friends_view::FriendRow>>,
     members: Signal<Vec<crate::moderation::MemberInfo>>,
     gateway: crate::backend::Gateway,
@@ -1168,6 +1140,7 @@ pub fn live_dm_screen(
                     conv_dms.clone(),
                     conv_active.clone(),
                     conv_msgs.clone(),
+                    message_picker,
                     picker,
                     members_open,
                     blocked,

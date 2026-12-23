@@ -297,7 +297,11 @@ fn section_header(label: &str) -> Element {
 /// string when a cell is tapped; the caller decides what to do with it (append
 /// to the composer, or add/remove a reaction) and then closes itself.
 #[component]
-pub fn EmojiPicker(on_pick: Option<Rc<dyn Fn(String)>>) -> Element {
+pub fn EmojiPicker(
+    on_pick: Option<Rc<dyn Fn(String)>>,
+    /// Whether the open server's own emoji are offered too.
+    #[prop(static, default = true)] server_emoji: bool,
+) -> Element {
     // Local controlled state, owned by the component so it persists while the
     // picker is mounted (the `#[component]` macro keeps one instance alive).
     let query = signal(String::new());
@@ -477,6 +481,7 @@ pub fn EmojiPicker(on_pick: Option<Rc<dyn Fn(String)>>) -> Element {
                 icon(SEARCH).color(|| theme::live(theme::TEXT_MUTED)).size(16.0)
                 text_input(
                     value = query,
+                    autofocus = crate::app::mobile::takes_caret(),
                     on_change = on_change,
                     placeholder = "Search",
                     style = StyleRules {
@@ -489,7 +494,9 @@ pub fn EmojiPicker(on_pick: Option<Rc<dyn Fn(String)>>) -> Element {
             }
 
             // The server's own emoji, when it has any.
-            { crate::custom_emoji::picker_row(on_pick_custom.clone()) }
+            if server_emoji {
+                { crate::custom_emoji::picker_row(on_pick_custom.clone()) }
+            }
 
             // Rail + scrollable grid.
             view(style = StyleRules {

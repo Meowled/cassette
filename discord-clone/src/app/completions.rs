@@ -3,6 +3,7 @@
 //! `:` emoji, and after a `/` that starts the message its commands.
 
 use super::*;
+use crate::backend::ServerEmoji;
 use crate::emoji_autocomplete::{shortcode_context, suggestions, EmojiSuggestion};
 use crate::mentions::Mentionable;
 use crate::pick_row::PickRow;
@@ -21,6 +22,31 @@ enum Offer {
     Mention(Mentionable),
     Emoji(EmojiSuggestion),
     Command(&'static Command),
+}
+
+/// Whom and what a message box can name.
+#[derive(Clone, Copy)]
+pub(crate) enum Names {
+    /// The members and roles of the open server, and its emoji.
+    Server,
+    /// The other people of a direct conversation, by handle.
+    People(Memo<Vec<String>>),
+}
+
+impl Names {
+    fn mentionable(self) -> Vec<Mentionable> {
+        match self {
+            Names::Server => crate::mentions::completion_pool(),
+            Names::People(handles) => handles.get().into_iter().map(Mentionable::Member).collect(),
+        }
+    }
+
+    fn custom_emoji(self) -> Vec<ServerEmoji> {
+        match self {
+            Names::Server => crate::custom_emoji::list(),
+            Names::People(_) => Vec::new(),
+        }
+    }
 }
 
 /// What is offered for the word at the end of a text.
@@ -51,9 +77,9 @@ fn mention_query(text: &str) -> Option<&str> {
     (!before.ends_with(char::is_alphanumeric)).then_some(name)
 }
 
-fn offers(text: &str) -> Offers {
+fn offers(text: &str, names: Names) -> Offers {
     if let Some(name) = mention_query(text) {
-        let named = crate::mentions::completion_pool().into_iter().filter(|who| who.begins_with(name));
+        let named = names.mentionable().into_iter().filter(|who| who.begins_with(name));
         return Offers {
             about: "Members",
             word: format!("@{name}"),
@@ -63,7 +89,7 @@ fn offers(text: &str) -> Offers {
     if let Some(name) = shortcode_context(text) {
         return Offers {
             about: "Emoji",
-            lines: suggestions(&name, &crate::custom_emoji::list()).into_iter().take(MOST).map(Offer::Emoji).collect(),
+            lines: suggestions(&name, &names.custom_emoji()).into_iter().take(MOST).map(Offer::Emoji).collect(),
             word: format!(":{name}"),
         };
     }
@@ -85,7 +111,7 @@ fn completed(text: &str, offer: &Offer) -> String {
 /// The completions of one message box: [`CompletionList`] shows them, and
 /// [`Completions::key`] lets the keyboard act on them.
 #[derive(Clone, Copy)]
-pub(super) struct Completions {
+pub(crate) struct Completions {
     text: Signal<String>,
     offers: Memo<Offers>,
     /// The marked line, which Enter takes.
@@ -96,7 +122,7 @@ pub(super) struct Completions {
 
 impl Completions {
     /// Those of the message box that holds `text`.
-    pub(super) fn of(text: Signal<String>) -> Self {
+    pub(crate) fn of(text: Signal<String>, names: Names) -> Self {
         let (at, shut) = (signal(0), signal(false));
         let offers = memo(move || {
             // Members come and go while the list is open.
@@ -104,7 +130,7 @@ impl Completions {
             if shut.get() {
                 Offers::default()
             } else {
-                text.with(|text| offers(text))
+                text.with(|text| offers(text, names))
             }
         });
         Self { text, offers, at, shut }
@@ -117,7 +143,7 @@ impl Completions {
     }
 
     /// Offer nothing for the text as it is.
-    pub(super) fn close(self) {
+    pub(crate) fn close(self) {
         self.shut.set(true);
     }
 
@@ -154,7 +180,7 @@ impl Completions {
 
 /// The list, right over what it is put before.
 #[component]
-pub(super) fn CompletionList(#[prop(required)] of: Completions) -> Element {
+pub(crate) fn CompletionList(#[prop(required)] of: Completions) -> Element {
     let offers = of.offers;
     let lines = memo(move || offers.with(|offers| offers.lines.clone()));
     ui! {

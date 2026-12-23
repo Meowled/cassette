@@ -141,6 +141,12 @@ pub(crate) fn settings_hidden(nav: bool) -> bool {
     is_phone() && SETTINGS_NAV.with(|c| c.get()).map(|s| s.get()).unwrap_or(true) != nav
 }
 
+/// Whether a field may take the caret by itself. On a phone that would bring up
+/// the keyboard, over half of the window.
+pub(crate) fn takes_caret() -> bool {
+    !is_phone()
+}
+
 /// The widest a popup or dialog may be: `desktop`, or the window less a
 /// 12px margin each side on a narrower one. Read untracked, at build time.
 pub(crate) fn fit_width(desktop: f32) -> f32 {

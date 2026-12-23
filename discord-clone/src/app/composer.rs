@@ -2,92 +2,18 @@
 //! through `ShellState`; returns the elements the final layout places.
 
 use super::*;
-use super::completions::{CompletionList, Completions};
-use crate::gif_picker::{GifPicker, gif_button};
-use crate::icon_button::{Glyph, IconButton, IconButtonSize};
+use super::completions::{CompletionList, Completions, Names};
+use super::message_box::{BoxPicker, MessageField, PickerButton, PickerPanel};
+use crate::icon_button::{IconButton, IconButtonSize};
 use crate::staged_files::StagedFiles;
-use crate::sticker_picker::{StickerPicker, StickerButton};
-
-/// The composer text area's starting field height (px) — the height the
-/// single-line input used, so the bar's proportions do not change.
-const COMPOSER_MIN_HEIGHT: f32 = 40.0;
-/// The height of a line in the composer, and the space over and under the text
-/// that puts one line in the middle of the starting height.
-const COMPOSER_LINE: f32 = 22.0;
-const COMPOSER_PAD_Y: f32 = (COMPOSER_MIN_HEIGHT - COMPOSER_LINE) / 2.0;
-/// The composer text area grows with the content up to this many lines of
-/// text, then scrolls inside itself.
-const COMPOSER_MAX_ROWS: u32 = 8;
-
-/// What an Enter-family key press does in the composer. The decision is a
-/// pure function of the key event so it is unit-testable without a DOM.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(crate) enum EnterAction {
-    /// Plain Enter: send the message and swallow the key.
-    Send,
-    /// A modified Enter (Shift/Alt/Ctrl/Meta): do not send. The platform
-    /// default runs, which in the composer's text area inserts a newline
-    /// (Shift+Enter, Alt+Enter); Ctrl/Cmd+Enter types nothing.
-    Newline,
-    /// Not an Enter press the composer decides: another key, or Enter while
-    /// an IME composition is open (the composition owns it).
-    Other,
-}
-
-/// Decide what an Enter-family key press does. Pure: the caller maps the
-/// outcome to a `KeyOutcome`.
-pub(crate) fn enter_action(ev: &KeyEvent) -> EnterAction {
-    if ev.key != "Enter" {
-        return EnterAction::Other;
-    }
-    // An open IME composition owns Enter: it confirms the conversion.
-    if ev.composing {
-        return EnterAction::Other;
-    }
-    if ev.shift || ev.alt || ev.ctrl || ev.meta {
-        EnterAction::Newline
-    } else {
-        EnterAction::Send
-    }
-}
+use crate::styles::{MessageArea, MessageAreaNarrow, MessageBox};
 
 pub(super) struct ComposerParts {
     pub(super) composer_area: Element,
 }
 
-/// One rounded bar holds the whole composer row: the '+' attach icon on the
-/// left, the borderless text input filling the middle, and the GIF and emoji
-/// icon buttons inside on the right (Discord's composer). `COMPOSER` (theme's
-/// BG_INPUT, #383a40) is the bar's fill, 48px tall, 8px corners; the input
-/// itself is transparent so the bar reads as one surface. With the 8px gap
-/// under it, its top lines up with the user panel's (a 56px band) and its
-/// rounded bottom stays clear of the window edge.
-fn composer_bar() -> StyleRules {
-    StyleRules {
-        // Holds the "no permission" cover (see `build`).
-        position: Some(Position::Relative),
-        min_height: Some(px(48.0)),
-        margin_bottom: Some(px(8.0)),
-        flex_shrink: Some(grow(0.0)),
-        padding_left: Some(px(4.0)),
-        padding_right: Some(px(4.0)),
-        background: Some(col(COMPOSER)),
-        gap: Some(px(8.0)),
-        flex_direction: Some(FlexDirection::Row),
-        align_items: Some(AlignItems::Center),
-        ..rounded(8.0)
-    }
-}
-
 pub(super) fn build(s: &ShellState) -> ComposerParts {
-    let ShellState { active_live_channel, attach_busy, attach_error, attach_next_key, composer, emoji_open, gif_open, live_channels, loaded, pending_attachment, reply_ctx, reply_target, .. } = s.clone();
-    // --- composer --------------------------------------------------------
-    // The composer input is a real multi-line text area: it fills the middle
-    // of the bar, transparent so the bar's own background reads as one
-    // surface, starts at the bar's 40px field height, and grows with the
-    // content up to `COMPOSER_MAX_ROWS` lines before it starts to scroll.
-    // Its icon buttons (the '+' and the pickers) sit inside the bar too.
-
+    let ShellState { active_live_channel, attach_busy, attach_error, attach_next_key, composer, live_channels, loaded, message_picker, pending_attachment, reply_ctx, reply_target, .. } = s.clone();
     // What the message box holds.
     let in_box = move || drafts::Draft {
         text: composer.get(),
@@ -120,28 +46,11 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
         pending_attachment.set(Vec::new());
         attach_error.set(String::new());
     };
-    let on_send = Rc::new(do_send);
     // Robot test hook (`send.now`): Enter on the composer is a raw keyboard
     // event the robot bridge cannot synthesize, so an E2E test drives the
-    // exact action Enter invokes — the same `on_send` `Rc` the `on_key_down`
-    // handler calls — body + staged attachments included.
+    // exact action Enter invokes — body + staged attachments included.
     runtime_vocabulary::robot_only! {
-        register_send_now_hook(on_send.clone());
-    };
-    // Enter on the composer → send on a plain Enter only (`enter_action`
-    // decides). Every other Enter falls through to the platform default,
-    // which in the composer's text area inserts a newline (Shift+Enter,
-    // Alt+Enter); Ctrl/Cmd+Enter types nothing. `PreventDefault` stops the
-    // text area's default Enter handling (no newline) now that we've sent.
-    let send_key = on_send.clone();
-    let on_enter = move |ev: &KeyEvent| {
-        match enter_action(ev) {
-            EnterAction::Send => {
-                (send_key)();
-                KeyOutcome::PreventDefault
-            }
-            EnterAction::Newline | EnterAction::Other => KeyOutcome::Default,
-        }
+        register_send_now_hook(Rc::new(do_send));
     };
 
     // Derives the active live channel's display name (from the live backend's
@@ -151,18 +60,18 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
     let ph_live = active_live_channel.clone();
     let ph_channels = live_channels.clone();
     let composer_placeholder = memo(move || {
-        let Some(live_id) = ph_live.get() else { return Some(String::new()) };
+        let Some(live_id) = ph_live.get() else { return String::new() };
         let name = ph_channels
             .get()
             .iter()
             .find(|c| c.id == live_id)
             .map(|c| c.name.to_string())
             .unwrap_or_default();
-        Some(format!("Message #{name}"))
+        format!("Message #{name}")
     });
 
     // What can complete the word being written.
-    let completions = Completions::of(composer);
+    let completions = Completions::of(composer, Names::Server);
     // Each channel has its own draft. The completions, and what was wrong with
     // a file, belong to the draft that goes away.
     let field: Ref<TextAreaHandle> = Ref::new();
@@ -182,17 +91,6 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
             field.with(|field| field.focus());
         },
     );
-    // On every keystroke. It also tells the others in the channel.
-    let update_on_type = move |s: String| {
-        typing::announce(active_live_channel.get(), &s);
-        composer.set(s);
-        completions.typed();
-    };
-
-    // --- files and pickers -----------------------------------------------
-    // The staged files are a row over the input (`StagedFiles`), and the
-    // pickers float over it: both are siblings of the input inside the same
-    // `Position::Relative` ancestor.
 
     // Attach flow: open the file picker (multi-image) and stage every picked
     // file through `stage_attachment` — the SAME validate + encode the
@@ -270,170 +168,22 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
         register_attach_stage_hook(pending_attachment.clone(), attach_next_key.clone(), attach_error.clone());
     };
 
-    // Emoji popover: `switch` on `emoji_open`. Closed = a zero-height spacer
-    // (so it never occupies layout); open = a dark rounded panel floating just
-    // above the composer, holding a wrapped grid of clickable glyph cells.
-    // Clicking a glyph appends it to the composer text and closes the popover.
-    let emoji_open_sig = emoji_open;
-    let composer_e = composer;
-    let emoji_popover = switch(
-        move || emoji_open.get(),
-        move |open: &bool| {
-            if !open {
-                return ui! {
-                    view(style = StyleRules { height: Some(px(0.0)), ..Default::default() }) {}
-                };
-            }
-            let c = composer_e;
-            let eo = emoji_open_sig;
-            let pick_cb: Rc<dyn Fn(String)> = Rc::new(move |glyph: String| {
-                let mut t = c.get();
-                // A custom emoji goes into the draft as `:name:`.
-                t.push_str(&crate::custom_emoji::plain(&glyph));
-                c.set(t);
-                eo.set(false);
-            });
-            ui! {
-                view(style = StyleRules {
-                    position: Some(Position::Absolute),
-                    right: Some(px(16.0)),
-                    bottom: Some(px(76.0)),
-                    z_index: Some(super::popups::POPUP_Z),
-                    ..Default::default()
-                }) {
-                    EmojiPicker(on_pick = Some(pick_cb))
-                }
-            }
-        },
-    );
-
-    // GIF popover: the same float as the emoji popover. Picking a GIF sends
-    // it at once as its own message (the draft stays in the composer), as a
-    // reply when one is active. Live channels only; the mock path has no
-    // gateway to send through.
-    let gif_popover = switch(
-        move || gif_open.get(),
-        move |open: &bool| {
-            if !open {
-                return ui! {
-                    view(style = StyleRules { height: Some(px(0.0)), ..Default::default() }) {}
-                };
-            }
-            let pick_cb: Rc<dyn Fn(discord_server::gifs::Gif)> = Rc::new(move |gif: discord_server::gifs::Gif| {
-                gif_open.set(false);
-                let Some(live_cid) = active_live_channel.get() else { return };
-                crate::app::request_scroll_to_latest();
-                let text = discord_server::gifs::gif_message(&gif);
-                outbox::send(live_cid, drafts::Draft { text, reply: take_reply(), ..Default::default() }, None);
-            });
-            ui! {
-                view(style = StyleRules {
-                    position: Some(Position::Absolute),
-                    right: Some(px(16.0)),
-                    bottom: Some(px(76.0)),
-                    z_index: Some(super::popups::POPUP_Z),
-                    ..Default::default()
-                }) {
-                    GifPicker(on_pick = Some(pick_cb))
-                }
-            }
-        },
-    );
-
-    // Sticker popover: the same float. Picking a sticker sends it at once as
-    // its own message (the draft stays), as a reply when one is active.
-    let sticker_open = signal(false);
-    let sticker_popover = switch(
-        move || sticker_open.get(),
-        move |open: &bool| {
-            if !open {
-                return ui! {
-                    view(style = StyleRules { height: Some(px(0.0)), ..Default::default() }) {}
-                };
-            }
-            let pick_cb: Rc<dyn Fn(crate::backend::Sticker)> = Rc::new(move |s: crate::backend::Sticker| {
-                sticker_open.set(false);
-                let Some(live_cid) = active_live_channel.get() else { return };
-                crate::app::request_scroll_to_latest();
-                outbox::send(live_cid, drafts::Draft { reply: take_reply(), ..Default::default() }, Some(&s));
-            });
-            ui! {
-                view(style = StyleRules {
-                    position: Some(Position::Absolute),
-                    right: Some(px(16.0)),
-                    bottom: Some(px(76.0)),
-                    z_index: Some(super::popups::POPUP_Z),
-                    ..Default::default()
-                }) {
-                    StickerPicker(on_pick = Some(pick_cb))
-                }
-            }
-        },
-    );
-
-    // While something is offered, the list has the first say about a key.
-    let composer_key = move |ev: &KeyEvent| match completions.key(ev) {
-        KeyOutcome::Default => on_enter(ev),
-        taken => taken,
+    // A picked GIF or sticker is sent at once as its own message (the draft
+    // stays in the composer), as a reply when one is active.
+    let send_picked = move |text: String, sticker: Option<&crate::backend::Sticker>| {
+        message_picker.set(None);
+        let Some(live_cid) = active_live_channel.get() else { return };
+        crate::app::request_scroll_to_latest();
+        outbox::send(live_cid, drafts::Draft { text, reply: take_reply(), ..Default::default() }, sticker);
     };
-
-    // The composer input is a real multi-line text area: a modified Enter
-    // falls through to the platform default, which inserts a newline, and a
-    // pasted block keeps its newlines. It grows with the content up to
-    // `COMPOSER_MAX_ROWS` lines, then scrolls inside itself. `text_area`
-    // takes its placeholder at create time and the placeholder names the
-    // active channel, so a keyed switch rebuilds the input whenever that
-    // name changes. It also rebuilds when a phone shows or hides the chat: a
-    // text area measures its text when it is built, and in a hidden pane it
-    // has no width to measure with. The handlers and the value signal are
-    // shared handles: the switch's render closure runs once per rebuild, and
-    // closures are not `Clone`.
-    let composer_key_rc: Rc<dyn Fn(&KeyEvent) -> KeyOutcome> = Rc::new(composer_key);
-    let update_on_type_rc: Rc<dyn Fn(String)> = Rc::new(update_on_type);
-    let composer_input = move || {
-        let (update, key) = (update_on_type_rc.clone(), composer_key_rc.clone());
-        let placeholder = composer_placeholder.read_only();
-        switch(move || (placeholder.get(), mobile::hidden(mobile::Pane::Chat)), move |(ph, _): &(Option<String>, bool)| {
-            let (update, key) = (update.clone(), key.clone());
-            let mut builder = runtime_vocabulary::builders::text_area()
-                .value(composer)
-                .on_change(move |v: String| (update)(v))
-                .on_key_down(move |ev: &KeyEvent| (key)(ev))
-                .max_rows(COMPOSER_MAX_ROWS)
-                .style(move || StyleRules {
-                    // Starts at the bar's 40px field height and grows with
-                    // the content; the borderless-field recipe comes from
-                    // `borderless_input`, carrying over only the padding,
-                    // transparent fill, flex grow and text style.
-                    flex_grow: Some(grow(1.0)),
-                    min_height: Some(px(COMPOSER_MIN_HEIGHT)),
-                    padding_top: Some(px(COMPOSER_PAD_Y)),
-                    padding_bottom: Some(px(COMPOSER_PAD_Y)),
-                    padding_left: Some(px(12.0)),
-                    padding_right: Some(px(12.0)),
-                    // The size of a message. Safari on a phone zooms the page
-                    // into a field whose text is smaller than 16px.
-                    font_size: Some(px(if mobile::is_phone() { 16.0 } else { 15.0 })),
-                    line_height: Some(runtime_core::Tokenized::Literal(COMPOSER_LINE)),
-                    background: Some(col("transparent")),
-                    color: Some(col(TEXT)),
-                    ..borderless_input()
-                });
-            if let Some(placeholder) = ph {
-                builder = builder.placeholder(placeholder.clone());
-            }
-            builder.test_id("composer").on_handle(move |handle| field.fill(handle)).build()
-        })
-    };
+    let on_gif: Rc<dyn Fn(discord_server::gifs::Gif)> =
+        Rc::new(move |gif| send_picked(discord_server::gifs::gif_message(&gif), None));
+    let on_sticker: Rc<dyn Fn(crate::backend::Sticker)> = Rc::new(move |sticker| send_picked(String::new(), Some(&sticker)));
 
     // The composer column: built from the send handlers (enter/stop/close)
     // defined in the closures above.
     let composer_area = ui! {
-        view(style = StyleRules {
-            position: Some(Position::Relative),
-            flex_direction: Some(FlexDirection::Column),
-            ..Default::default()
-        }) {
+        view(style = MessageArea().narrow(rx!(if mobile::is_phone() { MessageAreaNarrow::Yes } else { MessageAreaNarrow::No }))) {
             CompletionList(of = completions)
             // "Replying to <author>: <snippet>" strip: shows while a
             // message's Reply action is active (the per-row action bar
@@ -442,13 +192,18 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
             // rendered) while no reply is active.
             reply_preview(reply_ctx, reply_target)
             StagedFiles(files = pending_attachment)
-            emoji_popover
-            gif_popover
-            sticker_popover
+            PickerPanel(
+                open = message_picker,
+                text = composer,
+                field = field,
+                server_emoji = true,
+                on_gif = Some(on_gif),
+                on_sticker = Some(on_sticker),
+            )
             // Without a channel there is nowhere to write to. Until it is
             // known which one opens, the bar keeps its place.
             if active_live_channel.get().is_some() {
-                view(style = composer_bar()) {
+                view(style = MessageBox()) {
                     // `+` = open the file picker and stage a real image
                     // attachment (up to the shared per-message cap). The
                     // strip above the composer mirrors the staged list.
@@ -462,31 +217,24 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
                             on_press = do_attach,
                         )
                     }
-                    { composer_input() }
-                    // GIF = open/close the GIF picker (closes the emoji one,
-                    // like the reference app). Chip shared with the DM composer.
+                    MessageField(
+                        test_id = "composer",
+                        conversation = active_live_channel,
+                        text = composer,
+                        placeholder = composer_placeholder,
+                        completions = completions,
+                        field = field,
+                        on_send = do_send,
+                    )
                     // Hidden when the backend has no GIF service.
                     if crate::backend::capabilities().gifs {
-                        gif_button(gif_open, vec![emoji_open, sticker_open])
+                        PickerButton(kind = BoxPicker::Gif, open = message_picker)
                     }
-                    // Sticker = open/close the sticker picker (closes the others).
                     // Hidden when the backend has no stickers.
                     if crate::backend::capabilities().stickers {
-                        StickerButton(on = sticker_open, close_others = vec![gif_open, emoji_open])
+                        PickerButton(kind = BoxPicker::Sticker, open = message_picker)
                     }
-                    // Smile = open/close the emoji popover (closes the others).
-                    IconButton(
-                        test_id = "composer-emoji",
-                        label = "Emoji",
-                        glyph = Glyph::Drawing(crate::composer_icons::emoji_url),
-                        size = IconButtonSize::Large,
-                        open = emoji_open,
-                        on_press = move || {
-                            gif_open.set(false);
-                            sticker_open.set(false);
-                            emoji_open.set(!emoji_open.get());
-                        },
-                    )
+                    PickerButton(kind = BoxPicker::Emoji, open = message_picker)
                     // When the open channel lacks Send Messages, a muted line
                     // covers the bar (once permissions have loaded). Reactive so
                     // a denial that lands while the composer is open — and a
@@ -514,7 +262,7 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
                     }
                 }
             } else if !loaded.get() {
-                view(style = composer_bar()) {}
+                view(style = MessageBox()) {}
             }
             // Visible rejection line for the attach flow: a bad type
             // / oversize / over-count pick (or a picker error) shows
@@ -534,35 +282,7 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
 
 #[cfg(test)]
 mod tests {
-    use runtime_core::KeyEvent;
-
-    use super::{enter_action, EnterAction};
     use crate::emoji_autocomplete::shortcode_context;
-
-    #[test]
-    fn plain_enter_still_sends() {
-        // A plain Enter on the composer sends the message.
-        assert_eq!(enter_action(&KeyEvent::new("Enter")), EnterAction::Send);
-    }
-
-    #[test]
-    fn shift_enter_inserts_newline() {
-        // Shift+Enter does not send: the platform default runs and inserts
-        // a newline. The other modifiers behave the same way.
-        let shift = KeyEvent { shift: true, ..KeyEvent::new("Enter") };
-        assert_eq!(enter_action(&shift), EnterAction::Newline);
-        let ctrl = KeyEvent { ctrl: true, ..KeyEvent::new("Enter") };
-        assert_eq!(enter_action(&ctrl), EnterAction::Newline);
-        let alt = KeyEvent { alt: true, ..KeyEvent::new("Enter") };
-        assert_eq!(enter_action(&alt), EnterAction::Newline);
-        let meta = KeyEvent { meta: true, ..KeyEvent::new("Enter") };
-        assert_eq!(enter_action(&meta), EnterAction::Newline);
-        // An open IME composition owns Enter: neither send nor newline.
-        let composing = KeyEvent { composing: true, ..KeyEvent::new("Enter") };
-        assert_eq!(enter_action(&composing), EnterAction::Other);
-        // Keys that are not Enter are not this layer's business.
-        assert_eq!(enter_action(&KeyEvent::new("a")), EnterAction::Other);
-    }
 
     #[test]
     fn pasted_newlines_survive() {

@@ -29,7 +29,6 @@ pub(super) struct ShellState {
     pub(super) deafened: Signal<bool>,
     pub(super) camera: Signal<bool>,
     pub(super) screen_share: Signal<bool>,
-    pub(super) emoji_open: Signal<bool>,
     pub(super) friends_entry: Rc<dyn Fn() -> Element>,
     pub(super) friends_open: Signal<bool>,
     pub(super) friends_snap: Signal<Vec<crate::friends_view::FriendRow>>,
@@ -145,7 +144,10 @@ pub(super) struct ShellState {
     pub(super) blocked_users: Signal<Vec<crate::blocks::BlockedUser>>,
     pub(super) revealed_blocked: Signal<Vec<i64>>,
     pub(super) server_menu_open: Signal<bool>,
-    pub(super) gif_open: Signal<bool>,
+    /// The picker that is open over the message box of a channel, and over that
+    /// of a direct conversation.
+    pub(super) message_picker: Signal<Option<super::message_box::BoxPicker>>,
+    pub(super) direct_picker: Signal<Option<super::message_box::BoxPicker>>,
     pub(super) search_results: Signal<Option<discord_server::search::SearchResults>>,
     /// The server in front of the user, `None` while the direct messages are.
     pub(super) server_in_front: Memo<Option<i64>>,

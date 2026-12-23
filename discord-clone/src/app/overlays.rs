@@ -165,6 +165,7 @@ pub(super) fn build(s: &ShellState) -> OverlaysParts {
         live_dms,
         live_dm_active,
         live_dm_messages,
+        s.direct_picker,
         friends_snap,
         live_members,
         gateway,

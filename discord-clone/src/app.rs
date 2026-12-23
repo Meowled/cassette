@@ -129,7 +129,8 @@ pub(crate) fn jump_target() -> Option<i64> {
 }
 mod search;
 mod composer;
-mod completions;
+pub(crate) mod completions;
+pub(crate) mod message_box;
 mod member_list;
 mod overlays;
 pub(crate) mod mobile;
@@ -464,10 +465,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let sidebar_width: Signal<f32> = signal(240.0);
     let member_panel_width: Signal<f32> = signal(240.0);
     let composer: Signal<String> = signal(String::new());
-    // Emoji-picker popover: `true` = the floating emoji grid is open above the
-    // smile button. Pure local UI state (no backend), toggled by the smile
-    // icon and closed by picking an emoji or tapping elsewhere.
-    let emoji_open: Signal<bool> = signal(false);
     // The files staged by the composer's attach button. The cards over the
     // message box show them (`StagedFiles`), an 'x' on a card removes one, and
     // Send takes them all with the text. Keys come from `attach_next_key`.
@@ -587,9 +584,10 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // to reveal this session (see `crate::blocks`).
     let blocked_users: Signal<Vec<crate::blocks::BlockedUser>> = signal(Vec::new());
     let revealed_blocked: Signal<Vec<i64>> = signal(Vec::new());
-    // The composer's GIF picker, and which message's "⋯" menu is open (see
-    // `popups`).
-    let gif_open: Signal<bool> = signal(false);
+    // The picker over the message box of a channel and of a direct
+    // conversation, and which message's "⋯" menu is open (see `popups`).
+    let message_picker: Signal<Option<message_box::BoxPicker>> = signal(None);
+    let direct_picker: Signal<Option<message_box::BoxPicker>> = signal(None);
     // The header search panel's results (see `search`): the panel is open
     // while they are set, and `popups` closes it — outside click, Escape,
     // navigation, Settings — by clearing them.
@@ -921,7 +919,8 @@ fn app_shell(authed: Signal<bool>) -> Element {
         user_popup: user_popup.clone(),
         blocked_users: blocked_users.clone(),
         server_menu_open: server_menu_open.clone(),
-        gif_open: gif_open.clone(),
+        message_picker,
+        direct_picker,
         search_results: search_results.clone(),
         server_in_front: memo(move || active_live_server.get().filter(|_| !live_dm_mode.get())),
         members_pref: members_pref.clone(),
@@ -960,7 +959,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         deafened: deafened.clone(),
         camera: camera.clone(),
         screen_share: screen_share.clone(),
-        emoji_open: emoji_open.clone(),
         friends_entry: friends_entry.clone(),
         friends_open: friends_open.clone(),
         friends_snap: friends_snap.clone(),

@@ -2072,6 +2072,45 @@ stylesheet! {
 }
 
 stylesheet! {
+    /// A message box with all that belongs to it, in line with the messages
+    /// over it.
+    pub MessageArea<()> {
+        base(_t) {
+            position: Position::Relative,
+            flex_direction: FlexDirection::Column,
+            flex_shrink: 0.0,
+            margin_horizontal: ROW_PAD,
+        }
+        // On a phone the width is for the text.
+        variant narrow {
+            #[default]
+            no(_t) {}
+            yes(_t) { margin_horizontal: 8.0 }
+        }
+    }
+}
+
+stylesheet! {
+    /// The bar with the field and the buttons beside it. With the gap under it,
+    /// its top lines up with the user panel's.
+    pub MessageBox<()> {
+        base(_t) {
+            // Holds the cover for those who may not write.
+            position: Position::Relative,
+            min_height: 48.0,
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            gap: 8.0,
+            margin_bottom: 8.0,
+            padding_horizontal: 4.0,
+            border_radius: 8.0,
+            background: col(theme::BG_INPUT),
+        }
+    }
+}
+
+stylesheet! {
     /// Where the list of completions stands: right over the message box and
     /// whatever is attached to it.
     pub CompletionAnchor<()> {

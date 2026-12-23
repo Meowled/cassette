@@ -15,8 +15,6 @@ use crate::theme;
 use crate::style_helpers::{col, px, rounded};
 use discord_server::gifs::{Gif, GifPage};
 use icons_lucide::SEARCH;
-use crate::composer_icons::gif_url;
-use crate::icon_button::{Glyph, IconButton, IconButtonSize};
 use runtime_core::{
     after_ms_detached, component, icon, memo, signal, ui, AlignItems, Element,
     FlexDirection, JustifyContent, ObjectFit, Overflow, Signal, StyleRules,
@@ -41,28 +39,6 @@ fn card_width() -> f32 {
 /// the padding.
 fn column_width(card: f32) -> f32 {
     (card - 2.0 * PAD - GAP) / 2.0
-}
-
-/// The composer's GIF button: opens and closes the picker (`on`), closing
-/// `close_others`, the composer's other pickers. Shared by the channel
-/// composer in `app/composer.rs` and the live DM composer in
-/// `live_dm_view.rs`.
-pub(crate) fn gif_button(on: Signal<bool>, close_others: Vec<Signal<bool>>) -> Element {
-    ui! {
-        IconButton(
-            test_id = "gif-button",
-            label = "GIFs",
-            glyph = Glyph::Drawing(gif_url),
-            size = IconButtonSize::Large,
-            open = on,
-            on_press = move || {
-                for other in &close_others {
-                    other.set(false);
-                }
-                on.set(!on.get());
-            },
-        )
-    }
 }
 
 /// Split `gifs` into two columns, each GIF going to the shorter one (the
@@ -301,6 +277,7 @@ pub fn GifPicker(on_pick: Option<Rc<dyn Fn(Gif)>>) -> Element {
                 icon(SEARCH).color(|| theme::live(theme::TEXT_MUTED)).size(16.0)
                 text_input(
                     value = query,
+                    autofocus = crate::app::mobile::takes_caret(),
                     on_change = on_change,
                     placeholder = "Search GIPHY",
                     test_id = "gif-search-input",

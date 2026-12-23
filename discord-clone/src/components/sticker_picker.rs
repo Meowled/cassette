@@ -1,14 +1,12 @@
-//! `sticker_picker` — the composer's sticker button and picker card.
+//! `sticker_picker` — the composer's sticker picker card.
 //!
 //! The card is the GIF picker's size and shape: a search field, then the
 //! stickers of every server you are in, the open server's first, each under
 //! its server's name. Search matches a sticker's name, description and
 //! related emoji. Tapping one hands it to `on_pick`; the composer sends it at
-//! once. Shared by the channel composer and the live DM composer.
+//! once.
 
 use crate::backend::Sticker;
-use crate::composer_icons::sticker_url;
-use crate::icon_button::{Glyph, IconButton, IconButtonSize};
 use crate::style_helpers::{col, pct, px, rounded};
 use crate::theme;
 use icons_lucide::SEARCH;
@@ -31,40 +29,6 @@ struct Group {
     name: String,
     stickers: Vec<Sticker>,
 }
-
-/// The open/close decision a composer popover toggle makes on a press that
-/// ends on it: the popover's open flag flips. Closing the other pickers is
-/// the caller's job (it writes signals); this part stays pure so the
-/// decision is unit-tested.
-pub(crate) fn sticker_open_condition(open: bool) -> bool {
-    !open
-}
-
-/// The sticker button: opens/closes the picker (closing the others first),
-/// beside the GIF and emoji buttons.
-#[component]
-pub(crate) fn StickerButton(
-    on: Signal<bool>,
-    #[prop(static)] close_others: Vec<Signal<bool>>,
-) -> Element {
-    ui! {
-        IconButton(
-            test_id = "sticker-button",
-            label = "Stickers",
-            glyph = Glyph::Drawing(sticker_url),
-            size = IconButtonSize::Large,
-            open = on,
-            on_press = move || {
-                for other in &close_others {
-                    other.set(false);
-                }
-                on.set(sticker_open_condition(on.get()));
-            },
-        )
-    }
-}
-
-
 
 /// Whether `s` matches the lower-cased search `q` (empty matches all).
 fn matches(s: &Sticker, q: &str) -> bool {
@@ -306,6 +270,7 @@ pub fn StickerPicker(on_pick: Option<Rc<dyn Fn(Sticker)>>) -> Element {
                 icon(SEARCH).color(|| theme::live(theme::TEXT_MUTED)).size(16.0)
                 text_input(
                     value = query,
+                    autofocus = crate::app::mobile::takes_caret(),
                     on_change = move |s: String| query.set(s),
                     placeholder = "Search stickers",
                     test_id = "sticker-search-input",
@@ -343,14 +308,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn sticker_open_condition() {
-        // A press that ends on a closed composer popover opens it; on an
-        // open one it closes it again - the same toggle the GIF and emoji
-        // buttons make inline in the composer.
-        assert!(super::sticker_open_condition(false));
-        assert!(!super::sticker_open_condition(true));
-    }
 
     #[test]
     fn search_matches_name_description_and_related_emoji() {
