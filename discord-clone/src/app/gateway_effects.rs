@@ -5,7 +5,7 @@ use super::shell_state::{open_channel, open_direct};
 use super::*;
 
 pub(super) fn build(s: &ShellState) -> Element {
-    let ShellState { active_live_channel, active_live_server, friends_snap, gateway, joined_voice, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_dm_active, live_dm_messages, live_dm_revision, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_servers, live_unread, live_unread_rev, unread_channel_server, live_voice_roster, live_voice_rev, load_busy, notif_level, on_screen, reaction_rev, reactions, user_status, authed, user_popup, user_profile, blocked_users, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, friends_snap, gateway, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_dm_active, live_dm_messages, live_dm_revision, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_servers, live_unread, live_unread_rev, unread_channel_server, load_busy, notif_level, on_screen, reaction_rev, reactions, user_status, authed, user_popup, user_profile, blocked_users, .. } = s.clone();
     let popup_ctx = user_popups::UserPopupCtx {
         popup: user_popup,
         profile: user_profile,
@@ -77,14 +77,6 @@ pub(super) fn build(s: &ShellState) -> Element {
     // remote change (the pre-fix gap: those only ever re-fetched on the
     // local user's own action). Captured as clones so the `move` render
     // closure owns them, mirroring `presence_buf` / `presence_rev` above.
-    // Voice rosters: the backend pushes `WsServerMsg::VoiceRoster` whole-list
-    // frames for a channel on every join/leave (and with the initial state on
-    // connect). Record the list per channel and bump `live_voice_rev`, which
-    // everything that shows the people of a call follows.
-    let voice_roster_buf = live_voice_roster.clone();
-    let voice_rev_sig = live_voice_rev.clone();
-    let joined_voice_sig = joined_voice.clone();
-    let me_uid = my_id;
     let member_server = active_live_server.clone();
     let member_roster = live_members.clone();
     let notif_level_sig = notif_level.clone();
@@ -478,6 +470,10 @@ pub(super) fn build(s: &ShellState) -> Element {
             if let Some(discord_server::server_settings::WsServerMsg::WhoIsOnline { people, .. }) = frame {
                 *presence_buf.borrow_mut() = people.iter().cloned().collect();
                 presence_rev.set(presence_rev.get() + 1);
+                // It comes with every fresh connection. Whoever left a call while there was none is still on the lists here.
+                if voice_call::heard_rosters(&shell, |all| *all = crate::backend::voice_rosters()) {
+                    crate::toast::failed("The connection was lost, so you left the call.");
+                }
             }
             // Every conversation gets this frame when the connection opens, as every server gets its settings frame.
             if let Some(discord_server::server_settings::WsServerMsg::DmChanged { dm_id, .. }) = frame {
@@ -687,30 +683,11 @@ pub(super) fn build(s: &ShellState) -> Element {
                     has_more_sig.set(*has_more);
                 }
             }
-            // The channel's whole voice roster just changed: record it so the
-            // sidebar draws the connected names under the row, and if the acting
-            // user dropped from the roster of the voice channel they are shown
-            // in, clear their join flag so the profile strip drops its line.
-            if let Some(discord_server::server_settings::WsServerMsg::VoiceRoster {
-                channel_id,
-                entries,
-                seq: _,
-            }) = frame {
-                let still_in = entries.into_iter().any(|u| u.user_id == me_uid);
-                voice_roster_buf.borrow_mut().insert(*channel_id, entries.clone());
-                voice_rev_sig.set(voice_rev_sig.get() + 1);
-                // Somebody who left takes their open volume menu with them.
-                for menu in [shell.voice_row_menu, shell.voice_tile_menu] {
-                    let roster = voice_roster_buf.borrow();
-                    if menu.peek().is_some_and(|id| !roster.values().flatten().any(|u| u.user_id == id)) {
-                        menu.set(None);
-                    }
-                }
-                match joined_voice_sig.get() {
-                    Some((_, ch)) if (ch as i64) == *channel_id && !still_in =>
-                        joined_voice_sig.set(None),
-                    _ => {},
-                }
+            // Somebody came into a call, left it, or changed what they send into it.
+            if let Some(discord_server::server_settings::WsServerMsg::VoiceRoster { channel_id, entries, seq: _ }) = frame {
+                voice_call::heard_rosters(&shell, |all| {
+                    all.insert(*channel_id, entries.clone());
+                });
             }
             // Something asked of the backend failed: an edit, a delete, a page
             // of history, a status. Or the session is over.

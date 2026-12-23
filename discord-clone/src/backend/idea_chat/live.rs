@@ -353,21 +353,25 @@ pub(crate) fn frames_for_world(world: &State) -> Vec<WsServerMsg> {
             out.push(channel_arrived(channel.clone()));
         }
     }
-    // A page that connects (or reconnects) while people are in a call sees
-    // them at once: each channel the snapshot holds callers in gets its
-    // roster frame.
-    for channel in world.voice.keys() {
-        out.push(voice_roster_of(world, *channel));
-    }
     out
 }
 
-/// The whole-list roster frame for one channel's current call: names and
+/// The whole-list roster frame for one channel's current call.
+pub(crate) fn voice_roster_of(world: &State, channel: Id) -> WsServerMsg {
+    WsServerMsg::VoiceRoster { channel_id: see(channel), entries: callers(world, channel), seq: 0 }
+}
+
+/// Everybody who is in a call, by its channel.
+pub(crate) fn rosters_of(world: &State) -> std::collections::HashMap<i64, Vec<VoiceUser>> {
+    world.voice.keys().map(|channel| (see(*channel), callers(world, *channel))).collect()
+}
+
+/// The people in one channel's current call: names and
 /// avatars resolved from the state's users, flags copied, join order kept. A
 /// user the state has no record for (they left the space, so the reducer has
 /// no row to draw a handle from) is named by their id, the way
 /// `friend_user_row` names a missing user.
-pub(crate) fn voice_roster_of(world: &State, channel: Id) -> WsServerMsg {
+fn callers(world: &State, channel: Id) -> Vec<VoiceUser> {
     let mut entries: Vec<VoiceUser> = Vec::new();
     for person in world.in_call(channel).into_iter() {
         let user = match world.users.get(&person.user) {
@@ -392,7 +396,7 @@ pub(crate) fn voice_roster_of(world: &State, channel: Id) -> WsServerMsg {
         };
         entries.push(user);
     }
-    WsServerMsg::VoiceRoster { channel_id: see(channel), entries, seq: 0 }
+    entries
 }
 
 fn space_order_first(spaces: Vec<Id>) -> Id {
@@ -1588,6 +1592,8 @@ mod tests {
             },
             other => panic!("wrong frame from voice_roster_of: {:?}", other),
         }
+        let all = rosters_of(&world);
+        assert_eq!((all.len(), all[&see(uid(10))].len()), (1, 2));
 
         let empty = State::default();
         match voice_roster_of(&empty, uid(10)) {

@@ -1165,6 +1165,11 @@ pub async fn set_everyone_permissions(server_id: i64, permissions: Permissions) 
 
 // --- the call accessors ------------------------------------------------------
 
+/// Everybody who is in a call now, by its channel.
+pub fn voice_rosters() -> std::collections::HashMap<i64, Vec<discord_server::voice::VoiceUser>> {
+    idea_chat::live::rosters_of(&idea_chat::live::snapshot())
+}
+
 pub async fn join_voice(channel_id: i64) -> Result<CallTicket, String> {
     IdeaChatBackend::join_voice(channel_id).await
         .map_err(|e| crate::errors::friendly(&e))

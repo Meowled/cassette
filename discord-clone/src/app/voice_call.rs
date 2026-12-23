@@ -18,6 +18,7 @@ use std::future::Future;
 use super::*;
 use crate::backend::VoiceFlags;
 use crate::icon_button::Press;
+use discord_server::voice::VoiceUser;
 
 /// A voice channel this tab is on its way into.
 #[derive(Clone, Copy, PartialEq)]
@@ -102,6 +103,37 @@ pub(super) fn leave(s: &ShellState) {
             }
         });
     }
+}
+
+/// Take over what the server says of who is in which call. It can take this
+/// account out of the one it is in here, as when the connection to it was
+/// lost. Answers whether it did.
+pub(super) fn heard_rosters(s: &ShellState, take_over: impl FnOnce(&mut HashMap<i64, Vec<VoiceUser>>)) -> bool {
+    let me = crate::auth::CURRENT_USER_ID.load(std::sync::atomic::Ordering::SeqCst);
+    let here = s.joined_voice.peek().map(|(_, at)| i64::from(at));
+    let in_it = |all: &HashMap<i64, Vec<VoiceUser>>| {
+        here.and_then(|at| all.get(&at)).is_some_and(|people| people.iter().any(|p| p.user_id == me))
+    };
+    let mut all = s.live_voice_roster.borrow_mut();
+    // Just joined, this account may not be on the list yet.
+    let was_in = in_it(&all);
+    take_over(&mut all);
+    let taken_out = was_in && !in_it(&all);
+    // Somebody who left takes their open volume menu with them.
+    for menu in [s.voice_row_menu, s.voice_tile_menu] {
+        if menu.peek().is_some_and(|id| !all.values().flatten().any(|p| p.user_id == id)) {
+            menu.set(None);
+        }
+    }
+    drop(all);
+    s.live_voice_rev.update(|r| r.wrapping_add(1));
+    if taken_out && s.joining.peek().is_some() {
+        // On the way into another channel.
+        s.joined_voice.set(None);
+    } else if taken_out {
+        leave(s);
+    }
+    taken_out
 }
 
 /// While this tab is in a call, ask it who is speaking, which videos there are
