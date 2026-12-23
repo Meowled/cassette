@@ -164,6 +164,12 @@ pub(super) fn make_way(s: &ShellState) -> bool {
     !dialogs(s).iter().any(|dialog| (dialog.open)())
 }
 
+/// Close every popup, dialog and full-screen pane.
+pub(super) fn close_all(s: &ShellState) {
+    close(&popups(s));
+    close(&dialogs(s));
+}
+
 /// The place in front is gone: close the popup over it and the dialogs about it.
 pub(super) fn leave_place(s: &ShellState) {
     close(&popups(s));

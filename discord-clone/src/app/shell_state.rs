@@ -276,9 +276,7 @@ pub(super) fn show_direct(s: &ShellState, dm_id: i64) {
 
 /// Bring the conversation pane to the front: close what covers it.
 fn leave_settings(s: &ShellState) {
-    s.profile_mode.set(false);
-    s.notif_mode.set(false);
-    s.ss_open.set(false);
+    popups::close_all(s);
     s.voice_stage.set(None);
     mobile::show(mobile::Pane::Chat);
 }
