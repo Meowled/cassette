@@ -127,8 +127,8 @@ pub fn menu_panel() -> StyleRules {
 /// The app's single canonical **text-field** style: every typed input
 /// (login, sign-up, role name, emoji name, invite code, Join a Server,
 /// DM search, settings fields) shares this treatment — a 1px DIVIDER edge
-/// so the field reads as a field on any fill, `BG_INPUT` panel, a pinned
-/// caret visible on the dark fill, and one height / horizontal padding /
+/// so the field reads as a field on any fill, the theme's `well` inside it, a
+/// caret pinned to the text's colour, and one height / horizontal padding /
 /// corner radius. Callers override only what their row needs
 /// (`flex_grow`, `align_self`, a `margin_*`) by struct-updating off this.
 /// The framework has no author focus-state hook on a plain `StyleRules`,
@@ -140,7 +140,7 @@ pub fn text_field_style() -> StyleRules {
             height: Some(px(34.0)),
             padding_left: Some(px(10.0)),
             padding_right: Some(px(10.0)),
-            background: Some(col(theme::BG_INPUT)),
+            background: Some(theme::well()),
             color: Some(col(theme::TEXT_STRONG)),
             caret_color: Some(col(theme::TEXT_STRONG)),
             border_top_width: Some(Tokenized::Literal(1.0)),
