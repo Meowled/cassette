@@ -34,7 +34,7 @@ fn live_msg(frame: &discord_server::server_settings::WsServerMsg) -> Option<Live
 }
 
 pub(super) fn build(s: &ShellState) -> Element {
-    let ShellState { active_live_channel, active_live_server, friends_snap, gateway, live_attachments, live_dm_active, live_dm_messages, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_unread, live_unread_rev, unread_channel_server, notif_level, on_screen, reaction_rev, reactions, user_status, authed, user_popup, blocked_users, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, friends_snap, gateway, live_attachments, live_dm_active, live_dm_messages, live_editing, live_members, live_messages, live_presence, live_presence_rev, live_revision, live_unread, live_unread_rev, unread_channel_server, notif_level, on_screen, reaction_rev, reactions, user_status, authed, user_popup, blocked_users, .. } = s.clone();
     let popup_ctx = user_popups::UserPopupCtx::of(s);
     // The rail shows connection state itself (see `rail.rs`: a red/yellow dot
     // only while Closed/Error/Connecting, nothing while connected), so no
@@ -53,16 +53,14 @@ pub(super) fn build(s: &ShellState) -> Element {
         });
     }
 
-    // Reactive "watch every frame" effect: `switch` re-runs its arm whenever
+    // Reactive "watch every frame" effect: `switch` re-runs its arm with every
     // frame. This one runs a SIDE EFFECT (absorb the message into `live_messages`
     // and bump `live_revision`), not a render — so it returns an inert 0-height
     // `view` (the no-op-render idiom; the element itself is never seen, mounted
-    // in the rail below). Only `Message` frames are buffered; `History` replies
-    // surface as a run of `Message { new: false }` frames, which land here too.
+    // in the rail below). A live message is a frame of its own, a page of history
+    // is one `History` frame with all of its rows.
     let live_buf = live_messages.clone();
     let live_rev = live_revision.clone();
-    let mentioned_buf = live_mentioned.clone();
-    let mention_rev = live_mention_rev.clone();
     let unread_live = live_unread.clone();
     let unread_live_rev = live_unread_rev.clone();
     let unread_owner = unread_channel_server.clone();
@@ -77,15 +75,17 @@ pub(super) fn build(s: &ShellState) -> Element {
     // Persisted/live attachments cloned so the gateway effect can store each
     // message frame's `attachments` list for the row renderer below.
     let attach_buf = live_attachments.clone();
-    // [Feature 14] A `MemberChanged` frame (another account joined or was
-    // kicked/banned) re-fetches the active server's roster — the same
-    // `list_members` call the kick/ban/role-change callbacks use — so the
-    // live member panel's rows AND its "MEMBERS — N" header update for a
-    // remote change (the pre-fix gap: those only ever re-fetched on the
-    // local user's own action). Captured as clones so the `move` render
-    // closure owns them, mirroring `presence_buf` / `presence_rev` above.
-    let member_server = active_live_server.clone();
-    let member_roster = live_members.clone();
+    // The members of the open server, for the member list with its count.
+    // Recording the roster also names newcomers in the typing row.
+    let read_members = move || {
+        let Some(server) = active_live_server.get() else { return };
+        runtime_core::spawn_then_in(&shell_alive(), crate::backend::list_members(server), move |members| {
+            if let Ok(members) = members {
+                crate::mentions::members_loaded(server, &members);
+                live_members.set(members);
+            }
+        });
+    };
     let notif_level_sig = notif_level.clone();
     let shell = s.clone();
     // Friends, requests and blocked people come with the first state of a
@@ -183,17 +183,11 @@ pub(super) fn build(s: &ShellState) -> Element {
                 let in_front = on_screen.get() == Some(*channel_id);
                 let news = *new && !mine && !in_front;
                 if *new && mine {
-                    unread::mark_channel_read(&unread_live, unread_live_rev, &mentioned_buf, mention_rev, *channel_id);
+                    unread::clear(&unread_live, unread_live_rev, &[*channel_id]);
                 } else if *new && in_front {
                     unread::seen(*channel_id, *message_id);
                 }
-                // Live @mention indicator: news that names the signed-in user
-                // bumps that channel's unread-mention count.
                 let is_mention = me != 0 && mentioned_user_ids.contains(&me);
-                if news && is_mention {
-                    *mentioned_buf.borrow_mut().entry(*channel_id).or_insert(0) += 1;
-                    mention_rev.set(mention_rev.get() + 1);
-                }
                 // Real unread counts: news adds one unread to its channel (and
                 // one unread mention when it names the signed-in user — the
                 // `unread_mentions` invariant is `0..=count`, so both counters
@@ -498,30 +492,10 @@ pub(super) fn build(s: &ShellState) -> Element {
                 typing::heard(*channel_id, *user_id);
             }
             // A member joined or left the server (another account redeemed an
-            // invite, or was kicked/banned by someone else). Re-fetch the
-            // active server's roster when the frame names it — the SAME
-            // `list_members` call the kick/ban/role-change callbacks use — so
-            // the live member panel's rows AND its "MEMBERS — N" header
-            // reflect the change (the pre-fix gap: the roster only ever
-            // re-fetched on the local user's own action). `user_id` /
-            // `joined` are carried for completeness (a future
-            // "just joined" / "just left" transition could use them), but the
-            // re-fetch is the single source of truth, so it's the whole of the
-            // handling here. `frame` is a `&WsServerMsg`, so copy the id out.
-            // Recording the roster also names newcomers in the typing row.
+            // invite, or was kicked/banned by someone else).
             if let Some(discord_server::server_settings::WsServerMsg::MemberChanged { server_id, .. }) = frame {
                 if active_live_server.get() == Some(*server_id) {
-                    let sid = *server_id;
-                    runtime_core::spawn_then_in(
-                        &crate::app::shell_alive(),
-                        crate::backend::list_members(sid),
-                        move |members| {
-                            if let Ok(members) = members {
-                                crate::mentions::members_loaded(sid, &members);
-                                live_members.set(members);
-                            }
-                        },
-                    );
+                    read_members();
                 }
             }
             // A server's named roles changed: refetch them (name colours,
@@ -536,17 +510,7 @@ pub(super) fn build(s: &ShellState) -> Element {
                 // the permissions context does not know the server yet. Recording the roster tells it, and loads the
                 // roles.
                 if active_live_server.get() == Some(*server_id) {
-                    let sid = *server_id;
-                    runtime_core::spawn_then_in(
-                        &crate::app::shell_alive(),
-                        crate::backend::list_members(sid),
-                        move |members| {
-                            if let Ok(members) = members {
-                                crate::mentions::members_loaded(sid, &members);
-                                live_members.set(members);
-                            }
-                        },
-                    );
+                    read_members();
                 }
                 // Roles and overwrites decide which channels this user can see.
                 start::read_channels(&shell, *server_id);
@@ -563,35 +527,7 @@ pub(super) fn build(s: &ShellState) -> Element {
                 if user_popup.get().is_some_and(|open| open.user_id() == *user_id) {
                     popup_ctx.refresh(*user_id);
                 }
-                if let Some(sid) = member_server.get() {
-                    runtime_core::spawn_then_in(
-                        &crate::app::shell_alive(),
-                        crate::backend::list_members(sid),
-                        move |fresh| {
-                            if let Ok(fresh) = fresh {
-                                member_roster.set(fresh);
-                            }
-                        },
-                    );
-                }
-            }
-            if let Some(discord_server::server_settings::WsServerMsg::MemberChanged {
-                server_id,
-                ..
-            }) = frame
-            {
-                let server_id = *server_id;
-                if member_server.get() == Some(server_id) {
-                    runtime_core::spawn_then_in(
-                        &crate::app::shell_alive(),
-                        crate::backend::list_members(server_id),
-                        move |fresh| {
-                            if let Ok(fresh) = fresh {
-                                member_roster.set(fresh);
-                            }
-                        },
-                    );
-                }
+                read_members();
             }
             // Somebody asked to be a friend, answered, or was blocked, here or
             // on another of your devices.

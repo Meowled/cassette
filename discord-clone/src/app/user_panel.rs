@@ -146,10 +146,8 @@ pub(super) fn user_panel(s: &ShellState) -> Element {
             on_press = voice_call::press(s, voice_call::toggle_deafen),
         )
     };
-    // Settings gear: opens the full-screen User Settings overlay
-    // (the same build-once/toggle idiom as before). Log Out and the
-    // Keybinds section live in that screen's sidebar, so the panel
-    // itself carries only the three voice affordances.
+    // Settings gear: opens the full-screen User Settings overlay. Log Out
+    // and the Keybinds section live in that screen's sidebar.
     let settings_btn = ui! {
         IconButton(
             test_id = "user-settings",

@@ -377,14 +377,10 @@ fn ChannelLine(
 /// what this user may.
 fn channel_menu(s: &ShellState, server: i64, id: i64, name: &str) -> Vec<MenuEntry> {
     let mut entries: Vec<MenuEntry> = Vec::new();
-    let ShellState { live_unread, live_unread_rev, live_mentioned, live_mention_rev, .. } = s.clone();
-    if !super::unread::channels_to_mark(&live_unread.borrow(), &[id]).is_empty() {
-        let unread = live_unread.clone();
-        entries.push((
-            "Mark As Read",
-            false,
-            Rc::new(move || super::unread::mark_channel_read(&unread, live_unread_rev, &live_mentioned, live_mention_rev, id)),
-        ));
+    let (unread, unread_rev) = (s.live_unread.clone(), s.live_unread_rev);
+    if !super::unread::channels_to_mark(&unread.borrow(), &[id]).is_empty() {
+        let unread = unread.clone();
+        entries.push(("Mark As Read", false, Rc::new(move || super::unread::clear(&unread, unread_rev, &[id]))));
     }
     entries.push(("Copy Channel ID", false, Rc::new(move || crate::toast::copy(id.to_string(), "Channel ID copied"))));
     let named = |run: fn(i64, String)| {

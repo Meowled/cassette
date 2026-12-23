@@ -564,7 +564,6 @@ pub(crate) fn display_of(user: User) -> Option<String> {
     }
 }
 
-/// An edited-message frame: replace the stored content for the id.
 /// Hand the screens a run of frames one at a time. They watch ONE signal, and setting it several times in the same instant leaves
 /// only the last value to be read, so frames sent in a burst (a snapshot's refresh frames) have to be spaced.
 fn deliver_spaced(incoming: Signal<Option<WsServerMsg>>, frames: Vec<WsServerMsg>) {
@@ -691,10 +690,6 @@ pub(crate) fn reaction(added: bool, channel: Id, message: Id, user: Id, emoji: S
     }
 }
 
-/// A full message frame from a live `MessageCreated` event or a history page
-/// (`new: false` for history). Author name and reactions cross through the
-/// reducer state and the id table.
-///
 /// Who wrote a message, as its frame names them: the handle, the avatar and the decoration, read from the reducer's
 /// users. An author the state does not know has neither of the last two.
 pub(crate) fn author_of(world: &State, author: Id) -> (String, Option<String>, Option<String>) {

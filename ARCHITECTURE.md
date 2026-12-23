@@ -159,7 +159,7 @@ database stores only the path.
 | Gateway | `gateway_effects.rs` | Applying incoming `WsServerMsg` frames to state |
 | Server rail | `rail.rs` | The left column of server icons |
 | Channel sidebar | `sidebar.rs`, `channel_list.rs`, `user_panel.rs` | The server menu, categories and channels, the panel of the signed-in user |
-| Unread | `unread.rs` | Which channels still carry unread messages or mentions, and the one path that clears them (`mark_channel_read`, shared by the channel and server "Mark As Read" items) |
+| Unread | `unread.rs` | Which channels still carry unread messages or mentions, and the one path that clears them (`mark_read`, shared by the channel and server "Mark As Read" items) |
 | Messages | `messages.rs`, `message_view.rs`, `message_editor.rs`, `pages.rs` | Header, message list, one message row, changing a message, which pages of the history are here |
 | Search | `search.rs`, `jump.rs`, `pinned.rs` | The header search box, jumping to a message, the pinned ones |
 | Composer | `composer.rs`, `message_box.rs`, `completions.rs`, `drafts.rs`, `outbox.rs`, `typing.rs` | The input that channels and DMs share, what it completes, half-written messages, the ones on their way, who is typing |

@@ -88,13 +88,6 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
     };
     let hash_style = StyleRules { font_size: Some(px(20.0)), color: Some(col(TEXT_MUTED)), ..Default::default() };
     let title_style = StyleRules { font_size: Some(px(15.0)), font_weight: Some(FontWeight::SemiBold), color: Some(col(TEXT)), ..Default::default() };
-    // Live-mode header: a live channel's name has no mock counterpart, so it's
-    // looked up from `live_channels` (fetched when the live server was
-    // selected). Backend channels have no topic, so the header shows just the
-    // channel name. `live_channels` is a `Copy` `Signal`, so
-    // capturing it here is cheap; the arm re-runs whenever
-    // `active_live_channel` (in the key) changes. `None` falls through to the
-    // mock header below, byte-for-byte unchanged.
     // Opening a search result: switch to its channel the way the sidebar
     // does, then let `jump` page back until the message is loaded.
     let on_goal: Rc<dyn Fn(i64, super::jump::Goal)> = Rc::new({
@@ -140,10 +133,8 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
             let header_style = header_style.clone();
             let hash_style = hash_style.clone();
             let title_style = title_style.clone();
-            // [Feature 16] Real account with no live channel: don't fall
-            // through to a mock header (it would show the demo `SERVERS[0]`
-            // channel). Show a neutral onboarding title during the login ->
-            // server-fetch race / for a zero-server account.
+            // Backend channels have no topic, so the header shows just the
+            // channel's name.
             match *live_cid {
             None => ui! {
                     view(style = header_style) {
@@ -165,9 +156,6 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                         .with(|all| all.iter().find(|c| c.id == live_id).map(|c| c.name.clone()))
                         .unwrap_or_default()
                 });
-                // The live header early-returns here (before the mock server
-                // lookup at the bottom of this `switch` render, which would
-                // `unwrap()` a non-mock id and panic in live mode).
                 // Phones: Discord's mobile header. Back, the channel name over "N Online", and a search icon that swaps the
                 // title for the search box (and back).
                 if *phone {
@@ -259,23 +247,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
         },
     );
 
-    // Slowmode indicator for the active channel: a channel-keyed `switch` that
-    // resolves the current channel's `slowmode_secs` (`Option<u32>`) and feeds
-    // it to `SlowmodeIndicator(secs)`. When the active channel has no slowmode
-    // (`None`) — or when on a live channel (backend channels have no slowmode
-    // column yet) — it passes `0`, and the component renders *nothing* (no
-    // pill, no empty node). Only the couple of mock channels with
-    // `slowmode_secs: Some(_)` show the pill. Gated per-channel rather than
-    // unconditional, so the "every channel shows a timer" anti-pattern (the one
-    // that spliced a bare `SlowmodeIndicator()` into the composer column) is
-    // gone. `active_server`/`active_channel` are `Copy` signals, so capturing
-    // them is cheap; the arm re-runs only on a real channel/server change.
-    // Slowmode was a mock-channel-only feature (live backend channels have no
-    // slowmode column); deleted with the mock data.
-
-    // Message list — the gateway-fed buffer for the live channel (the mock
-    // seed-message render is gone). `sent_read` handled the mock send log
-    // below; it's now unused there but kept for the live on_send path.
+    // Message list — the gateway-fed buffer for the open channel.
     let live_read = live_messages.clone();
     // Attachments per wire `message_id` cloned for the row renderer below —
     // the gateway effect stored each frame's list; a row looks its id up.

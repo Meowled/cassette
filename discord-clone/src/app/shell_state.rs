@@ -8,7 +8,6 @@ use crate::confirm::Question;
 pub(super) struct ShellState {
     pub(super) active_live_channel: Signal<Option<i64>>,
     pub(super) active_live_server: Signal<Option<i64>>,
-    pub(super) active_server: Signal<u32>,
     pub(super) attach_busy: Signal<bool>,
     pub(super) attach_error: Signal<String>,
     pub(super) attach_next_key: Signal<i64>,
@@ -53,8 +52,6 @@ pub(super) struct ShellState {
     pub(super) live_edit_text: Signal<String>,
     pub(super) live_editing: Signal<Option<i64>>,
     pub(super) live_members: Signal<Vec<crate::moderation::MemberInfo>>,
-    pub(super) live_mention_rev: Signal<u32>,
-    pub(super) live_mentioned: Rc<RefCell<HashMap<i64, i64>>>,
     pub(super) live_messages: Rc<RefCell<HashMap<i64, Vec<LiveMsg>>>>,
     pub(super) live_presence: Rc<RefCell<HashMap<i64, String>>>,
     pub(super) live_presence_rev: Signal<u32>,

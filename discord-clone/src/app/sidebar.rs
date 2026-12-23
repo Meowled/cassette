@@ -148,7 +148,7 @@ const MARK_READ: &str = "menu-mark-server-read";
 /// An open server: its name with its menu, the phone's search field, and the
 /// channels, which scroll.
 fn server_column(s: &ShellState, server: i64) -> Element {
-    let ShellState { active_live_server, live_channels, live_mentioned, live_mention_rev, live_servers, live_unread, live_unread_rev, server_menu_open, .. } = s.clone();
+    let ShellState { active_live_server, live_channels, live_servers, live_unread, live_unread_rev, server_menu_open, .. } = s.clone();
     let server_header_ref: Ref<ViewHandle> = Ref::<ViewHandle>::new();
     let server_menu = server_dropdown(
         server_menu_open,
@@ -157,8 +157,6 @@ fn server_column(s: &ShellState, server: i64) -> Element {
         live_channels,
         live_unread.clone(),
         live_unread_rev,
-        live_mentioned.clone(),
-        live_mention_rev,
         Rc::new({
             let shell = s.clone();
             move || shell.invite_people()
@@ -213,8 +211,6 @@ fn server_dropdown(
     channels: Signal<Vec<crate::servers::ChannelSummary>>,
     unread: Rc<RefCell<HashMap<i64, (i64, i64)>>>,
     unread_rev: Signal<u32>,
-    mentioned: Rc<RefCell<HashMap<i64, i64>>>,
-    mention_rev: Signal<u32>,
     invite: Rc<dyn Fn()>,
     settings: Rc<dyn Fn()>,
     create: Rc<dyn Fn(&str)>,
@@ -252,16 +248,13 @@ fn server_dropdown(
             // (label, test_id, icon, red, action); `None` is a divider.
             type Item = (&'static str, &'static str, IconData, bool, Rc<dyn Fn()>);
             let mut items: Vec<Option<Item>> = Vec::new();
-            // Cleared through the shared batch helper: one pass over the
-            // channels, each revision signal bumped once at the end, one
-            // backend mark per channel that had unread state.
-            let (u, m) = (unread.clone(), mentioned.clone());
+            let unread = unread.clone();
             items.push(Some((
                 "Mark Server As Read",
                 MARK_READ,
                 icons_lucide::CHECK_CHECK,
                 false,
-                Rc::new(move || super::unread::mark_channels_read(&u, unread_rev, &m, mention_rev, &unread_channels.get())),
+                Rc::new(move || super::unread::clear(&unread, unread_rev, &unread_channels.get())),
             )));
             if crate::mentions::can(P::CREATE_INVITE) {
                 items.push(Some(("Invite People", "menu-invite", USER_PLUS, false, invite.clone())));

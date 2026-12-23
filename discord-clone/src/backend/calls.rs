@@ -163,7 +163,6 @@ fn with_call<T>(f: impl FnOnce(&Call) -> T) -> Option<T> {
 /// not the room it is admitted to, so the grant — not a re-derivation —
 /// names the room.
 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
-#[cfg(any(target_arch = "wasm32", target_os = "android"))]
 pub(crate) fn room_of(grant: &str) -> String {
     grant.split('.').nth(1).unwrap_or("").to_string()
 }

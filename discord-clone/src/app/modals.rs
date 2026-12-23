@@ -1,7 +1,7 @@
-//! The rail's modal dialogs: join a server, create a server, and the live
-//! channel create / rename / delete, invite and server
-//! settings panels. Split out of `rail.rs`; reads the shared dialog state
-//! through `ShellState`.
+//! The dialogs of servers and their channels: join, create, a new channel or
+//! category, rename, invite, and the server's settings; and the two layers of a
+//! screen share. Split out of `rail.rs`; reads the shared dialog state through
+//! `ShellState`.
 //!
 //! Each dialog is in the page only while it is open (see `crate::dialog`), and is returned as itself, not inside an extra
 //! `view`: a dialog is a full-screen absolute layer sized 100% of its parent, and on Android a percentage resolves against

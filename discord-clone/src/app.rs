@@ -461,11 +461,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
     drafts::install();
     pages::install();
     crate::avatar_crop::install();
-    // [Feature 16] `active_server` is the *mock* selection signal: every pane
-    // renders live (backend) content now, so it keeps a `0` default that no
-    // real user path ever displays (see each pane's live/empty-state gate
-    // below).
-    let active_server: Signal<u32> = signal(0);
     // Resizable column widths (CSS pixels), driven by the thin drag handles
     // between the channel sidebar / main view and the main view / member list.
     // Both start at 240px; the handles
@@ -600,43 +595,20 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // The servers the user is in.
     let live_servers: Signal<Vec<crate::servers::ServerSummary>> = signal(Vec::new());
     let loaded: Signal<bool> = signal(false);
-    // Live-mode selection, parallel to (and independent of) the mock
-    // `active_server` signal. `active_live_server` is the id
-    // of a *real* backend server the user tapped (None = mock path is active);
-    // `live_channels` holds that server's channels, fetched on demand. Tapping
-    // a mock rail row sets `active_live_server` back to None, so the two modes
-    // never overlap and the mock path keeps its exact existing behaviour.
+    // The open server. `None` until one is picked, or if the user is in none.
     let active_live_server: Signal<Option<i64>> = signal(None);
     let live_channels: Signal<Vec<crate::servers::ChannelSummary>> = signal(Vec::new());
-    // The live channel the user tapped inside the active live server. Reset to
-    // None whenever `active_live_server` changes (new live server selected, or
-    // mock mode re-entered) — a channel id from a different server is stale.
+    // The open channel of that server. Opening another server closes it.
     let active_live_channel: Signal<Option<i64>> = signal(None);
     crate::mentions::install_channel(active_live_channel);
-    // Live @mention indicator state, driven by the real backend data (the
-    // mock path's `c.mentions`/`total_mentions` is its own, untouched copy).
-    // `live_mentioned` maps a live channel id -> count of UNREAD messages that
-    // mention the signed-in user. It is bumped by the gateway's inbound
-    // `Message { mentioned_user_ids, new: true }` frames and zeroed when the
-    // user opens the channel (the local "read" reset — the backend's own
-    // per-channel unread-mentions is exposed via `unread_counts(server_id)`,
-    // but a live client that is actively watching only needs the local count).
-    // Mutating the HashMap does not trigger reactivity, so `live_mention_rev`
-    // is bumped on every change and folded into the sidebar `switch` key —
-    // exactly the `live_revision` idiom used for the message buffer.
-    let live_mentioned: Rc<RefCell<HashMap<i64, i64>>> = Rc::new(RefCell::new(HashMap::new()));
-    let live_mention_rev: Signal<u32> = signal(0);
     // Live per-channel UNREAD COUNTS: `count` = messages not yet read;
     // `unread_mentions` = the subset that @mention the signed-in user
     // (0..=count). Every server's are read when the connection opens and
     // again when a server is entered (`unread_counts`), each `Message` frame
     // counts on from there, and a `ChannelRead` frame takes in what another
-    // device read; `unread` has the rules. This is the REAL data source for
-    // the marks in the rail and the sidebar — independent of `live_mentioned`
-    // above, which stays the gateway-incrementing local indicator for the
-    // currently open session. Mutating the HashMap does not trigger
-    // reactivity, so `live_unread_rev` is bumped on every change and folded
-    // into the sidebar `switch` key — exactly the `live_mention_rev` idiom.
+    // device read; `unread` has the rules. The marks in the rail and the sidebar
+    // read it. Mutating the HashMap does not trigger reactivity, so
+    // `live_unread_rev` is bumped on every change.
     let live_unread: Rc<RefCell<HashMap<i64, (i64, i64)>>> = Rc::new(RefCell::new(HashMap::new()));
     let live_unread_rev: Signal<u32> = signal(0);
     // Which live server a channel row belongs to (channel_id -> server_id),
@@ -692,17 +664,9 @@ fn app_shell(authed: Signal<bool>) -> Element {
         crate::auth::current_token(),
     );
 
-    // Profile Settings screen: a "Profile" entry in the user panel opens it as
-    // a full-screen overlay (built once, shown/hidden by this signal — the same
-    // toggle idiom as the DM rail). No re-mount, no rebuild of the underlying tree.
+    // Whether the profile page is open, and the User Settings (see `overlays`).
     let profile_mode: Signal<bool> = signal(false);
-
-    // Notification Settings screen: the user panel's settings gear opens it as
-    // a full-screen overlay, the same build-once/toggle idiom as `profile_mode`.
     let notif_mode: Signal<bool> = signal(false);
-
-    // Direct Messages are LIVE only (see the `live_dm_*` state below); the mock
-    // DM screen and its state were removed with it.
 
     // Reaction state (`reactions` / `reaction_rev` / `picker`) is declared up
     // with the live state before `gateway_incoming_effect` — see that block.
@@ -817,7 +781,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         join_open: join_open.clone(),
         active_live_channel: active_live_channel.clone(),
         active_live_server: active_live_server.clone(),
-        active_server: active_server.clone(),
         attach_busy: attach_busy.clone(),
         attach_error: attach_error.clone(),
         attach_next_key: attach_next_key.clone(),
@@ -855,8 +818,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         live_edit_text: live_edit_text.clone(),
         live_editing: live_editing.clone(),
         live_members: live_members.clone(),
-        live_mention_rev: live_mention_rev.clone(),
-        live_mentioned: live_mentioned.clone(),
         live_messages: live_messages.clone(),
         live_presence: live_presence.clone(),
         live_presence_rev: live_presence_rev.clone(),
@@ -1043,16 +1004,11 @@ fn app_shell(authed: Signal<bool>) -> Element {
             // profile bar the home/Friends view shows, so the settings screen
             // must cover that screen instead of stacking under it.
             notif_region
-            // "Join a Server" overlay: full-screen, painted last so it sits on
-            // top when open (collapses to zero size when closed).
+            // The dialogs: full-screen layers over all of the above, each in
+            // the tree only while it is open (see `modals`).
             join_el
-            // "Create a Server" overlay: same full-screen, paint-last idiom.
             create_el
             friend_picker_el
-            // Live channel management overlays (create / rename): same
-            // full-screen, paint-last idiom. Each collapses to zero size when
-            // closed; `server_id` is read from `active_live_server` at submit
-            // time, so they're inert outside live mode.
             cc_el
             rc_el
             ss_el
@@ -1064,9 +1020,8 @@ fn app_shell(authed: Signal<bool>) -> Element {
             moderation_el
             confirm_el
             avatar_crop_el
-            // Reaction picker (mock, session-local): full-window emoji grid,
-            // painted last so it covers everything while open (collapses to
-            // zero size while `picker` is `None`).
+            // The reaction picker: a full-window emoji grid, nothing while
+            // `picker` is `None`.
             reaction_picker_overlay(picker, reactions.clone(), reaction_rev)
             // New messages and confirmations, over every full-screen page.
             Toasts(aside = rx!((notif_mode.get() || ss_open.get()) && !mobile::is_phone()))
