@@ -8,14 +8,18 @@
 
 use crate::call_people::CallPerson;
 use crate::call_video::CallVideo;
+use crate::controls::on_press_key;
+use crate::live_dm_view::is_user_menu_press;
 use crate::styles::{
     LiveBadge, LiveBadgeText, SpeakingRing, VoiceFace, VoiceMarks, VoicePeopleList, VoicePersonRow, VoiceTileBox,
     VoiceTileBoxHeard, VoiceTileBoxShape, VoiceTileGrid, VoiceTileLabel, VoiceTilePicture, VoiceTileWatch, VoiceTileWatchText,
 };
 use crate::theme;
 use crate::tooltip::Tooltip;
+use super::user_popups::UserPopupCtx;
 use super::*;
 use discord_server::voice::VoiceUser;
+use runtime_core::accessibility::Role;
 use runtime_core::{component, rx, IconData, Memo};
 
 /// The size of a person's picture in the list, and on a tile while there is no
@@ -33,29 +37,17 @@ const VOLUME_PAD: f32 = 10.0;
 const VOLUME_GAP: f32 = 6.0;
 const VOLUME_PX: f32 = 12.0;
 
-/// Whether the press that is being handled asks for a menu.
-fn asks_for_menu(ev: &TouchEvent) -> bool {
-    ev.phase == TouchPhase::Began && runtime_shared::touch::pointer_button().opens_context_menu()
-}
-
 /// The `people` in `channel`, and below them the videos sent into it while
 /// this tab is in the call.
 #[component]
 pub(super) fn VoicePeople(
+    #[prop(required)] shell: ShellState,
     #[prop(static)] channel: i64,
     #[prop(required)] people: Memo<Vec<VoiceUser>>,
-    #[prop(required)] rev: Signal<u32>,
-    #[prop(required)] joined: Signal<Option<(u32, u32)>>,
-    /// Whose volume is open, on a row and on a tile.
-    #[prop(required)]
-    row_menu: Signal<Option<i64>>,
-    #[prop(required)] tile_menu: Signal<Option<i64>>,
-    /// The large view of the shared screens, and whose it shows.
-    #[prop(required)]
-    viewer_open: Signal<bool>,
-    #[prop(required)] watch: Signal<Vec<i64>>,
 ) -> Element {
-    let here = memo(move || joined.get().is_some_and(|(_, at)| i64::from(at) == channel));
+    let ShellState { joined_voice, live_voice_rev: rev, .. } = shell;
+    let for_tiles = shell.clone();
+    let here = memo(move || joined_voice.get().is_some_and(|(_, at)| i64::from(at) == channel));
     let senders = memo(move || {
         let here = here.get();
         people.with(|all| all.iter().filter(|p| here && p.camera).cloned().collect::<Vec<_>>())
@@ -65,12 +57,10 @@ pub(super) fn VoicePeople(
             view(style = VoicePeopleList()) {
                 for person in people, key = person.user_id {
                     VoicePerson(
+                        shell = shell.clone(),
                         who = CallPerson::new(channel, person.user_id, people, rev),
                         handle = person.username.clone(),
                         here = here,
-                        menu = row_menu,
-                        viewer_open = viewer_open,
-                        watch = watch,
                     )
                 }
             }
@@ -78,12 +68,10 @@ pub(super) fn VoicePeople(
                 // Somebody who starts to share gets a new tile: a screen has another shape than a face.
                 for person in senders, key = format!("{}{}", person.user_id, if person.screen_share { " screen" } else { "" }) {
                     VoiceTile(
+                        shell = for_tiles.clone(),
                         who = CallPerson::new(channel, person.user_id, people, rev),
                         handle = person.username.clone(),
                         screen = person.screen_share,
-                        menu = tile_menu,
-                        viewer_open = viewer_open,
-                        watch = watch,
                     )
                 }
             }
@@ -94,19 +82,20 @@ pub(super) fn VoicePeople(
 /// Somebody in the channel: their picture, with a ring while they are heard,
 /// their name, and marks for what they switched off or on.
 ///
-/// While this tab is in the call with them (`here`), a press on somebody else
-/// who shares opens the large view on their screen, and a right click opens
-/// their volume. Any other press reaches the channel's row.
+/// A press opens their card, and a right press their menu. While this tab is in
+/// the call with them (`here`), a right press opens their volume instead, and a
+/// press on somebody who shares opens the large view on their screen.
 #[component]
 fn VoicePerson(
+    #[prop(required)] shell: ShellState,
     #[prop(required)] who: CallPerson,
     #[prop(static)] handle: String,
     #[prop(required)] here: Memo<bool>,
-    #[prop(required)] menu: Signal<Option<i64>>,
-    #[prop(required)] viewer_open: Signal<bool>,
-    #[prop(required)] watch: Signal<Vec<i64>>,
 ) -> Element {
+    let ShellState { voice_row_menu: menu, share_viewer_open, share_watch, .. } = shell;
+    let popup = UserPopupCtx::of(&shell);
     let me = handle.eq_ignore_ascii_case(&crate::auth::current_username());
+    let with_them = move || here.get() && !me;
     let hovered = signal(false);
     let anchor: Ref<ViewHandle> = Ref::new();
     let face = crate::avatar_chip::avatar_chip(&handle, theme::ACCENT, FACE_PX);
@@ -134,6 +123,14 @@ fn VoicePerson(
             flex_grow: Some(grow(1.0)),
             flex_shrink: Some(grow(1.0)),
             ..Default::default()
+        }
+    };
+    let press = move || {
+        if with_them() && who.sharing() {
+            share_watch.set(vec![who.user]);
+            share_viewer_open.set(true);
+        } else {
+            popup.open_beside(who.user, anchor);
         }
     };
     ui! {
@@ -168,24 +165,23 @@ fn VoicePerson(
                 VolumeMenu(who = who, anchor = anchor)
             }
         }
-        .on_touch(move |ev| {
-            if me || !here.get() {
-                return TouchResponse::IGNORED;
-            }
-            if asks_for_menu(ev) {
-                menu.set(if menu.get() == Some(who.user) { None } else { Some(who.user) });
-                return TouchResponse::CONSUMED;
-            }
-            // On the way down: the channel's row takes the release, to open the stage.
-            if who.sharing() && ev.phase == TouchPhase::Began {
-                watch.set(vec![who.user]);
-                viewer_open.set(true);
-                return TouchResponse::CONSUMED;
-            }
-            TouchResponse::IGNORED
-        })
-        .on_hover(move |over| hovered.set(over))
         .bind(anchor)
+        .a11y_role(Role::Button)
+        .focusable(true)
+        .on_key_down(on_press_key(press))
+        .on_hover(move |over| hovered.set(over))
+        .on_touch(move |ev| {
+            if !is_user_menu_press(ev) {
+                if ev.phase == TouchPhase::Ended {
+                    press();
+                }
+            } else if with_them() {
+                menu.set(if menu.get() == Some(who.user) { None } else { Some(who.user) });
+            } else {
+                popup.open(who.user, ev.window_position.x, ev.window_position.y, true);
+            }
+            TouchResponse::CONSUMED
+        })
     }
 }
 
@@ -211,13 +207,12 @@ fn VoiceMark(
 /// their volume.
 #[component]
 fn VoiceTile(
+    #[prop(required)] shell: ShellState,
     #[prop(required)] who: CallPerson,
     #[prop(static)] handle: String,
     #[prop(static)] screen: bool,
-    #[prop(required)] menu: Signal<Option<i64>>,
-    #[prop(required)] viewer_open: Signal<bool>,
-    #[prop(required)] watch: Signal<Vec<i64>>,
 ) -> Element {
+    let ShellState { voice_tile_menu: menu, share_viewer_open, share_watch, .. } = shell;
     let anchor: Ref<ViewHandle> = Ref::new();
     let shape = if screen { VoiceTileBoxShape::Screen } else { VoiceTileBoxShape::Camera };
     let face = crate::avatar_chip::avatar_chip(&handle, theme::ACCENT, if screen { SCREEN_FACE_PX } else { CAMERA_FACE_PX });
@@ -256,13 +251,14 @@ fn VoiceTile(
                         text(style = VoiceTileWatchText()) { "Watch" }
                     }
                     .on_touch(move |ev| {
-                        if ev.phase == TouchPhase::Began && !asks_for_menu(ev) {
-                            watch.set(vec![who.user]);
-                            viewer_open.set(true);
-                            TouchResponse::CONSUMED
-                        } else {
-                            TouchResponse::IGNORED
+                        if is_user_menu_press(ev) {
+                            return TouchResponse::IGNORED;
                         }
+                        if ev.phase == TouchPhase::Ended {
+                            share_watch.set(vec![who.user]);
+                            share_viewer_open.set(true);
+                        }
+                        TouchResponse::CONSUMED
                     })
                 }
             }
@@ -271,7 +267,7 @@ fn VoiceTile(
             }
         }
         .on_touch(move |ev| {
-            if !asks_for_menu(ev) {
+            if !is_user_menu_press(ev) {
                 return TouchResponse::IGNORED;
             }
             menu.set(if menu.get() == Some(who.user) { None } else { Some(who.user) });

@@ -260,7 +260,7 @@ fn server_column(s: &ShellState, server: i64) -> Element {
 /// something about them changes; what scrolls them is outside.
 fn channel_list(s: &ShellState, server: i64) -> Element {
     let shell = s.clone();
-    let ShellState { active_live_channel, collapsed, dc_busy, dc_cid, dc_err, dc_is_category, dc_name, dc_open, gateway, joined_voice, joining, live_chan_menu, live_channels, live_collapsed, live_mentioned, live_mention_rev, live_unread, live_unread_rev, live_voice_roster, live_voice_rev, notif_level, rc_busy, rc_cid, rc_err, rc_is_category, rc_name, rc_open, voice_error, voice_row_menu, voice_tile_menu, share_viewer_open, share_watch, stage_shown, voice_stage, .. } = s.clone();
+    let ShellState { active_live_channel, collapsed, dc_busy, dc_cid, dc_err, dc_is_category, dc_name, dc_open, gateway, joined_voice, joining, live_chan_menu, live_channels, live_collapsed, live_mentioned, live_mention_rev, live_unread, live_unread_rev, live_voice_roster, live_voice_rev, notif_level, rc_busy, rc_cid, rc_err, rc_is_category, rc_name, rc_open, voice_error, stage_shown, voice_stage, .. } = s.clone();
     // The `collapsed` map is `Rc<RefCell<..>>` (not `Copy`, since `RefCell`
     // isn't `Copy`). The key and render closures are both `move`, so each
     // captures its own clone; the shared `RefCell` inside keeps them in sync.
@@ -738,7 +738,7 @@ fn channel_list(s: &ShellState, server: i64) -> Element {
                                 // this tab is in it opens or closes the stage. The
                                 // stage of one it is joining opens when the call is
                                 // there. A refusal is shown under the row.
-                                let shell = shell.clone();
+                                let (shell, shell_people) = (shell.clone(), shell.clone());
                                 let people = crate::call_people::people_in(cid, &live_voice_roster, live_voice_rev);
                                 let problem = memo(move || voice_error.get().and_then(|(at, why)| (at == cid).then_some(why)));
                                 let no_calls = crate::backend::capabilities().voice == crate::backend::VoiceProvider::None;
@@ -757,16 +757,7 @@ fn channel_list(s: &ShellState, server: i64) -> Element {
                                         }
                                         .bind(row_ref)
                                         .on_hover(move |on| hovered.set(on))
-                                        VoicePeople(
-                                            channel = cid,
-                                            people = people,
-                                            rev = live_voice_rev,
-                                            joined = joined_voice,
-                                            row_menu = voice_row_menu,
-                                            tile_menu = voice_tile_menu,
-                                            viewer_open = share_viewer_open,
-                                            watch = share_watch,
-                                        )
+                                        VoicePeople(shell = shell_people, channel = cid, people = people)
                                         match problem.get() {
                                             None => {},
                                             Some(why) => { text(style = VoiceNote().tone(VoiceNoteTone::Wrong)) { why.clone() } }

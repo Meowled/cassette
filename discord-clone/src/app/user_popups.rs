@@ -74,10 +74,13 @@ impl UserPopupCtx {
         self.refresh(user_id);
     }
 
-    /// Open the card of `user_id` at the left of their row in a list.
+    /// Open the card of `user_id` beside their row in a list: at its left, or
+    /// where there is no room for a card, at its right.
     pub(super) fn open_beside(self, user_id: i64, row: Ref<ViewHandle>) {
         let row = row.with(|r| r.absolute_frame()).flatten().unwrap_or_default();
-        self.open(user_id, row.x - CARD_W - 2.0 * WINDOW_EDGE - PRESS_X, row.y + PRESS_Y, false);
+        let left = row.x - CARD_W - 2.0 * WINDOW_EDGE;
+        let x = if left > 0.0 { left } else { row.x + row.width + 2.0 * WINDOW_EDGE };
+        self.open(user_id, x - PRESS_X, row.y + PRESS_Y, false);
     }
 
     /// Whether the card or the menu of `user_id` is open. Reactive.

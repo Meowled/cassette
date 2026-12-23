@@ -2278,9 +2278,13 @@ stylesheet! {
             height: 32.0,
             padding_horizontal: VOICE_ROW_PAD,
             border_radius: 4.0,
+            cursor: Cursor::Pointer,
         }
         state hovered(_t) {
             background: col(theme::BG_HOVER),
+        }
+        state pressed(_t) {
+            background: col(theme::BG_SELECTED),
         }
     }
 }
