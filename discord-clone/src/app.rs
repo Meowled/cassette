@@ -98,7 +98,6 @@ mod shell_state;
 use shell_state::{ShellState, enter_live_server};
 pub(crate) use shell_state::PresenceRole;
 mod gateway_effects;
-mod reconnect;
 mod rail;
 mod modals;
 mod share_dialog;
@@ -684,22 +683,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         crate::auth::current_token(),
     );
 
-    // What was sent while the connection was down does not come by itself, so
-    // each time the socket reaches `Open`, ask again for the open channel's
-    // history. History frames are de-duplicated by message id, so a repeat
-    // request is harmless. The channel is read untracked: channel switches send
-    // their own request.
-    {
-        let alc = active_live_channel.clone();
-        runtime_core::effect!({
-            if gateway.connection_status() == server::SocketStatus::Open {
-                if let Some(id) = runtime_core::Reactive::from(alc).get_untracked() {
-                    gateway.request_history(id, None);
-                }
-            }
-        });
-    }
-
     // Profile Settings screen: a "Profile" entry in the user panel opens it as
     // a full-screen overlay (built once, shown/hidden by this signal — the same
     // toggle idiom as the DM rail). No re-mount, no rebuild of the underlying tree.
@@ -926,7 +909,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let avatar_crop_el = crate::avatar_crop::dialog();
     let user_popups::UserPopupsParts { user_popup_el } = user_popups::build(&s);
     let sidebar::SidebarParts { sidebar } = sidebar::build(&s);
-    let messages::MessagesParts { header, sent_messages, instead, typing_row, unread_bar, reconnect_refill } = messages::build(&s);
+    let messages::MessagesParts { header, sent_messages, instead, typing_row, unread_bar } = messages::build(&s);
     let composer::ComposerParts { composer_area } = composer::build(&s);
     let members_el = member_list::build(&s);
 
@@ -1016,9 +999,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
             view(style = main_style) {
                 ConnectionBar(gateway = gateway)
                 header
-                // Inert (0-height) effect element: refills the open channel's
-                // history when the live socket reconnects (see `messages.rs`).
-                reconnect_refill
                 view(style = StyleRules {
                     position: Some(Position::Relative),
                     flex_grow: Some(grow(1.0)),

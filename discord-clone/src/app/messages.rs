@@ -26,7 +26,6 @@ pub(super) struct MessagesParts {
     pub(super) instead: Element,
     pub(super) typing_row: Element,
     pub(super) unread_bar: Element,
-    pub(super) reconnect_refill: Element,
 }
 
 thread_local! {
@@ -501,35 +500,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
         )
     };
 
-    // Reconnect refill: messages posted while the live socket was down never
-    // reach an already-open channel (history is only requested when a channel
-    // is entered, and the reconnect snapshot carries no messages), so the open
-    // channel would show a silent hole until the user switches away and back.
-    // Watch the socket status (the same reactive read the rail's connection
-    // dot makes); when it becomes Open again AFTER having been Open before,
-    // re-request the open channel's history. The merge dedupes by message id
-    // (`insert_live_msg` in `message_view.rs`), so re-requesting a channel
-    // whose tail is already loaded adds nothing.
-    let reconnect_watch = Rc::new(RefCell::new(super::reconnect::ReconnectWatch::new()));
-    let reconnect_refill = switch(
-        move || format!("{:?}", gateway.connection_status()),
-        move |status: &String| {
-            if reconnect_watch.borrow_mut().update(status == "Open") {
-                if let Some(channel_id) = active_live_channel.get() {
-                    gateway.request_history(channel_id, None);
-                }
-            }
-            // No-op render (the `gateway_effects` idiom): the element is inert.
-            ui! {
-                view(style = StyleRules {
-                    height: Some(px(0.0)),
-                    ..Default::default()
-                }) {}
-            }
-        },
-    );
-
-    MessagesParts { header, sent_messages, instead, typing_row, unread_bar, reconnect_refill }
+    MessagesParts { header, sent_messages, instead, typing_row, unread_bar }
 }
 
 /// In place of the messages while no channel is open: why there is none, and

@@ -41,19 +41,14 @@ pub(super) fn build(s: &ShellState) -> Element {
     // status element is emitted here.
 
     // Messages sent while the connection was down do not come by themselves. The
-    // open channel asks for its history again (see `app_shell`), and so does the
-    // open direct conversation.
+    // open channel and the open direct conversation ask for them when the next
+    // connection has brought its state (`WhoIsOnline` below).
+    let was_down = Rc::new(Cell::new(false));
     {
-        let watch = RefCell::new(super::reconnect::ReconnectWatch::new());
-        let messages = live_dm_messages.clone();
+        let was_down = was_down.clone();
         runtime_core::effect!({
-            let open = gateway.connection_status() == server::SocketStatus::Open;
-            if watch.borrow_mut().update(open) {
-                let dm = live_dm_active.peek();
-                pages::start_over(&[active_live_channel.peek(), dm]);
-                if let Some(dm) = dm {
-                    messages.load(dm);
-                }
+            if gateway.connection_status() != server::SocketStatus::Open {
+                was_down.set(true);
             }
         });
     }
@@ -470,6 +465,16 @@ pub(super) fn build(s: &ShellState) -> Element {
                 // It comes with every fresh connection. Whoever left a call while there was none is still on the lists here.
                 if voice_call::heard_rosters(&shell, |all| *all = crate::backend::voice_rosters()) {
                     crate::toast::failed("The connection was lost, so you left the call.");
+                }
+                if was_down.replace(false) {
+                    let (channel, dm) = (active_live_channel.get(), live_dm_active.get());
+                    pages::start_over(&[channel, dm]);
+                    if let Some(channel) = channel {
+                        gateway.request_history(channel, None);
+                    }
+                    if let Some(dm) = dm {
+                        live_dm_messages.load(dm);
+                    }
                 }
                 read_relations();
                 start::state_arrived(&shell);
