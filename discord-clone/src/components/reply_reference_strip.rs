@@ -88,8 +88,8 @@ pub fn reply_reference_strip(author: String, snippet: String) -> Element {
 /// Display text for a message body wherever it is shown as a text EXCERPT
 /// (toast, search result, pinned row, DM-list preview): a GIF message (a body
 /// that is just a Giphy media URL, see `discord_server::gifs::gif_body`)
-/// reads as "GIF" instead of its URL. Every excerpt site calls this so the
-/// GIF rule lives in one place.
+/// reads as "GIF" instead of its URL, and a spoiler as "(spoiler)". Every
+/// excerpt site calls this so the rules live in one place.
 pub fn excerpt_text(body: &str) -> String {
     if discord_server::gifs::gif_body(body).is_some() {
         return "GIF".to_string();
@@ -97,7 +97,20 @@ pub fn excerpt_text(body: &str) -> String {
     if let Some(s) = crate::sticker_msgs::snippet(body) {
         return s;
     }
-    crate::custom_emoji::plain(body)
+    cover_spoilers(&crate::custom_emoji::plain(body))
+}
+
+/// `text` with "(spoiler)" in the place of every `||…||`.
+fn cover_spoilers(text: &str) -> String {
+    let mut covered = String::new();
+    let mut rest = text;
+    while let Some((before, opened)) = rest.split_once("||") {
+        let Some((_, after)) = opened.split_once("||") else { break };
+        covered.push_str(before);
+        covered.push_str("(spoiler)");
+        rest = after;
+    }
+    covered + rest
 }
 
 /// Truncate a message body into a short single-line snippet for the strip:
@@ -135,5 +148,11 @@ mod excerpt_tests {
         // Not a Giphy media URL (a plain gif mention, an untrusted host).
         assert_eq!(excerpt_text("https://evil.com/x.gif"), "https://evil.com/x.gif");
         assert_eq!(excerpt_text("check out this gif"), "check out this gif");
+    }
+
+    #[test]
+    fn a_spoiler_stays_covered() {
+        assert_eq!(excerpt_text("He ||was dead|| and ||so was she||."), "He (spoiler) and (spoiler).");
+        assert_eq!(excerpt_text("a || b"), "a || b");
     }
 }
