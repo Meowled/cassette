@@ -44,7 +44,7 @@ fn round_btn(on: bool, danger: bool) -> StyleRules {
 }
 
 /// The channel whose stage is showing: the stage's channel when it is also the one the caller is in.
-fn open_channel(stage: Option<i64>, joined: Option<(u32, u32)>) -> Option<i64> {
+pub(crate) fn open_channel(stage: Option<i64>, joined: Option<(u32, u32)>) -> Option<i64> {
     match (stage, joined) {
         (Some(c), Some((_, j))) if c == j as i64 => Some(c),
         _ => None,

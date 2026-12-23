@@ -1311,6 +1311,10 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let join_error: Signal<String> = signal(String::new());
     let join_busy: Signal<bool> = signal(false);
 
+    // The voice channel whose stage covers the chat. `voice_stage` alone does
+    // not say so: it keeps its channel when the call ends.
+    let stage_shown = memo(move || crate::voice_stage::open_channel(voice_stage.get(), joined_voice.get()));
+
     // Everything the section builders below read, gathered once.
     let on_screen = memo(move || {
         let covered = notif_mode.get()
@@ -1318,13 +1322,14 @@ fn app_shell(authed: Signal<bool>) -> Element {
             || shortcuts_mode.get()
             || live_invite_mode.get()
             || pinned_panel_open.get()
+            || share_viewer_open.get()
             || mobile::hidden(mobile::Pane::Chat);
         if covered {
             None
         } else if live_dm_mode.get() {
             live_dm_active.get().filter(|_| !friends_open.get())
         } else {
-            active_live_channel.get().filter(|_| voice_stage.get().is_none())
+            active_live_channel.get().filter(|_| stage_shown.get().is_none())
         }
     });
     let s = ShellState {
