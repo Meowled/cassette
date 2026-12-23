@@ -119,7 +119,7 @@ pub fn sign_out(app: &mut App) {
 
 /// Start a test on the login screen: close whatever an earlier test left
 /// open and sign its account out. Escape closes dialogs and menus; the
-/// full-screen overlays (Direct Messages, invite, profile) close only through
+/// full-screen overlays (Direct Messages, profile) close only through
 /// their Done pill, and while one is up it covers the user panel's gear, so a
 /// test that failed on one would otherwise fail every test after it.
 pub fn signed_out(app: &mut App) {

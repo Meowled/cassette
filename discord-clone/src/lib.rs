@@ -169,8 +169,6 @@ mod search_field;
 mod pick_row;
 #[path = "components/toast.rs"]
 mod toast;
-#[path = "components/invite_expiry_selector.rs"]
-mod invite_expiry_selector;
 #[path = "components/file_card.rs"]
 mod file_card;
 #[path = "components/reply_preview_bar.rs"]
@@ -179,8 +177,6 @@ mod reply_preview_bar;
 mod reply_reference_strip;
 #[path = "components/spoiler_tag.rs"]
 mod spoiler_tag;
-#[path = "components/invite_link_display.rs"]
-mod invite_link_display;
 #[path = "components/invite_modal.rs"]
 mod invite_modal;
 #[path = "components/join_modal.rs"]

@@ -60,9 +60,10 @@ pub(super) fn told_servers(s: &ShellState, servers: Vec<ServerSummary>) {
     if gone.iter().any(|server| s.active_live_server.get() == Some(server.id)) {
         // Its settings and the dialogs about it would go on with the server
         // that opens now.
-        for about_it in [s.ss_open, s.cc_open, s.rc_open, s.invite_mode, s.live_invite_mode] {
+        for about_it in [s.ss_open, s.cc_open, s.rc_open] {
             about_it.set(false);
         }
+        s.invite_to.set(None);
         // Whoever has a direct conversation in front stays there.
         if !s.live_dm_mode.get() {
             mobile::show(mobile::Pane::List);

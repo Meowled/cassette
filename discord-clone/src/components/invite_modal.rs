@@ -1,87 +1,112 @@
-//! The "Invite People" dialog: asks how long the invite should last, makes
-//! it, and shows its code.
-//!
-//! Its signals belong to the caller, which resets them when it opens the
-//! dialog.
+//! The "Invite People" dialog: asks how long an invite should last, makes it,
+//! and shows its code.
 
-use runtime_core::{component, rx, ui, Element, Signal};
-
-use discord_server::invites::Invite;
+use runtime_core::{component, rx, signal, ui, Element, ScopeAlive, Signal};
 
 use crate::choice::ChoiceChip;
 use crate::dialog::{Dialog, DialogPart};
-use crate::invite_link_display::InviteLinkDisplay;
-use crate::styles::ChoiceRow;
-use crate::text_button::{ButtonKind, TextButton};
+use crate::icon_button::Press;
+use crate::servers::ServerSummary;
+use crate::styles::{ChoiceRow, CodeBox, CodeText, SettingsNote};
+use crate::text_button::{ButtonKind, ButtonSize, TextButton};
 
-/// How long an invite can last, in seconds.
-const MINUTES_30: i64 = 30 * 60;
-const DAY: i64 = 24 * 60 * 60;
+/// How long an invite can last: the id of its chip, what the chip says, and the
+/// hours, of which the server takes only whole ones.
+const LASTING: [(&str, &str, Option<i64>); 4] = [
+    ("invite-1-hour", "1 hour", Some(1)),
+    ("invite-1-day", "1 day", Some(24)),
+    ("invite-7-days", "7 days", Some(7 * 24)),
+    ("invite-never", "Never", None),
+];
 
-/// `expiry` is the picked chip: 30 minutes, 1 day or never. `created` holds the
-/// invite once the server made it, `created_err` what it said against it.
+/// The one that is picked at first.
+const USUAL: usize = 2;
+
+/// What is said below a code about how long it lasts.
+fn lasts(picked: usize) -> String {
+    match LASTING[picked] {
+        (_, name, Some(_)) => format!("It runs out in {name}."),
+        (_, _, None) => "It never runs out.".to_string(),
+    }
+}
+
+/// Makes an invite to `server`.
 #[component]
-pub fn InviteModal(
-    open: Signal<bool>,
-    server_id: Signal<Option<i64>>,
-    expiry: Signal<usize>,
-    created: Signal<Option<Invite>>,
-    created_err: Signal<String>,
-) -> Element {
-    let close = move || open.set(false);
-    let create = move || {
-        let Some(server) = server_id.get() else { return };
-        let lasts = match expiry.get() {
-            0 => Some(MINUTES_30),
-            1 => Some(DAY),
-            _ => None,
-        };
-        let until = lasts.map(|secs| crate::data::now_secs() + secs);
-        created_err.set(String::new());
-        // Anchored on the app shell, where the dialog's signals live.
-        runtime_core::spawn_then_in(
-            &crate::app::shell_alive(),
-            crate::backend::create_invite(server, until, None),
-            move |made| match made {
-                Ok(invite) => created.set(Some(invite)),
-                Err(why) => created_err.set(why),
-            },
-        );
-    };
+pub fn InviteModal(#[prop(required)] server: ServerSummary, #[prop(static)] on_close: Press) -> Element {
+    let picked = signal(USUAL);
+    let code: Signal<Option<String>> = signal(None);
+    let error = signal(String::new());
+    let busy = signal(false);
+    let alive = ScopeAlive::current();
+    let id = server.id;
+    let create = Press::from(move || {
+        if busy.get() {
+            return;
+        }
+        busy.set(true);
+        error.set(String::new());
+        let until = LASTING[picked.get()].2.map(|hours| crate::data::now_secs() + hours * 60 * 60);
+        runtime_core::spawn_then_in(&alive, crate::backend::create_invite(id, until, None), move |made| {
+            match made {
+                Ok(invite) => code.set(Some(invite.code)),
+                Err(why) => error.set(why),
+            }
+            busy.set(false);
+        });
+    });
+    let (done, cancel) = (on_close.clone(), on_close.clone());
     let actions = vec![ui! {
-        if created.get().is_some() {
-            TextButton(test_id = "invite-close", label = "Done", on_press = close)
+        if code.get().is_some() {
+            TextButton(test_id = "invite-close", label = "Done", on_press = done.clone())
         } else {
-            TextButton(test_id = "invite-cancel", label = "Cancel", kind = ButtonKind::Secondary, on_press = close)
-            TextButton(test_id = "invite-create", label = "Create invite", on_press = create)
+            TextButton(test_id = "invite-cancel", label = "Cancel", kind = ButtonKind::Secondary, on_press = cancel.clone())
+            TextButton(
+                test_id = "invite-create",
+                label = rx!((if busy.get() { "Creating…" } else { "Create invite" }).to_string()),
+                disabled = rx!(busy.get()),
+                on_press = create.clone(),
+            )
         }
     }];
+    let about = rx!(if code.get().is_some() {
+        "Send this code to a friend. They paste it into Add a Server → Join a Server.".to_string()
+    } else {
+        format!("Whoever has the code can join {}.", server.name)
+    });
+    let choices = move || {
+        LASTING
+            .iter()
+            .enumerate()
+            .map(|(index, (id, name, _))| {
+                ui! {
+                    ChoiceChip(
+                        test_id = *id,
+                        label = *name,
+                        chosen = rx!(picked.get() == index),
+                        on_press = move || picked.set(index),
+                    )
+                }
+            })
+            .collect::<Vec<Element>>()
+    };
     ui! {
-        Dialog(test_id = "invite", title = "Invite People", on_close = close, actions = actions) {
-            match created.get().map(|invite| invite.code) {
-                Some(code) => { InviteLinkDisplay(code = code.clone()) },
-                None => {
-                    DialogPart(label = "Expires after", error = created_err) {
-                        view(style = ChoiceRow()) {
-                            ChoiceChip(
-                                test_id = "invite-30-minutes",
-                                label = "30 minutes",
-                                chosen = rx!(expiry.get() == 0),
-                                on_press = move || expiry.set(0),
-                            )
-                            ChoiceChip(
-                                test_id = "invite-1-day",
-                                label = "1 day",
-                                chosen = rx!(expiry.get() == 1),
-                                on_press = move || expiry.set(1),
-                            )
-                            ChoiceChip(
-                                test_id = "invite-never",
-                                label = "Never",
-                                chosen = rx!(expiry.get() == 2),
-                                on_press = move || expiry.set(2),
-                            )
+        Dialog(test_id = "invite", title = "Invite People", about = about, on_close = on_close, actions = actions) {
+            match code.get() {
+                Some(code) => {
+                    DialogPart(label = "Invite code") {
+                        view(style = CodeBox()) {
+                            text(style = CodeText(), test_id = "invite-code") { code.clone() }
+                            TextButton(test_id = "invite-copy", label = "Copy", size = ButtonSize::Small, on_press = {
+                                let code = code.clone();
+                                move || crate::toast::copy(code.clone(), "Invite code copied")
+                            })
                         }
+                        text(style = SettingsNote()) { lasts(picked.peek()) }
+                    }
+                },
+                None => {
+                    DialogPart(label = "Expires after", error = error) {
+                        view(style = ChoiceRow()) { choices() }
                     }
                 },
             }

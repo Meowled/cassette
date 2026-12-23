@@ -2131,6 +2131,34 @@ stylesheet! {
 }
 
 stylesheet! {
+    /// A code to pass on, with the button that copies it.
+    pub CodeBox<()> {
+        base(_t) {
+            min_height: 40.0,
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: DIALOG_GAP,
+            padding_left: SEARCH_PAD,
+            padding_right: SEARCH_END,
+            border_radius: 4.0,
+            background: col(theme::BG_TERTIARY),
+        }
+    }
+}
+
+stylesheet! {
+    pub CodeText<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            min_width: 0.0,
+            font_size: CHOICE_NAME_PX,
+            color: col(theme::TEXT_STRONG),
+        }
+    }
+}
+
+stylesheet! {
     /// A short option.
     pub ChipBox<()> {
         base(_t) {

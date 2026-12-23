@@ -4,7 +4,7 @@
 use crate::conversation_start::{ConversationStart, StartGlyph};
 use crate::day_line::DayLine;
 use crate::hint::{Hint, HintPlace};
-use crate::icon_button::{IconButton, IconButtonSize};
+use crate::icon_button::{IconButton, IconButtonSize, Press};
 use crate::skeleton::{Skeleton, SkeletonKind};
 use crate::styles::{UnreadBar, UnreadBarAction, UnreadBarActionReach, UnreadBarText};
 use crate::text_button::TextButton;
@@ -50,7 +50,7 @@ pub(super) fn note_unread_on_open(channel_id: i64, count: i64) {
 }
 
 pub(super) fn build(s: &ShellState) -> MessagesParts {
-    let ShellState { active_live_channel, active_live_server, blocked_users, gateway, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_invite_mode, live_messages, live_servers, live_presence_rev, live_revision, loaded, member_panel_width, members_pref, picker, pin_counts, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, blocked_users, gateway, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_messages, live_servers, live_presence_rev, live_revision, loaded, member_panel_width, members_pref, picker, pin_counts, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, .. } = s.clone();
     // --- main view -------------------------------------------------------
     let header_style = StyleRules {
         // At least as tall as the sidebar's header; the phone's two-line title
@@ -81,11 +81,6 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
     // capturing it here is cheap; the arm re-runs whenever
     // `active_live_channel` (in the key) changes. `None` falls through to the
     // mock header below, byte-for-byte unchanged.
-    // Live-mode invite entry: the `USER_PLUS` action in the live header flips
-    // this (a clone of `live_invite_mode`, declared above). The live header arm
-    // is the only place a real backend `server_id` (`active_live_server`) is
-    // in scope, so the invite flow lives here.
-    let live_invite_open = live_invite_mode.clone();
     // Opening a search result: switch to its channel the way the sidebar
     // does, then let `jump` page back until the message is loaded.
     let on_jump: Rc<dyn Fn(i64, i64)> = Rc::new({
@@ -207,6 +202,10 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                 let members = ui! {
                     MembersButton(test_id = "toggle-members", pref = members_pref, size = IconButtonSize::Large)
                 };
+                let invite = Press::from({
+                    let shell = shell.clone();
+                    move || shell.invite_people()
+                });
                 return ui! {
                     view(style = header_style) {
                         { mobile::back_button("mobile-back", || mobile::show(mobile::Pane::List)) }
@@ -223,9 +222,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                         // invite actions sit at the far right.
                         view(style = StyleRules { flex_grow: Some(grow(1.0)), ..Default::default() }) {}
                         Pins(shell = shell.clone(), channel = live_id, on_jump = on_jump.clone())
-                        // Opens the live "Invite People" overlay, which mints a
-                        // real invite for this live server. Hidden without
-                        // Create Invite.
+                        // Hidden without Create Invite.
                         if crate::mentions::can(discord_server::permissions::Permissions::CREATE_INVITE) {
                             IconButton(
                                 test_id = "invite-live",
@@ -233,7 +230,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                                 glyph = USER_PLUS,
                                 size = IconButtonSize::Large,
                                 side = ElementSide::Below,
-                                on_press = move || live_invite_open.set(true),
+                                on_press = invite.clone(),
                             )
                         }
                         { members }

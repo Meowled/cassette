@@ -1,18 +1,15 @@
 //! `app_shell` section, split out of `app.rs`. Reads the shared state
 //! through `ShellState`; returns the elements the final layout places.
 
-use crate::text_button::{ButtonKind, ButtonSize, TextButton};
-use crate::theme;
 use super::*;
 
 pub(super) struct OverlaysParts {
     pub(super) profile_region: Element,
     pub(super) notif_region: Element,
-    pub(super) live_invite_region: Element,
 }
 
 pub(super) fn build(s: &ShellState) -> OverlaysParts {
-    let ShellState { active_live_server, authed, blocked_users, live_invite_code, live_invite_error, live_invite_mode, live_revision, notif_level, notif_mode, profile_mode, .. } = s.clone();
+    let ShellState { authed, blocked_users, live_revision, notif_level, notif_mode, profile_mode, .. } = s.clone();
 
     // User Settings: one full-window screen (see `settings_suite`), shown
     // while `notif_mode` is on. "Profile" (`profile_mode`) opens it at the
@@ -77,166 +74,5 @@ pub(super) fn build(s: &ShellState) -> OverlaysParts {
         }
     };
 
-    let section_label_style = section_label();
-
-    // Member profile overlay removed — the mock member profile panel is gone
-    // (live profile cards come from user_popups instead).
-
-    // --- Live "Invite People" overlay (real backend) ----------------------
-    // The live channel header's `USER_PLUS` action opens this: it mints a
-    // REAL invite via `crate::backend::create_invite` against `active_live_server`
-    // (the only context with a real backend `server_id`) and shows the resulting
-    // code in `InviteLinkDisplay`, whose Copy button now writes the link to the
-    // system clipboard. `live_invite_expiry` is the expiry the user picked
-    // (index 0/1/2 = 30 min / 1 day / never, per `InviteExpirySelector`); the
-    // Create tap converts it to an `expires_at` epoch-seconds `Option` for the
-    // backend. The content `switch`es on `live_invite_code` so the view flips
-    // from the create form to the link display the moment a code is minted.
-    // Same full-screen, paint-last idiom as `moderation_region`; inert outside
-    // live mode (no entry point + `active_live_server` is None on a mock server).
-    let live_invite_close = live_invite_mode.clone();
-    // The header carries the page's own fill so the strip never shows the
-    // channel chrome underneath it while the page is open.
-    let live_invite_header = ui! {
-        view(style = StyleRules {
-            flex_direction: Some(FlexDirection::Row),
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::SpaceBetween),
-            padding_top: Some(px(16.0)),
-            padding_bottom: Some(px(16.0)),
-            padding_left: Some(px(16.0)),
-            padding_right: Some(px(16.0)),
-            background: Some(col(BG_MAIN)),
-            ..Default::default()
-        }, test_id = "live-invite-open") {
-            text(style = StyleRules {
-                font_size: Some(px(18.0)),
-                font_weight: Some(FontWeight::Bold),
-                color: Some(col(TEXT)),
-                ..Default::default()
-            }) { "Invite People".to_string() }
-            TextButton(test_id = "invite-done", label = "Done", kind = ButtonKind::Secondary, size = ButtonSize::Small, on_press = move || live_invite_close.set(false))
-        }
-    };
-    let live_invite_open_chk = live_invite_mode.clone();
-    let live_invite_wrap = move || StyleRules {
-        position: Some(Position::Absolute),
-        left: Some(px(0.0)),
-        top: Some(px(0.0)),
-        width: Some(if live_invite_open_chk.get() { pct(100.0) } else { px(0.0) }),
-        height: Some(if live_invite_open_chk.get() { pct(100.0) } else { px(0.0) }),
-        background: Some(col(theme::OVERLAY)),
-        flex_direction: Some(FlexDirection::Column),
-        overflow: Some(Overflow::Hidden),
-        ..Default::default()
-    };
-    // Local expiry picker for this flow (separate from the mock panel's
-    // `invite_expiry` signal); the Create tap reads it at submit time.
-    let live_invite_expiry = signal(0usize);
-    // The "Create" action: read the live server id + chosen expiry, compute the
-    // `expires_at` epoch-seconds (`None` = never expires), then spawn the RPC
-    // and write the resulting code back to `live_invite_code` (which flips the
-    // content view). On rejection, the backend message lands in
-    // `active_live_server.get()` is `Option<i64>`; `None` (no live server —
-    // shouldn't happen, the entry point only exists in live mode) reports the
-    // rejection rather than panicking. The closure captures only `Copy` signal
-    // handles (the spawned async block clones the ones it needs to outlive the
-    // `Fn`), so the closure itself is `Copy` and can be passed into `ui!` across
-    // `switch` re-renders (the same idiom as `on_submit_click`).
-    let live_invite_create = move || {
-        let sid = match active_live_server.get() {
-            Some(s) => s,
-            None => {
-                live_invite_error.set("No live server selected.".to_string());
-                return;
-            }
-        };
-        let exp = live_invite_expiry.get();
-        let code = live_invite_code.clone();
-        let err = live_invite_error.clone();
-        let expires_at: Option<i64> = match exp {
-            0 => Some(runtime_shared::time::epoch_millis() / 1000 + 30 * 60),
-            1 => Some(runtime_shared::time::epoch_millis() / 1000 + 24 * 60 * 60),
-            _ => None,
-        };
-        runtime_core::spawn_then_in(
-            // Anchored on the app shell: the invite code and error live there,
-            // and this handler rebuilds the overlay it is inside.
-            &crate::app::shell_alive(),
-            crate::backend::create_invite(sid, expires_at, None),
-            move |invited| {
-                match invited {
-                    Ok(inv) => code.set(Some(inv.code)),
-                    Err(msg) => err.set(msg),
-                }
-            },
-        );
-    };
-    // The content `switch`es on `(code, error)`: with a code it shows the link;
-    // otherwise it shows the create form, plus the backend rejection (if the
-    // last Create failed) under it. Keying on both means the view also rebuilds
-    // when an error lands (a failed submit sets `error` while `code` stays None).
-    let live_invite_content = switch(
-        move || (live_invite_code.get(), live_invite_error.get()),
-        move |state: &(Option<String>, String)| {
-            let (code, err) = (&state.0, state.1.clone());
-            if let Some(c) = code {
-                let code = c.clone();
-                ui! {
-                    text(style = section_label_style.clone()) { "Your invite link".to_string() }
-                    InviteLinkDisplay(code = code)
-                }
-            } else {
-                // The rejection, shown only while non-empty (a successful
-                // Create clears it by setting `code`, which rebuilds the view).
-                let err_style = StyleRules {
-                    margin_top: Some(px(8.0)),
-                    margin_left: Some(px(16.0)),
-                    margin_right: Some(px(16.0)),
-                    font_size: Some(px(13.0)),
-                    color: Some(col(TEXT_MUTED)),
-                    ..Default::default()
-                };
-                let err_el = if err.is_empty() {
-                    None
-                } else {
-                    Some(ui! { text(style = err_style) { err } })
-                };
-                ui! {
-                    InviteExpirySelector(value = live_invite_expiry)
-                    if let Some(el) = err_el {
-                        el
-                    }
-                    button(
-                        label = "Create invite".to_string(),
-                        on_click = live_invite_create,
-                        test_id = "live-invite-create",
-                        style = StyleRules {
-                            height: Some(px(40.0)),
-                            margin_top: Some(px(16.0)),
-                            margin_left: Some(px(16.0)),
-                            margin_right: Some(px(16.0)),
-                            background: Some(col(BUTTON)),
-                            color: Some(col(TEXT)),
-                            font_size: Some(px(15.0)),
-                            font_weight: Some(FontWeight::SemiBold),
-                            align_items: Some(AlignItems::Center),
-                            justify_content: Some(JustifyContent::Center),
-                            ..rounded(8.0)
-                        },
-                    )
-                }
-            }
-        },
-    );
-    let live_invite_region = ui! {
-        view(style = live_invite_wrap) {
-            live_invite_header
-            view(style = StyleRules { flex_grow: Some(grow(1.0)), background: Some(col(BG_MAIN)), overflow: Some(Overflow::Hidden), ..Default::default() }) {
-                scroll_view(style = StyleRules { flex_grow: Some(grow(1.0)), ..Default::default() }) { live_invite_content }
-            }
-        }
-    };
-
-    OverlaysParts { profile_region, notif_region, live_invite_region }
+    OverlaysParts { profile_region, notif_region }
 }

@@ -74,8 +74,6 @@ use crate::create_server_modal::CreateServerModal;
 use crate::create_channel_modal::CreateChannelModal;
 use crate::rename_channel_modal::{RenameChannelModal, Renamed};
 use crate::typing_indicator::TypingIndicator;
-use crate::invite_link_display::InviteLinkDisplay;
-use crate::invite_expiry_selector::InviteExpirySelector;
 use crate::share_viewer::ShareViewer;
 use crate::voice_stage::VoiceStage;
 use crate::emoji_picker::EmojiPicker;
@@ -779,19 +777,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         })
     };
 
-    // Live "Invite People" flow (real backend, live mode only): the `USER_PLUS`
-    // action in the live channel header opens this overlay, which mints a real
-    // invite via `crate::backend::create_invite` against `active_live_server` and shows
-    // the resulting code in `InviteLinkDisplay` (whose Copy button now writes
-    // the link to the system clipboard). `live_invite_code` holds the freshly
-    // minted code (None until created); `live_invite_error` carries a backend
-    // rejection message. Built once here, painted last (full-screen overlay
-    // idiom), inert outside live mode (no header action to open
-    // it, and `active_live_server` is None when a mock server is active).
-    let live_invite_mode: Signal<bool> = signal(false);
-    let live_invite_code: Signal<Option<String>> = signal(None);
-    let live_invite_error: Signal<String> = signal(String::new());
-
     // [Feature 10] Notification wiring. `notif_level` (all/mentions/nothing) is
     // the single source of truth shared with the `UserSettings` Notifications
     // tab — seeded from localStorage (falling back to 0 = all) so a user who
@@ -818,20 +803,8 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let rc_name: Signal<String> = signal(String::new());
     let rc_busy: Signal<bool> = signal(false);
     let rc_err: Signal<String> = signal(String::new());
-    // --- "Invite People" (mint a server invite) ------------------------------
-    // LIVE mode only: the USERS icon in the live sidebar header opens this
-    // full-screen overlay. `server_id` is `active_live_server` (read at submit
-    // time, `None` outside live mode = a no-op, the same inert-outside-live
-    // idiom as the channel-management modals above). `expiry` is the selected
-    // option (0 = 30 min, 1 = 1 day, 2 = never), `created` / `created_err` are
-    // the RPC outcome; on a successful mint the modal switches to the
-    // copy-the-link view. All four state signals are owned here so the modal
-    // survives sidebar rebuilds, and reset on re-open (see the header trigger
-    // below).
-    let invite_mode: Signal<bool> = signal(false);
-    let invite_expiry: Signal<usize> = signal(0);
-    let invite_created: Signal<Option<discord_server::invites::Invite>> = signal(None);
-    let invite_err: Signal<String> = signal(String::new());
+    // The server that the dialog "Invite People" is open for.
+    let invite_to: Signal<Option<crate::servers::ServerSummary>> = signal(None);
 
     // --- "Create a Server" reactive plumbing -------------------------------
     // `create_open` gates the overlay; `create_name` is the typed name, and
@@ -866,7 +839,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         let covered = notif_mode.get()
             || profile_mode.get()
             || ss_open.get()
-            || live_invite_mode.get()
             || share_viewer_open.get()
             || mobile::hidden(mobile::Pane::Chat);
         if covered {
@@ -921,10 +893,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
         friends_snap: friends_snap.clone(),
         friends_tab: friends_tab.clone(),
         gateway: gateway.clone(),
-        invite_created: invite_created.clone(),
-        invite_err: invite_err.clone(),
-        invite_expiry: invite_expiry.clone(),
-        invite_mode: invite_mode.clone(),
+        invite_to,
         joined_voice: joined_voice.clone(),
         joining,
         call_trouble,
@@ -948,9 +917,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         live_dms: live_dms.clone(),
         live_edit_text: live_edit_text.clone(),
         live_editing: live_editing.clone(),
-        live_invite_code: live_invite_code.clone(),
-        live_invite_error: live_invite_error.clone(),
-        live_invite_mode: live_invite_mode.clone(),
         live_members: live_members.clone(),
         live_mention_rev: live_mention_rev.clone(),
         live_mentioned: live_mentioned.clone(),
@@ -1051,7 +1017,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
         position: Some(Position::Relative),
         ..Default::default()
     };
-    let overlays::OverlaysParts { profile_region, notif_region, live_invite_region } = overlays::build(&s);
+    let overlays::OverlaysParts { profile_region, notif_region } = overlays::build(&s);
     keybinds::install(&s);
     let directs_el = directs::build(&s);
 
@@ -1166,11 +1132,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
             // painted last so it covers everything while open (collapses to
             // zero size while `picker` is `None`).
             reaction_picker_overlay(picker, reactions.clone(), reaction_rev)
-            // "Invite People" (LIVE / backend): full-screen, same paint-last
-            // full-screen overlay idiom. Reached only from the live channel
-            // header's invite action; inert outside live mode (no entry point +
-            // `active_live_server` is None on a mock server).
-            live_invite_region
             // New messages and confirmations, over every full-screen page.
             Toasts(aside = rx!((notif_mode.get() || ss_open.get()) && !mobile::is_phone()))
             // Click-outside layer for open dropdowns, and the one-popup-at-a-

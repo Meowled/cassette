@@ -27,10 +27,8 @@ pub(super) struct ShellState {
     pub(super) friends_snap: Signal<Vec<crate::friends_view::FriendRow>>,
     pub(super) friends_tab: Signal<crate::friends_view::FriendsTab>,
     pub(super) gateway: crate::backend::Gateway,
-    pub(super) invite_created: Signal<Option<discord_server::invites::Invite>>,
-    pub(super) invite_err: Signal<String>,
-    pub(super) invite_expiry: Signal<usize>,
-    pub(super) invite_mode: Signal<bool>,
+    /// The server that the dialog "Invite People" is open for.
+    pub(super) invite_to: Signal<Option<crate::servers::ServerSummary>>,
     pub(super) joined_voice: Signal<Option<(u32, u32)>>,
     /// The voice channel this tab is on its way into, and what keeps sound from
     /// going through the call of the one it is in (see `voice_call`).
@@ -60,9 +58,6 @@ pub(super) struct ShellState {
     pub(super) live_dms: Signal<Vec<crate::dms::Dm>>,
     pub(super) live_edit_text: Signal<String>,
     pub(super) live_editing: Signal<Option<i64>>,
-    pub(super) live_invite_code: Signal<Option<String>>,
-    pub(super) live_invite_error: Signal<String>,
-    pub(super) live_invite_mode: Signal<bool>,
     pub(super) live_members: Signal<Vec<crate::moderation::MemberInfo>>,
     pub(super) live_mention_rev: Signal<u32>,
     pub(super) live_mentioned: Rc<RefCell<HashMap<i64, i64>>>,
@@ -247,6 +242,12 @@ impl ShellState {
     pub(super) fn open_user_settings(&self) {
         mobile::show_settings_nav(true);
         self.notif_mode.set(true);
+    }
+
+    /// Open the dialog that makes an invite to the open server.
+    pub(super) fn invite_people(&self) {
+        let open = self.active_live_server.get();
+        self.invite_to.set(self.live_servers.get().into_iter().find(|server| Some(server.id) == open));
     }
 
     /// Open the dialog that takes an invite to a server.

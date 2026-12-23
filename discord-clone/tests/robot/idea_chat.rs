@@ -296,22 +296,17 @@ pub fn channel_of(space: &str) -> String {
         q(space)))
 }
 
-/// Open A's invite overlay (perms re-armed first, the gap server.rs
-/// records), read the minted code off the card, and leave A on the channel.
+/// Make an invite in A's dialog (perms re-armed first, the gap server.rs
+/// records), read its code there, and leave A on the channel.
 pub fn mint_invite(app: &mut App) -> String {
     app.call_function("cassette.rearm_perms", json!({}));
     app.test_id("invite-live").assert_visible();
     app.test_id("invite-live").click();
-    app.test_id("live-invite-open").assert_visible();
-    app.test_id("live-invite-create").click();
-    app.test_id("invite-code-field").assert_visible();
-    let code = app.test_id("invite-code-field").state().value
-        .as_ref()
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
+    app.test_id("invite-create").click();
+    app.test_id("invite-code").assert_visible();
+    let code = app.test_id("invite-code").label().unwrap_or_default();
     assert!(!code.is_empty(), "minted an empty invite code");
-    app.test_id("invite-done").click();
+    app.test_id("invite-close").click();
     app.set_timeout(WAIT);
     code
 }
