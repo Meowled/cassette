@@ -2190,6 +2190,185 @@ stylesheet! {
     }
 }
 
+/// The width of the page of roles, and what is around a role's name.
+const ROLES_W: f32 = 660.0;
+const ROLE_PX: f32 = 44.0;
+const ROLE_GAP: f32 = 8.0;
+
+stylesheet! {
+    /// The parts of the page of a server's roles.
+    pub RolesBox<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            gap: DIALOG_PAD,
+            max_width: ROLES_W,
+        }
+    }
+}
+
+stylesheet! {
+    pub RolesList<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            gap: 2.0,
+        }
+    }
+}
+
+stylesheet! {
+    /// A role's line, and under it what can be changed while it is open.
+    pub RoleBox<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            gap: ROLE_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    pub RoleHead<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: ROLE_GAP,
+            padding_right: ROLE_GAP,
+            border_radius: 6.0,
+            background: col(theme::BG_PRIMARY),
+        }
+        variant fill {
+            #[default]
+            rest(_t) {}
+            lit(_t) { background: col(theme::BG_HOVER) }
+            open(_t) { background: col(theme::BG_SELECTED) }
+        }
+        transitions {
+            background: 120ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    /// The part of a role's line that opens it: all but the buttons.
+    pub RoleOpener<()> {
+        base(_t) {
+            min_height: ROLE_PX,
+            min_width: 0.0,
+            flex_direction: FlexDirection::Row,
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            align_items: AlignItems::Center,
+            gap: ROLE_GAP,
+            padding_left: ROLE_GAP,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+    }
+}
+
+stylesheet! {
+    /// A role's buttons, or a field and its button.
+    pub RoleTools<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: ROLE_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    /// The room of a button that a role does not have.
+    pub RoleGap<()> {
+        base(_t) {
+            width: 28.0,
+            height: 28.0,
+        }
+    }
+}
+
+stylesheet! {
+    pub RoleNote<()> {
+        base(_t) {
+            flex_shrink: 0.0,
+            font_size: CHOICE_ABOUT_PX,
+            color: col(theme::TEXT_MUTED),
+        }
+        variant tone {
+            #[default]
+            rest(_t) {}
+            unsaved(_t) { color: col(theme::WARNING) }
+        }
+    }
+}
+
+stylesheet! {
+    /// What can be changed about a role.
+    pub RoleCard<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            gap: DIALOG_PAD,
+            margin_bottom: ROLE_GAP,
+            padding: DIALOG_PAD,
+            border_radius: 8.0,
+            background: col(theme::BG_SECONDARY),
+        }
+    }
+}
+
+stylesheet! {
+    /// Stays at the window's lower edge while the page goes on below it.
+    pub UnsavedBox<()> {
+        base(_t) {
+            position: Position::Sticky,
+            bottom: DIALOG_PAD,
+            flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
+            align_items: AlignItems::Center,
+            column_gap: DIALOG_PAD,
+            row_gap: DIALOG_GAP,
+            padding_vertical: CHOICE_PAD_Y,
+            padding_left: DIALOG_PAD,
+            padding_right: CHOICE_PAD_Y,
+            border_radius: 8.0,
+            border_width: 1.0,
+            border_color: col(theme::DIVIDER),
+            background: col(theme::BG_FLOATING),
+            shadow: Shadow { x: 0.0, y: 4.0, blur: 12.0, color: col(theme::SHADOW) },
+        }
+    }
+}
+
+stylesheet! {
+    pub UnsavedNote<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            min_width: 0.0,
+            font_size: CHOICE_PX,
+            color: col(theme::TEXT_NORMAL),
+        }
+        variant tone {
+            #[default]
+            rest(_t) {}
+            error(_t) { color: col(theme::DANGER) }
+        }
+    }
+}
+
+stylesheet! {
+    /// At the end of the bar, also where they stand on a line of their own.
+    pub UnsavedButtons<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::FlexEnd,
+            flex_grow: 1.0,
+            flex_shrink: 0.0,
+            gap: DIALOG_GAP,
+        }
+    }
+}
+
 stylesheet! {
     /// The box that shows what is picked, and opens the list to pick from.
     pub SelectBox<()> {

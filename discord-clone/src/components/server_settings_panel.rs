@@ -39,6 +39,7 @@ use runtime_core::{
 };
 use file_picker::{FilePicker, MediaKind, PickOutcome, PickRequest};
 
+use crate::roles_settings::RolesPage;
 use crate::settings_suite::{nav_id, open_section, NavRow};
 use crate::style_helpers::{col, pct, px, section_label, rounded};
 use std::rc::Rc;
@@ -538,10 +539,10 @@ pub fn ServerSettingsPanel(
                     view {}
                 }
             };
+            let roles_page = sid.get().map(|server| ui! { RolesPage(server = server) });
             let sections: Vec<Element> = match *tab {
                 SECTION_OVERVIEW => vec![name_row, icon_row],
-                // Named roles: create, list, delete (admins and the owner).
-                SECTION_ROLES => vec![crate::roles_settings::roles_section(sid.get())],
+                SECTION_ROLES => roles_page.into_iter().collect(),
                 SECTION_EMOJI => vec![crate::emoji_settings::emoji_section(sid.get())],
                 SECTION_STICKERS => vec![crate::sticker_settings::StickerSection(sid.get())],
                 _ => vec![add_row, transfer_el],

@@ -32,7 +32,7 @@ fn checked(chosen: bool) -> AccessibilityTraits {
 }
 
 /// The look of an option while it is picked, under the pointer, or at rest.
-fn look<T>(chosen: Memo<bool>, hovered: Signal<bool>, picked: T, lit: T, rest: T) -> T {
+pub(crate) fn look<T>(chosen: Memo<bool>, hovered: Signal<bool>, picked: T, lit: T, rest: T) -> T {
     match (chosen.get(), hovered.get()) {
         (true, _) => picked,
         (false, true) => lit,
