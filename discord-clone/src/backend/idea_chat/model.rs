@@ -148,12 +148,15 @@ pub(crate) fn decode_error(body: serde_json::Value) -> ServerError {
     }
 }
 
+/// The words for something that does not exist, or not any more. Who knows what was meant can say more.
+pub(crate) const NOT_FOUND_MESSAGE: &str = "That isn't there any more.";
+
 /// A refusal that carries only its reason, in the words chat-api's `ApiError` uses for it.
 fn reason_text(why: &str, detail: &serde_json::Value) -> String {
     match why {
         "bad_credentials" => "That email and password don't match.".to_string(),
         "unverified" => "Verify your email to continue.".to_string(),
-        "not_found" => "That isn't there any more.".to_string(),
+        "not_found" => NOT_FOUND_MESSAGE.to_string(),
         "slow" => match detail.get("retry_secs").and_then(|s| s.as_u64()) {
             Some(secs) => format!("Too many tries. Try again in {secs} seconds."),
             None => "Too many tries. Try again in a moment.".to_string(),

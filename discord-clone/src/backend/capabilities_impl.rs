@@ -96,7 +96,7 @@ impl CapabilitiesApi for IdeaChatBackend {
             // permission overwrites for roles only (`perms.rs`). StickersApi
             // works over the `spaces` verbs and GifApi over the `gif_search`
             // verb; invites exist
-            // (`create_invite` / `invite_preview` + `join_space`), pins are
+            // (`create_invite` / `join_space`), pins are
             // the `pin` / `unpin` / `pins` / `pin_count` verbs, and profile
             // effects work via `set_cosmetics`.
             custom_emoji: true,

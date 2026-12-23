@@ -1,6 +1,6 @@
 //! Servers and channels over the idea-chat RPCs: listing rides the reducer
-//! state (idea-chat has no list RPC), the mutations are calls whose facts
-//! arrive as live events, and invites are the preview-then-join pair.
+//! state (idea-chat has no list RPC), and the mutations are calls whose facts
+//! arrive as live events.
 //! A space's channels come from `State.channels` keyed by `Channel.space`.
 
 use crate::backend::*;
@@ -257,33 +257,21 @@ impl InvitesApi for IdeaChatBackend {
         }
     }
 
-    // The preview-then-join pair: `invite_preview(code)` shows the space,
-    // then `join_space(code)` (Answer<Id>) actually joins it.
-    async fn redeem_invite(code: String) -> Result<RedeemResult, ServerError> {
-        let mut preview_args = Vec::new();
-        preview_args.push(client::arg(&code));
-        match client::call_as::<chat_model::InvitePreview>("invite_preview", preview_args).await {
-            Err(e) => Err(e),
-            Ok(_) => {
-                let mut join_args = Vec::new();
-                join_args.push(client::arg(&code));
-                match client::call_as::<Id>("join_space", join_args).await {
-                    Err(e) => Err(e),
-                    Ok(space) => {
-                        let world = live::snapshot();
-                        Ok(RedeemResult {
-                            server_id: live::see(space),
-                            user_id: match world.me {
-                                Some(me) => live::see(me.user.id),
-                                None => 0,
-                            },
-                            already_member: false,
-                            role: "member".to_string(),
-                        })
-                    },
-                }
-            },
+    async fn redeem_invite(code: String) -> Result<i64, ServerError> {
+        let joined = client::call_as::<Id>("join_space", vec![client::arg(&code)]).await;
+        joined.map(live::see).map_err(refused_invite)
+    }
+}
+
+/// What to say of an invite that the server refused. For a code that it never
+/// made, one that ran out, one that was used up and one that was taken back it
+/// has the same words, and those do not speak of invites.
+fn refused_invite(why: ServerError) -> ServerError {
+    match why {
+        ServerError::Failed(said) if said == model::NOT_FOUND_MESSAGE => {
+            ServerError::failed("This invite is wrong, or it has run out.")
         }
+        other => other,
     }
 }
 
@@ -411,6 +399,19 @@ mod tests {
 
     fn uid(n: u128) -> Id {
         Id::from_u128(n)
+    }
+
+    #[test]
+    fn a_refused_invite_speaks_of_the_invite() {
+        let refused = |why: &str| {
+            let body = serde_json::json!({ "e": { "failed": { "why": why } } });
+            match refused_invite(model::decode_error(body)) {
+                ServerError::Failed(said) => said,
+                other => panic!("a refusal became {other:?}"),
+            }
+        };
+        assert_eq!(refused("not_found"), "This invite is wrong, or it has run out.");
+        assert_eq!(refused("forbidden"), "You don't have permission to do that.");
     }
 
     fn empty_members() -> BTreeMap<Id, chat_model::Member> {

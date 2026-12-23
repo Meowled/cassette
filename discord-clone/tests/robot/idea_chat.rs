@@ -333,10 +333,9 @@ pub fn join_by_code(app: &mut App, code: &str) {
     app.text("Join a Server").assert_visible();
     app.test_id("join-server-code-input").fill(&code);
     app.test_id("join-server-join").click();
-    app.text("Joined!").assert_visible();
-    app.test_id("join-server-done").click();
     app.set_timeout(WAIT);
-    // Its #general opens by itself.
+    // The dialog closes, and the server's #general opens by itself.
+    app.test_id("join-server").assert_hidden();
     app.test_id("composer").assert_visible();
 }
 

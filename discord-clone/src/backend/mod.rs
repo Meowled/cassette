@@ -41,7 +41,7 @@ pub use discord_server::server_settings::{
 pub use discord_server::server_settings::WsClientMsg;
 pub use discord_server::dms::{Dm, DmMessage};
 pub use discord_server::servers::{ChannelSummary, ServerSummary};
-pub use discord_server::invites::{Invite, RedeemResult};
+pub use discord_server::invites::Invite;
 pub use discord_server::friends::{FriendList, FriendUser, SendFriendRequestResult};
 pub use discord_server::blocks::BlockedUser;
 pub use discord_server::auth::{
@@ -169,7 +169,8 @@ pub trait InvitesApi {
         expires_at: Option<i64>,
         max_uses: Option<i64>,
     ) -> Result<Invite, ServerError>;
-    async fn redeem_invite(code: String) -> Result<RedeemResult, ServerError>;
+    /// Answers the server, also to somebody who is in it already.
+    async fn redeem_invite(code: String) -> Result<i64, ServerError>;
 }
 
 /// Direct messages: open a conversation, load its messages, and change its
@@ -515,7 +516,7 @@ pub async fn create_invite(
         .map_err(|e| crate::errors::friendly(&e))
 }
 
-pub async fn redeem_invite(code: String) -> Result<RedeemResult, String> {
+pub async fn redeem_invite(code: String) -> Result<i64, String> {
     IdeaChatBackend::redeem_invite(code).await
         .map_err(|e| crate::errors::friendly(&e))
 }

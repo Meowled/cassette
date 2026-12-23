@@ -212,7 +212,7 @@ field for it); "adapt" = a call exists but shape or semantics differ.
 | `server_settings::mark_read` | `mark_read(channel,last_read)` + `Read` event | clean |
 | `server_settings::unread_counts` | none — compute from last-read ids client-side | **adapt** |
 | `invites::create_invite` | `create_invite(space,max_uses?,hours?)` | clean |
-| `invites::redeem_invite` | `invite_preview` + `join_space` pair | **adapt** (preview first, then join) |
+| `invites::redeem_invite` | `join_space` | **adapt** (answers the space's id only) |
 | `dms::start_dm` | `open_direct(with)` | clean |
 | `dms::send_dm_message` | `send(channel,body,…)` (a DM is a channel) | clean |
 | `dms::list_dm_messages` | `history(channel, Window)` | clean (paging via `Latest/Before/After/Around`, not `limit+offset`) |

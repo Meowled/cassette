@@ -816,21 +816,8 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let create_error: Signal<String> = signal(String::new());
     let create_busy: Signal<bool> = signal(false);
 
-    // --- "Join a Server" (redeem an invite code) ---------------------------
-    // The rail's green "+" opens the Create modal; the Create modal's
-    // "Have an invite already? Join a Server" link opens this one. The
-    // modal's state lives here in `app_shell` scope so it
-    // survives rail rebuilds; `join_open` gates the overlay, `join_code` is the
-    // typed code, `join_result`/`join_error`/`join_busy` are the three state
-    // signals the modal switches on (the `invite_modal.rs` ownership idiom).
-    // On a successful redeem the backend membership is persisted, so we
-    // re-fetch `live_servers` (the same RPC the rail's live section already
-    // uses) to make the newly-joined server appear without a reload.
+    // The "Join a Server" dialog, which owns what is typed into it.
     let join_open: Signal<bool> = signal(false);
-    let join_code: Signal<String> = signal(String::new());
-    let join_result: Signal<Option<discord_server::invites::RedeemResult>> = signal(None);
-    let join_error: Signal<String> = signal(String::new());
-    let join_busy: Signal<bool> = signal(false);
 
     let stage_shown = memo(move || crate::voice_stage::open_channel(voice_stage.get(), joined_voice.get()));
 
@@ -868,10 +855,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         create_error: create_error.clone(),
         create_busy: create_busy.clone(),
         join_open: join_open.clone(),
-        join_code: join_code.clone(),
-        join_result: join_result.clone(),
-        join_error: join_error.clone(),
-        join_busy: join_busy.clone(),
         active_live_channel: active_live_channel.clone(),
         active_live_server: active_live_server.clone(),
         active_server: active_server.clone(),

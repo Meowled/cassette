@@ -25,29 +25,17 @@ pub(super) struct ModalsParts {
 }
 
 pub(super) fn build(s: &ShellState) -> ModalsParts {
-    let ShellState { active_live_server, cc_busy, cc_err, cc_kind, cc_name, cc_open, create_busy, create_error, create_name, create_open, invite_to, join_busy, join_code, join_error, join_open, join_result, live_channels, live_members, live_servers, rc_busy, rc_err, rc_name, rc_open, rc_what, ss_open, share_viewer_open, share_watch, joined_voice, live_voice_rev, live_voice_roster, ..} = s.clone();
-    // A successful redeem auto-enters the joined server: select it, clear
-    // stale channel/moderation state, and pull its channels + roster + unread
-    // counts (the enter-live pattern the rail's tile handler and Create modal
-    // use), so after Done the server is open rather than "No server selected".
-    // The shell_state helper spawns its fetches through `spawn_then_in` itself,
-    // anchored on `shell_alive()` so a torn-down scope can't land a write on a
-    // freed slot.
-    let join_enter: std::rc::Rc<dyn Fn(i64)> = std::rc::Rc::new({
+    let ShellState { active_live_server, cc_busy, cc_err, cc_kind, cc_name, cc_open, create_busy, create_error, create_name, create_open, invite_to, join_open, live_channels, live_members, live_servers, rc_busy, rc_err, rc_name, rc_open, rc_what, ss_open, share_viewer_open, share_watch, joined_voice, live_voice_rev, live_voice_roster, ..} = s.clone();
+    let enter_joined: Rc<dyn Fn(i64)> = Rc::new({
         let shell = s.clone();
-        move |sid: i64| { enter_live_server(shell.clone(), sid, shell.live_unread.clone(), None); }
+        move |server| {
+            join_open.set(false);
+            enter_live_server(shell.clone(), server, shell.live_unread.clone(), None);
+        }
     });
     let join_el = ui! {
         if join_open.get() {
-            JoinServerModal(
-                open = join_open,
-                code = join_code,
-                result = join_result,
-                error = join_error,
-                busy = join_busy,
-                servers = live_servers,
-                on_enter = Some(join_enter.clone()),
-            )
+            JoinServerModal(on_close = move || join_open.set(false), on_joined = enter_joined.clone())
         }
     };
 

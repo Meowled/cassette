@@ -113,10 +113,6 @@ pub(super) struct ShellState {
     pub(super) create_error: Signal<String>,
     pub(super) create_busy: Signal<bool>,
     pub(super) join_open: Signal<bool>,
-    pub(super) join_code: Signal<String>,
-    pub(super) join_result: Signal<Option<discord_server::invites::RedeemResult>>,
-    pub(super) join_error: Signal<String>,
-    pub(super) join_busy: Signal<bool>,
     pub(super) live_collapsed: Signal<Vec<i64>>,
     pub(super) user_popup: Signal<Option<super::user_popups::UserPopup>>,
     pub(super) user_profile: Signal<Option<discord_server::profiles::UserProfile>>,
@@ -216,10 +212,6 @@ impl ShellState {
 
     /// Open the dialog that takes an invite to a server.
     pub(super) fn ask_invite(&self) {
-        self.join_code.set(String::new());
-        self.join_result.set(None);
-        self.join_error.set(String::new());
-        self.join_busy.set(false);
         self.join_open.set(true);
     }
 

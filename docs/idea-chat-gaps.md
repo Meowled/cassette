@@ -44,7 +44,7 @@ on this server" sentence · **missing** = idea-chat has no route/frame for it
 | transfer_server_ownership | `transfer_space` | |
 | leave_server | `leave_space` | |
 | create_invite | `create_invite` | RWND's epoch-seconds expiry becomes whole hours from now |
-| redeem_invite | `invite_preview` + `join_space` | the preview-then-join pair |
+| redeem_invite | `join_space` | answers the space, also to a member |
 | (idea-chat-only) | `order_channels`, `create_category`/`rename_category`/`delete_category`, `set_archived`, `create_thread` | no RWND screen asks for these yet |
 
 ## Messages — MessagesApi
