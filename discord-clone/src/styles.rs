@@ -1857,7 +1857,8 @@ stylesheet! {
 }
 
 stylesheet! {
-    pub FriendFace<()> {
+    /// The picture at the start of somebody's row, and the dot on it.
+    pub RowFace<()> {
         base(_t) {
             position: Position::Relative,
             width: FACE_PX,
@@ -1934,6 +1935,83 @@ stylesheet! {
             #[default]
             on(_t) {}
             off(_t) { opacity: 0.5 }
+        }
+    }
+}
+
+/// The room beside the member list's rows, and in them.
+const MEMBER_EDGE: f32 = 8.0;
+const MEMBER_PAD: f32 = 8.0;
+const MEMBER_HEADING_ROOM: f32 = 20.0;
+
+stylesheet! {
+    pub MemberScroll<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            min_height: 0.0,
+            padding_bottom: MEMBER_EDGE,
+        }
+    }
+}
+
+stylesheet! {
+    pub MemberHeading<()> {
+        base(_t) {
+            flex_shrink: 0.0,
+            max_lines: 1u32,
+            padding_top: MEMBER_HEADING_ROOM,
+            padding_bottom: 4.0,
+            padding_horizontal: MEMBER_EDGE + MEMBER_PAD,
+            font_size: LIST_HEADING_PX,
+            font_weight: FontWeight::SemiBold,
+            color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
+stylesheet! {
+    /// Somebody in the member list. The row of somebody who is not there is
+    /// faint until the pointer or their own popup is on it.
+    pub MemberRow<()> {
+        base(_t) {
+            height: 42.0,
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            gap: LINE_GAP,
+            margin_horizontal: MEMBER_EDGE,
+            margin_bottom: 2.0,
+            padding_horizontal: MEMBER_PAD,
+            border_radius: 6.0,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        variant away {
+            #[default]
+            no(_t) {}
+            yes(_t) { opacity: 0.5 }
+        }
+        // Applied after `away`, so a lit row is never faint.
+        variant fill {
+            #[default]
+            rest(_t) {}
+            lit(_t) { background: col(theme::BG_HOVER), opacity: 1.0 }
+            open(_t) { background: col(theme::BG_SELECTED), opacity: 1.0 }
+        }
+        transitions {
+            background: 120ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    /// After the user's own name in the member list.
+    pub MemberYou<()> {
+        base(_t) {
+            flex_shrink: 0.0,
+            font_size: LINE_SMALL_PX,
+            color: col(theme::TEXT_MUTED),
         }
     }
 }

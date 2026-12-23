@@ -74,6 +74,17 @@ impl UserPopupCtx {
         self.refresh(user_id);
     }
 
+    /// Open the card of `user_id` at the left of their row in a list.
+    pub(super) fn open_beside(self, user_id: i64, row: Ref<ViewHandle>) {
+        let row = row.with(|r| r.absolute_frame()).flatten().unwrap_or_default();
+        self.open(user_id, row.x - CARD_W - 2.0 * WINDOW_EDGE - PRESS_X, row.y + PRESS_Y, false);
+    }
+
+    /// Whether the card or the menu of `user_id` is open. Reactive.
+    pub(super) fn is_open_for(self, user_id: i64) -> bool {
+        self.popup.get().is_some_and(|open| open.user_id() == user_id)
+    }
+
     /// (Re)fetch `user_id`'s profile; a different user's stale profile is
     /// cleared first so the popup never shows the wrong person.
     pub(crate) fn refresh(self, user_id: i64) {
@@ -137,12 +148,15 @@ fn member_since(created_at: i64, joined_server_at: Option<i64>) -> Option<String
 
 /// The least room between a popup and the window's edge.
 const WINDOW_EDGE: f32 = 8.0;
+/// How far a popup opens to the right of a press, and how far above it.
+const PRESS_X: f32 = 8.0;
+const PRESS_Y: f32 = 16.0;
 
 /// Keep a `w` x `h` box opened at (`x`, `y`) inside the window.
 fn place(x: f32, y: f32, w: f32, h: f32) -> (f32, f32) {
     let vp = viewport_size().get();
-    let left = (x + 8.0).min(vp.width - w - WINDOW_EDGE).max(WINDOW_EDGE);
-    let top = (y - 16.0).min(vp.height - h - WINDOW_EDGE).max(WINDOW_EDGE);
+    let left = (x + PRESS_X).min(vp.width - w - WINDOW_EDGE).max(WINDOW_EDGE);
+    let top = (y - PRESS_Y).min(vp.height - h - WINDOW_EDGE).max(WINDOW_EDGE);
     (left, top)
 }
 

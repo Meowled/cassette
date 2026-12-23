@@ -1377,7 +1377,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let sidebar::SidebarParts { sidebar } = sidebar::build(&s);
     let messages::MessagesParts { header, sent_messages, typing_row, unread_bar, reconnect_refill } = messages::build(&s);
     let composer::ComposerParts { composer_area } = composer::build(&s);
-    let member_list::MemberListParts { members_switch } = member_list::build(&s);
+    let members_el = member_list::build(&s);
 
     // On a phone the chat column gives way to the channel list (see `mobile`).
     // Not inside an extra view: the stage is a full-size absolute layer, and on Android a percentage resolves against the
@@ -1520,7 +1520,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
                         TouchResponse::CONSUMED
                     })
                 resize_handle(member_panel_width, -1.0, "resize-members")
-                members_switch
+                members_el
             }
             // Painted last so it sits on top of everything when open.
             profile_region

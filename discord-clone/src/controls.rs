@@ -71,6 +71,19 @@ pub fn on_enter(act: impl Fn() + 'static) -> impl Fn(&KeyEvent) -> KeyOutcome + 
     }
 }
 
+/// For the `on_key_down` of a focusable view that acts like a button: Enter
+/// and Space run `act`.
+pub fn on_press_key(act: impl Fn() + 'static) -> impl Fn(&KeyEvent) -> KeyOutcome + 'static {
+    move |ev| {
+        if matches!(ev.key.as_str(), "Enter" | " ") && !(ev.shift || ev.ctrl || ev.alt || ev.meta) {
+            act();
+            KeyOutcome::PreventDefault
+        } else {
+            KeyOutcome::Default
+        }
+    }
+}
+
 /// An on/off switch showing `on`. When `enabled` is false it is greyed out
 /// and ignores taps; otherwise a tap runs `on_tap`.
 pub fn toggle(on: bool, enabled: bool, on_tap: impl Fn() + 'static) -> Element {

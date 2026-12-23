@@ -25,11 +25,11 @@ use crate::live_dm_view::is_user_menu_press;
 use crate::presence_dot::{presence_status_role, PresenceDot};
 use crate::style_helpers::{borderless_input, col, px};
 use crate::styles::{
-    AddFriendBox, AddFriendBoxMood, AddFriendForm, AddFriendLine, AddFriendLineTone, AddFriendTitle, FriendFace,
+    AddFriendBox, AddFriendBoxMood, AddFriendForm, AddFriendLine, AddFriendLineTone, AddFriendTitle,
     FriendHandle, FriendLineBox, FriendName, FriendNameLine, FriendRule, FriendStatus, FriendTexts, FriendsBar,
     FriendsBody, FriendsDivider, FriendsEntryBox, FriendsEntryBoxFill, FriendsEntryText, FriendsEntryTextTone,
     FriendsHeading, FriendsHint, FriendsHintText, FriendsListBox, FriendsPane, FriendsScroll, FriendsSearch,
-    FriendsTabBox, FriendsTabBoxFill, FriendsTabText, FriendsTabTextTone, FriendsTitle, RowActions, RowActionsReady,
+    FriendsTabBox, FriendsTabBoxFill, FriendsTabText, FriendsTabTextTone, FriendsTitle, RowActions, RowActionsReady, RowFace,
 };
 use crate::text_button::{ButtonKind, ButtonSize, TextButton};
 use crate::theme;
@@ -458,7 +458,7 @@ fn FriendLine(#[prop(required)] row: FriendRow, #[prop(required)] page: Friends)
         view {
             view(style = FriendRule()) {}
             view(style = FriendLineBox(), test_id = "friends-row") {
-                view(style = FriendFace()) {
+                view(style = RowFace()) {
                     { face }
                     { dot.into_iter().collect::<Vec<Element>>() }
                 }
