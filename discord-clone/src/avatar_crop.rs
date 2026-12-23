@@ -73,22 +73,20 @@ pub(crate) fn open_signal() -> Signal<Option<Picked>> {
     state().open
 }
 
-/// Open the dialog on picked image bytes. `on_apply` gets the cropped
-/// picture as a `data:` URL. `Err` when the picture can't be shown here
-/// (not web, or the browser can't decode it).
-pub(crate) async fn open(bytes: Vec<u8>, mime: &str, on_apply: impl Fn(String) + 'static) -> Result<(), String> {
-    let picked = load(bytes, mime).await?;
+/// Open the dialog on a picture. `on_apply` gets the cropped one as a `data:`
+/// URL.
+pub(crate) fn open(picked: Picked, on_apply: impl Fn(String) + 'static) {
     let st = state();
     ON_APPLY.with(|a| *a.borrow_mut() = Some(Rc::new(on_apply)));
     st.zoom.set(1.0);
     st.off.set((0.0, 0.0));
     st.error.set(String::new());
     st.open.set(Some(picked));
-    Ok(())
 }
 
+/// Read picked image bytes. `Err` when the browser can't show them.
 #[cfg(target_arch = "wasm32")]
-async fn load(bytes: Vec<u8>, mime: &str) -> Result<Picked, String> {
+pub(crate) async fn load(bytes: Vec<u8>, mime: &str) -> Result<Picked, String> {
     use wasm_bindgen::JsCast;
     let parts = js_sys::Array::of1(&js_sys::Uint8Array::from(&bytes[..]));
     let opts = web_sys::BlobPropertyBag::new();
@@ -117,11 +115,6 @@ async fn load(bytes: Vec<u8>, mime: &str) -> Result<Picked, String> {
     };
     IMG.with(|i| *i.borrow_mut() = Some(img.unchecked_into()));
     Ok(Picked { url: preview, blob: url, w, h })
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-async fn load(_bytes: Vec<u8>, _mime: &str) -> Result<Picked, String> {
-    Err("positioning a picture needs the web app".to_string())
 }
 
 pub(crate) fn close() {

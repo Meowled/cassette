@@ -19,8 +19,8 @@
 /// `None` to clear, or a `data:image/{png,jpeg,webp,gif};base64,` URL (≤256 KB)
 /// to set; the backend validates the prefix and size and its rejection comes
 /// back as the `Err` string. Self-only: the acting user is the bearer token.
-pub async fn update_avatar(avatar: Option<String>) -> Result<Option<String>, String> {
-    crate::backend::set_avatar(avatar).await.map(|r| r.avatar_url)
+pub async fn update_avatar(avatar: Option<String>) -> Result<(), String> {
+    crate::backend::set_avatar(avatar).await.map(|_| ())
 }
 
 // Sign-in (`login`), sign-up, password change/reset and logout live in

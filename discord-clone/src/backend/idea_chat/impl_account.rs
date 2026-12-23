@@ -71,7 +71,7 @@ impl AccountApi for IdeaChatBackend {
         match client::call_as::<User>("set_handle", args).await {
             Err(e) => Err(e),
             Ok(user) => {
-                live::follow_username([&user]);
+                live::told([&user]);
                 Ok(ChangeUsernameResult { username: user.handle })
             }
         }
@@ -116,10 +116,10 @@ impl AccountApi for IdeaChatBackend {
         args.push(client::arg(upload));
         match client::call_as::<User>("set_avatar", args).await {
             Err(e) => Err(e),
-            Ok(user) => Ok(AvatarResult {
-                user_id: live::see(user.id),
-                avatar_url: user.avatar,
-            }),
+            Ok(user) => {
+                live::told([&user]);
+                Ok(AvatarResult { user_id: live::see(user.id), avatar_url: user.avatar })
+            }
         }
     }
 
@@ -199,10 +199,10 @@ impl AccountApi for IdeaChatBackend {
         args.push(client::arg(about));
         match client::call_as::<User>("update_profile", args).await {
             Err(e) => Err(e),
-            Ok(user) => Ok(ProfileFields {
-                display_name: shown_or_none(user.clone()),
-                about: user.bio,
-            }),
+            Ok(user) => {
+                live::told([&user]);
+                Ok(ProfileFields { display_name: shown_or_none(user.clone()), about: user.bio })
+            }
         }
     }
 

@@ -24,17 +24,20 @@ impl Form {
 
     /// Wait for `sent`. A toast says `done` when it worked, and `then` gets
     /// the answer while the page is still open; the form says why it did not.
+    /// A dialog over the page may send it after the page was closed.
     pub(crate) fn send<T: 'static>(
         self,
         sent: impl Future<Output = Result<T, String>> + 'static,
         done: &'static str,
         then: impl FnOnce(T) + 'static,
     ) {
-        if self.busy.get() {
-            return;
+        if self.busy.is_alive() {
+            if self.busy.get() {
+                return;
+            }
+            self.busy.set(true);
+            self.error.set(String::new());
         }
-        self.busy.set(true);
-        self.error.set(String::new());
         runtime_core::spawn_then_in(&crate::app::shell_alive(), sent, move |answer| {
             // The page may be closed by now.
             let open = self.busy.is_alive();

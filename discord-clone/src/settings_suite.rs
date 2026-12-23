@@ -239,9 +239,11 @@ fn DevicePicker(
 /// keyboards, fans and voices in the background; fetched once, 8 MB) is the default; the browser's own suppressor and "off" are the
 /// alternatives. Applies from the next time you join a call.
 fn voice_tab() -> Element {
-    // The devices the browser lists, filled in once it has answered.
+    // The devices the browser lists, filled in once it has answered. The page
+    // may be closed by then.
     let devices: Signal<Vec<(String, String, bool)>> = signal(Vec::new());
-    runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::audio_devices(), move |list| devices.set(list));
+    let page = runtime_core::ScopeAlive::current();
+    runtime_core::spawn_then_in(&page, crate::backend::audio_devices(), move |list| devices.set(list));
     let microphone = ui! { DevicePicker(test_id = "mic-picker", title = "Microphone", input = true, devices = devices) };
     let speaker = ui! { DevicePicker(test_id = "speaker-picker", title = "Speaker", devices = devices) };
     let suppressor: Signal<u32> = signal(crate::voice_prefs::load());

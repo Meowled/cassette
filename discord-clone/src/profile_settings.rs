@@ -8,24 +8,18 @@
 //!
 //! The avatar on this page is the shared chip (`crate::avatar_chip`), drawn
 //! from the people registry like everywhere else, so what it shows is what
-//! others see. A finished upload or removal writes the registry
-//! (`crate::auth::remember_avatar`) and every surface follows.
-//!
-//! Idioms, each verified against this crate:
-//! - styles are plain `StyleRules` via the `style_helpers` `px` / `col`
-//!   constructors (one static pass, no live style engine);
-//! - the Change-avatar / Remove pills are `view {…}.on_touch(|ev| …)` chains
-//!   with the `TouchPhase::Ended` guard — the app's standard click pattern;
-//! - the picker → RPC round trip runs in `runtime_core::spawn_then_in`,
-//!   anchored on the app shell, with `av_busy` + `av_error` signals keying
-//!   the labels reactively (the
-//!   `ServerSettingsPanel` triple, minus the paste input).
+//! others see. The registry follows what the server says about the account.
 
-use crate::theme;
-use crate::controls::{ButtonKind};
+use crate::controls::ButtonKind;
+use crate::form::Form;
+use crate::icon_button::Press;
 use crate::style_helpers::{col, px};
+use crate::text_button::TextButton;
+use crate::theme;
 use runtime_core::{
     component,
+    memo,
+    rx,
     ui,
     Element,
     FlexDirection,
@@ -52,11 +46,36 @@ fn grow(v: f32) -> Tokenized<f32> {
     Tokenized::Literal(v)
 }
 
-/// Show the picture the backend now keeps for the signed-in user (`None` once
-/// it is removed), here and after a page refresh.
-fn avatar_saved(stored: Option<String>) {
-    crate::auth::remember_avatar(&crate::auth::current_username(), stored.clone());
-    crate::auth::refresh_saved_avatar(stored);
+/// A picture the user picked: on the web to be positioned first, which also
+/// shrinks it under the cap, elsewhere ready to be stored.
+#[cfg(target_arch = "wasm32")]
+type Picture = crate::avatar_crop::Picked;
+#[cfg(not(target_arch = "wasm32"))]
+type Picture = String;
+
+/// Let the user pick a picture. `None` when they closed the file dialog.
+async fn pick_picture() -> Result<Option<Picture>, String> {
+    let picked = FilePicker::new().pick(PickRequest::media(MediaKind::Images)).await;
+    let PickOutcome::Picked(files) = picked.map_err(|e| format!("file picker: {e}"))? else { return Ok(None) };
+    let Some(file) = files.first() else { return Ok(None) };
+    let bytes = file.read_all().await.map_err(|e| format!("could not read the file: {e}"))?;
+    #[cfg(target_arch = "wasm32")]
+    let picture = {
+        let mime = accepted_mime(file.mime(), &bytes).ok_or("Pick a PNG, JPEG, WebP or GIF picture")?;
+        if bytes.len() > crate::avatar_crop::MAX_SOURCE_BYTES {
+            return Err("That picture is over 20 MB".to_string());
+        }
+        crate::avatar_crop::load(bytes, mime).await?
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let picture = validate_and_encode(file.mime(), &bytes)?;
+    Ok(Some(picture))
+}
+
+/// Make `picture`, a `data:` URL, the account's avatar, or take the avatar off.
+fn save_avatar(form: Form, picture: Option<String>) {
+    let done = if picture.is_some() { "Avatar changed" } else { "Avatar removed" };
+    form.send(crate::auth::update_avatar(picture), done, |()| {});
 }
 
 // --- avatar upload plumbing (picker callback + robot hook share these) -----
@@ -259,11 +278,8 @@ pub fn validate_and_encode_attachment(mime: &str, bytes: &[u8]) -> Result<String
     Ok(url)
 }
 
-// Robot test hook (`avatar.upload`): the picker callback's validate → encode
-// → `set_avatar` path, callable through the robot bridge so an E2E test can
-// verify upload behaviour without driving the native file-open dialog (which
-// no in-page tool can tap). Compiled only into robot builds; the imports it
-// needs live inside the same gate.
+// The imports of the robot test hook (`avatar.upload`), compiled only into
+// robot builds.
 runtime_vocabulary::robot_only! {
     use runtime_vocabulary::robot_fn::{RobotArg, RobotCall, RobotFunction, RobotReply, register as robot_register};
     use runtime_shared::__serde_json as robot_json;
@@ -279,6 +295,10 @@ pub fn ProfileSettings() -> Element {
     let about = signal(String::new());
     let profile_note = signal(String::new());
     let profile_busy = signal(false);
+    let has_avatar = memo(|| {
+        crate::mentions::people_revision();
+        crate::auth::avatar_for(&crate::mentions::my_username()).is_some()
+    });
     // Replies land in this page's signals, so they are anchored to it.
     let alive = runtime_core::ScopeAlive::current();
     {
@@ -300,10 +320,7 @@ pub fn ProfileSettings() -> Element {
         let ab = about.get();
         runtime_core::spawn_then_in(&alive, crate::backend::set_profile(dn, ab), move |result| {
             match result {
-                Ok(saved) => {
-                    crate::auth::remember_display_name(&crate::auth::current_username(), saved.display_name);
-                    profile_note.set("Saved.".to_string());
-                }
+                Ok(_) => profile_note.set("Saved.".to_string()),
                 Err(e) => profile_note.set(e),
             }
             profile_busy.set(false);
@@ -316,142 +333,35 @@ pub fn ProfileSettings() -> Element {
         ..crate::style_helpers::text_field_style()
     };
 
-    // The avatar controls share their state with the handlers: `av_busy` +
-    // `av_error` are the in-flight flag and the rejection line (the
-    // `ServerSettingsPanel` triple minus the paste input); `av_picking`
-    // separates "choose a file" from "saving" in the pill label.
-    let av_busy = signal(false);
-    let av_error = signal(String::new());
-    let av_picking = signal(false);
+    let avatar = Form::new();
+    let Form { busy: av_busy, error: av_error } = avatar;
 
     // Register the robot test hook so an MCP E2E can call `avatar.upload
-    // {mime, data_b64}` — the same validate → encode → `set_avatar` path the
-    // picker callback below runs — without the native file dialog.
+    // {mime, data_b64}`, which stores a picture without the native file dialog.
     // Rebuilt per screen open: `robot_fn::register` replaces by name, and the
     // hook is a no-op outside robot builds.
     runtime_vocabulary::robot_only! {
-        register_avatar_upload_hook(av_busy.clone(), av_error.clone());
+        register_avatar_upload_hook(avatar);
     };
 
-    // Upload a finished `data:` URL and show it everywhere: the shared
-    // registry is keyed by the REAL username (not the editable display name)
-    // so message rows, member lists and DMs follow it. The RPC runs in the
-    // future and every signal write in the spawn_then_in callback, anchored
-    // on the app shell so the write survives this page's own teardown
-    // (create_channel_modal idiom).
-    let save_avatar = move |url: String| {
-        av_busy.set(true);
+    let page = runtime_core::ScopeAlive::current();
+    let do_change = Press::from(move || {
+        if av_busy.get() {
+            return;
+        }
         av_error.set(String::new());
-        runtime_core::spawn_then_in(
-            &crate::app::shell_alive(),
-            crate::auth::update_avatar(Some(url)),
-            move |result| {
-                match result {
-                    Ok(stored) => avatar_saved(stored),
-                    Err(msg) => av_error.set(msg),
-                }
-                av_busy.set(false);
-            },
-        );
-    };
-
-    // Change-avatar handler: open the native picker (single image), read the
-    // file in, validate type + size, base64 it into the data URL, fire the
-    // `set_avatar` RPC, and on success push into the shared avatar registry
-    // keyed by the REAL username (not the editable display name) so every
-    // other surface (message rows, member lists, DMs) shows it too.
-    let do_change = move || {
-        if av_busy.get() {
-            return;
-        }
-        let busy = av_busy;
-        let err = av_error;
-        let picking = av_picking;
-        busy.set(true);
-        err.set(String::new());
-        picking.set(true);
-        // The pick/read/encode awaits can straddle a teardown, so the future
-        // is IO only and every signal write (picking, the rejection line, the
-        // busy flag) lives in the callback, anchored on the app shell.
-        runtime_core::spawn_then_in(
-            &crate::app::shell_alive(),
-            async move {
-                let outcome = match FilePicker::new()
-                    .pick(PickRequest::media(MediaKind::Images))
-                    .await
-                {
-                    Ok(outcome) => outcome,
-                    Err(e) => return (Some(format!("file picker: {e}")), None),
-                };
-                match outcome {
-                    PickOutcome::Picked(files) => {
-                        if let Some(file) = files.get(0) {
-                            match file.read_all().await {
-                                // On the web the picture goes through "Position your
-                                // picture" first, which also shrinks it under the cap.
-                                #[cfg(target_arch = "wasm32")]
-                                Ok(bytes) => match accepted_mime(file.mime(), &bytes) {
-                                    None => return (Some("Pick a PNG, JPEG, WebP or GIF picture".to_string()), None),
-                                    Some(_) if bytes.len() > crate::avatar_crop::MAX_SOURCE_BYTES =>
-                                        return (Some("That picture is over 20 MB".to_string()), None),
-                                    Some(mime) => match crate::avatar_crop::open(bytes, mime, save_avatar).await {
-                                        Ok(()) => (None, None),
-                                        Err(msg) => (Some(msg), None),
-                                    },
-                                },
-                                #[cfg(not(target_arch = "wasm32"))]
-                                Ok(bytes) => match validate_and_encode(file.mime(), &bytes) {
-                                    Ok(url) => (None, Some(url)),
-                                    Err(msg) => (Some(msg), None),
-                                },
-                                Err(e) => (Some(format!("could not read the file: {e}")), None),
-                            }
-                        } else {
-                            (Some("No file was chosen".to_string()), None)
-                        }
-                    }
-                    // Cancelled (or an unexpected empty outcome): back to
-                    // idle, not an error — dismissing a picker is not a
-                    // failure.
-                    _ => (None, None),
-                }
-            },
-            move |(reason, saved)| {
-                picking.set(false);
-                if let Some(msg) = reason {
-                    err.set(msg);
-                } else if let Some(url) = saved {
-                    save_avatar(url);
-                }
-                busy.set(false);
-            },
-        );
-    };
-    // Remove handler: clear the stored avatar server-side, so the initial
-    // circle comes back.
-    let do_remove = move || {
-        if av_busy.get() {
-            return;
-        }
-        let busy = av_busy;
-        let err = av_error;
-        busy.set(true);
-        err.set(String::new());
-        // The RPC goes in the future and every signal write in the callback,
-        // anchored on the app shell so the write survives this page's own
-        // teardown (same idiom as save_avatar).
-        runtime_core::spawn_then_in(
-            &crate::app::shell_alive(),
-            crate::auth::update_avatar(None),
-            move |result| {
-                match result {
-                    Ok(stored) => avatar_saved(stored),
-                    Err(msg) => err.set(msg),
-                }
-                busy.set(false);
-            },
-        );
-    };
+        // Nothing comes of the picture when the page was closed meanwhile.
+        runtime_core::spawn_then_in(&page, pick_picture(), move |picked| match picked {
+            #[cfg(target_arch = "wasm32")]
+            Ok(Some(picture)) => crate::avatar_crop::open(picture, move |url| save_avatar(avatar, Some(url))),
+            #[cfg(not(target_arch = "wasm32"))]
+            Ok(Some(url)) => save_avatar(avatar, Some(url)),
+            Ok(None) => {}
+            Err(why) => av_error.set(why),
+        });
+    });
+    let tap = do_change.clone();
+    let do_remove = move || save_avatar(avatar, None);
 
     ui! {
         view(style = StyleRules {
@@ -469,7 +379,7 @@ pub fn ProfileSettings() -> Element {
             }
             .on_touch(move |ev| {
                 if ev.phase == TouchPhase::Ended {
-                    do_change();
+                    tap.run();
                 }
                 TouchResponse::CONSUMED
             })
@@ -479,24 +389,21 @@ pub fn ProfileSettings() -> Element {
                 gap: Some(px(12.0)),
                 ..Default::default()
             }) {
-            { let change_avatar_btn = crate::controls::button_view_live("profile-change-avatar", ButtonKind::Primary, {
-                let av_picking = av_picking.clone();
-                let av_busy = av_busy.clone();
-                move ||
-                    if av_picking.get() {
-                        "Choose a file…".to_string()
-                    } else if av_busy.get() {
-                        "Saving…".to_string()
-                    } else {
-                        "Change avatar".to_string()
-                    }
-            }, do_change);
-                change_avatar_btn }
-            { let remove_avatar_btn = crate::controls::button_view_live("profile-remove-avatar", ButtonKind::Destructive, {
-                let av_busy = av_busy.clone();
-                move || if av_busy.get() { "Removing…".to_string() } else { "Remove".to_string() }
-            }, do_remove);
-                remove_avatar_btn }
+                TextButton(
+                    test_id = "profile-change-avatar",
+                    label = rx!(if av_busy.get() { "Saving…" } else { "Change avatar" }.to_string()),
+                    disabled = av_busy,
+                    on_press = do_change,
+                )
+                if has_avatar.get() {
+                    TextButton(
+                        test_id = "profile-remove-avatar",
+                        label = "Remove",
+                        kind = ButtonKind::Destructive,
+                        disabled = av_busy,
+                        on_press = do_remove,
+                    )
+                }
             }
             text(style = StyleRules {
                 font_size: Some(px(12.0)),
@@ -549,47 +456,26 @@ pub fn ProfileSettings() -> Element {
 }
 
 runtime_vocabulary::robot_only! {
-/// Register `avatar.upload {mime, data_b64}` with the robot: the picker
-/// callback's validate → encode → `set_avatar` pipeline minus the native
-/// file-open dialog (which an in-page test cannot tap). `data_b64` is the
-/// raw image bytes base64-encoded.
-pub(crate) fn register_avatar_upload_hook(
-    busy: runtime_core::Signal<bool>,
-    err: runtime_core::Signal<String>,
-) {
+/// Register `avatar.upload {mime, data_b64}` with the robot: a picked picture's
+/// way to the server minus the native file-open dialog (which an in-page test
+/// cannot tap). `data_b64` is the raw image bytes base64-encoded.
+fn register_avatar_upload_hook(form: Form) {
     let hook: RobotCall = Rc::new(
         move |args: &robot_json::Value| -> Result<RobotReply, String> {
             let mime = args.get("mime").and_then(|v| v.as_str()).ok_or("avatar.upload: 'mime' must be a string")?;
             let data_b64 = args.get("data_b64").and_then(|v| v.as_str()).ok_or("avatar.upload: 'data_b64' must be a string")?;
-            let bytes = b64_decode(data_b64)?;
-            let url = validate_and_encode(mime, &bytes)?;
-            if busy.get() {
+            let url = validate_and_encode(mime, &b64_decode(data_b64)?)?;
+            if form.busy.is_alive() && form.busy.get() {
                 return Err("an avatar upload is already in flight".to_string());
             }
-            busy.set(true);
-            err.set(String::new());
-            // The RPC runs in the future and every write (the registry
-            // updates, the signal sets, the busy flag) lives in the
-            // spawn_then_in callback, anchored on the app shell.
-            runtime_core::spawn_then_in(
-                &crate::app::shell_alive(),
-                crate::auth::update_avatar(Some(url)),
-                move |result| {
-                    match result {
-                        Ok(stored) => avatar_saved(stored),
-                        Err(msg) => err.set(msg),
-                    }
-                    busy.set(false);
-                },
-            );
-            let reply = RobotReply::Ready(robot_json::Value::Null);
-            Ok(reply)
+            save_avatar(form, Some(url));
+            Ok(RobotReply::Ready(robot_json::Value::Null))
         },
     );
     robot_register(
         RobotFunction {
             name: "avatar.upload",
-            doc: "Upload an avatar for the signed-in account from base64 image bytes ({mime, data_b64}) — the picker callback's encode+save path, for tests that cannot drive the native file dialog.",
+            doc: "Upload an avatar for the signed-in account from base64 image bytes ({mime, data_b64}), for tests that cannot drive the native file dialog. The Profile page has to be open.",
             args: &[
                 RobotArg { name: "mime", ty: "String" },
                 RobotArg { name: "data_b64", ty: "String" },
