@@ -555,6 +555,7 @@ pub(super) fn build(s: &ShellState) -> Element {
             if let Some(discord_server::server_settings::WsServerMsg::ServerSettingsChanged { server_id, .. }) = frame {
                 voice_call::leave_gone(&shell);
                 start::server_changed(&shell, *server_id);
+                crate::channel_permissions::read_again();
             }
             if let Some(discord_server::server_settings::WsServerMsg::ProfileChanged { user_id, .. }) = frame {
                 // Their open card shows the change too.

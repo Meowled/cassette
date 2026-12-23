@@ -45,15 +45,19 @@ struct State {
     /// through: each holds all of its target's rules, so a later one that
     /// arrived first would be undone.
     waiting: Signal<Vec<(i64, Overwrite)>>,
-    sending: Signal<bool>,
+    sending: Signal<Option<(i64, Overwrite)>>,
 }
 
 impl State {
-    /// Read the rules of `channel` as they are now.
+    /// Read the rules of `channel` as they are now. What is on its way there
+    /// goes on top.
     fn load(self, channel: i64) {
         let read = crate::backend::channel_overwrites(channel);
         runtime_core::spawn_then_in(&crate::app::shell_alive(), read, move |answer| match answer {
-            Ok(rules) => self.rules.set(rules),
+            Ok(rules) => {
+                let on_its_way = self.sending.get().into_iter().chain(self.waiting.get()).filter(|(at, _)| *at == channel);
+                self.rules.set(on_its_way.fold(rules, |rules, (_, rule)| with_rule(&rules, rule)));
+            }
             Err(why) => crate::toast::failed(why),
         });
     }
@@ -71,12 +75,12 @@ impl State {
 
     fn send_next(self) {
         let next = self.waiting.with(|waiting| waiting.first().copied());
-        let (Some((channel, rule)), false) = (next, self.sending.get()) else { return };
-        self.sending.set(true);
+        let (Some((channel, rule)), None) = (next, self.sending.get()) else { return };
+        self.sending.set(next);
         self.waiting.update(|waiting| waiting[1..].to_vec());
         let sent = crate::backend::set_channel_overwrite(channel, rule.target, rule.allow, rule.deny);
         runtime_core::spawn_then_in(&crate::app::shell_alive(), sent, move |answer| {
-            self.sending.set(false);
+            self.sending.set(None);
             let Err(why) = answer else { return };
             // What waits was made on top of what is refused.
             self.waiting.update(|waiting| waiting.iter().filter(|(at, _)| *at != channel).copied().collect());
@@ -103,7 +107,7 @@ pub(crate) fn install() {
         rules: signal(Vec::new()),
         picked: signal(None),
         waiting: signal(Vec::new()),
-        sending: signal(false),
+        sending: signal(None),
     };
     STATE.with(|c| c.set(Some(s)));
     runtime_core::effect!({ s.send_next() });
@@ -121,6 +125,18 @@ pub(crate) fn open_for(channel_id: i64, name: String) {
     s.picked.set(None);
     s.open.set(Some((channel_id, name)));
     s.load(channel_id);
+}
+
+/// Something about a server or its channels changed, here or elsewhere: show the
+/// rules as they are now, unless the dialog's channel is gone.
+pub(crate) fn read_again() {
+    let s = state();
+    let Some((channel, _)) = s.open.get() else { return };
+    if crate::backend::channel_gone(channel) {
+        s.open.set(None);
+    } else {
+        s.load(channel);
+    }
 }
 
 /// `target`'s rules: what it is allowed, and what it is denied.
