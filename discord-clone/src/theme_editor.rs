@@ -39,7 +39,7 @@ pub(crate) struct Draft {
 }
 
 /// Save `theme`, in the place of the one called `before` if there is one.
-async fn store(theme: CustomTheme, before: Option<String>) -> Result<CustomTheme, String> {
+pub(crate) async fn store(theme: CustomTheme, before: Option<String>) -> Result<CustomTheme, String> {
     let CustomTheme { name, base, colors } = theme;
     palette_ok(&colors)?;
     if before.as_deref() != Some(name.as_str()) {

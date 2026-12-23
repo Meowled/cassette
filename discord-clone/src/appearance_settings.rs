@@ -112,11 +112,17 @@ impl Look {
 #[component]
 pub(crate) fn AppearanceSettings() -> Element {
     let look = Look::now();
+    let open = signal(Open::Choice);
+    // The accent is one of the editor's colours, and an icon may offer another
+    // theme. Leaving the editor puts back what the app wore before it.
+    let edits = memo(move || open.with(|open| matches!(open, Open::Editor(_))));
     ui! {
         view(style = SettingsPage()) {
-            Themes(look = look)
-            Accents(look = look)
-            Icons(look = look)
+            Themes(look = look, open = open)
+            if !edits.get() {
+                Accents(look = look)
+                Icons(look = look)
+            }
         }
     }
 }
@@ -130,8 +136,7 @@ enum Open {
 }
 
 #[component]
-fn Themes(#[prop(required)] look: Look) -> Element {
-    let open = signal(Open::Choice);
+fn Themes(#[prop(required)] look: Look, #[prop(required)] open: Signal<Open>) -> Element {
     let show = move |part: Open| {
         open.set(part);
         to_top();
@@ -168,7 +173,10 @@ fn copy_name(label: &str, taken: &[CustomTheme]) -> String {
 #[component]
 fn ThemeChoice(#[prop(required)] look: Look, #[prop(required)] on_open: Rc<dyn Fn(Open)>) -> Element {
     let Look { built_in, own, themes, icon, cassette_offer, .. } = look;
-    let is_own = memo(move || own.with(|own| own.is_some()));
+    // The app also wears a theme that somebody else made in this browser.
+    let is_own = memo(move || {
+        own.with(|own| own.as_ref().is_some_and(|own| themes.with(|all| all.iter().any(|theme| theme.name == own.name))))
+    });
     let import = {
         let on_open = on_open.clone();
         move || on_open(Open::Import)
@@ -176,7 +184,9 @@ fn ThemeChoice(#[prop(required)] look: Look, #[prop(required)] on_open: Rc<dyn F
     let customise = move || {
         let colors = theme::worn().colors();
         let draft = match own.get() {
-            Some(own) => Draft { saved_as: Some(own.name.clone()), name: own.name, base: own.base, colors },
+            Some(own) => {
+                Draft { saved_as: is_own.get().then(|| own.name.clone()), name: own.name, base: own.base, colors }
+            }
             None => {
                 let from = built_in.get();
                 let name = themes.with(|taken| copy_name(from.label(), taken));
@@ -322,7 +332,7 @@ fn OwnTheme(#[prop(required)] look: Look, #[prop(required)] theme: CustomTheme) 
 /// A small window in the colours of one theme, whatever the app wears.
 #[component]
 fn ThemePicture(#[prop(static)] colors: Vec<String>) -> Element {
-    let color = |role: &str| theme::role_index(role).map(|i| theme::fixed(&colors[i]));
+    let color = |role: &str| theme::role_index(role).and_then(|i| colors.get(i)).map(|color| theme::fixed(color));
     let pane = |width: f32, role: &str| {
         ui! { view(style = StyleRules { width: Some(px(width)), background: color(role), ..Default::default() }) {} }
     };

@@ -13,6 +13,7 @@ use crate::settings_suite::settings_card;
 use crate::style_helpers::{px, text_field_style};
 use crate::styles::{DialogError, SettingsNote};
 use crate::text_button::{ButtonKind, TextButton};
+use crate::theme_editor::store;
 use crate::theme_io::import_json;
 
 const BOX_PX: f32 = 220.0;
@@ -38,8 +39,8 @@ pub(crate) fn ThemeImport(
     let save = move || {
         let Some(Ok(theme)) = read.get() else { return };
         let on_saved = on_saved.clone();
-        let sent = crate::backend::save_custom_theme(theme.name, theme.base, theme.colors);
-        form.send(sent, "Theme saved", move |theme| on_saved(theme));
+        let theme = CustomTheme { name: theme.name, base: theme.base, colors: theme.colors };
+        form.send(store(theme, None), "Theme saved", move |theme| on_saved(theme));
     };
     let field = runtime_vocabulary::builders::text_area()
         .value(text)

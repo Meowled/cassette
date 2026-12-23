@@ -95,9 +95,9 @@ pub(crate) fn username_changed(from: &str, to: &str) {
     crate::auth::move_stored(&key(from), &key(to));
 }
 
-fn persist(account: &str, themes: &[CustomTheme]) {
+fn persist(account: &str, themes: &[CustomTheme]) -> Result<(), ServerError> {
     let encoded = serde_json::to_string(themes).unwrap_or_default();
-    let _ = store().set_now(&key(account), &encoded);
+    store().set_now(&key(account), &encoded).map_err(|_| ServerError::failed("this device has no room for the theme"))
 }
 
 impl ThemesApi for IdeaChatBackend {
@@ -114,7 +114,7 @@ impl ThemesApi for IdeaChatBackend {
         let mut themes = load(&account);
         let theme = save(&mut themes, name, base, colors)
             .map_err(ServerError::failed)?;
-        persist(&account, &themes);
+        persist(&account, &themes)?;
         Ok(theme)
     }
 
@@ -125,7 +125,7 @@ impl ThemesApi for IdeaChatBackend {
         let account = crate::auth::current_username();
         let mut themes = load(&account);
         let theme = rename(&mut themes, from, to).map_err(ServerError::failed)?;
-        persist(&account, &themes);
+        persist(&account, &themes)?;
         Ok(theme)
     }
 
@@ -133,8 +133,7 @@ impl ThemesApi for IdeaChatBackend {
         let account = crate::auth::current_username();
         let mut themes = load(&account);
         remove(&mut themes, name).map_err(ServerError::failed)?;
-        persist(&account, &themes);
-        Ok(())
+        persist(&account, &themes)
     }
 }
 
