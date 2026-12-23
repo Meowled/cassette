@@ -33,10 +33,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use runtime_core::{
-    after_ms_detached, AlignItems, AlignSelf, Cursor, Element,
+    after_ms_detached, AlignItems, Cursor, Element,
     FlexDirection, FlexWrap, FontFamily, FontWeight, JustifyContent, KeyEvent, KeyOutcome, Overflow,
     Memo, PanEvent, PanRecognizer, Position, Ref, Signal, StyleRules,
-    TextAlign, TextAreaHandle, TextTransform, Tokenized, TouchEvent, TouchPhase, TouchResponse, ViewHandle, memo,
+    TextAlign, TextAreaHandle, Tokenized, TouchEvent, TouchPhase, TouchResponse, ViewHandle, memo,
     pan, signal, switch, ui, viewport_size, ObjectFit,
 };
 use runtime_core::{icon, rx};

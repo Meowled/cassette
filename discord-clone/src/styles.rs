@@ -1778,6 +1778,160 @@ stylesheet! {
     }
 }
 
+/// The space between the parts of a form on the log-in page.
+const LOGIN_GAP: f32 = 14.0;
+/// The space between a field there and what belongs to it.
+const LOGIN_NOTE_GAP: f32 = 6.0;
+/// The space between a form's title and the line under it.
+const LOGIN_ABOUT_GAP: f32 = 4.0;
+
+stylesheet! {
+    /// The two tabs over a form on the log-in page.
+    pub LoginTabs<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            margin_top: LIST_EDGE,
+        }
+    }
+}
+
+stylesheet! {
+    pub LoginTabBox<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_basis: 0.0,
+            align_items: AlignItems::Center,
+            padding_vertical: CHOICE_PAD_Y,
+            border_bottom_width: 3.0,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        variant open {
+            #[default]
+            no(_t) { border_color: col(theme::DIVIDER) }
+            yes(_t) { border_color: col(theme::ACCENT) }
+        }
+        transitions {
+            border_color: 120ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    pub LoginTabName<()> {
+        base(_t) {
+            font_size: LINE_NAME_PX,
+            font_weight: FontWeight::SemiBold,
+        }
+        variant tone {
+            #[default]
+            rest(_t) { color: col(theme::TEXT_MUTED) }
+            lit(_t) { color: col(theme::TEXT_STRONG) }
+        }
+        transitions {
+            color: 120ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    /// A form on the log-in page.
+    pub LoginFields<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            gap: LOGIN_GAP,
+            margin_top: LIST_EDGE,
+        }
+    }
+}
+
+stylesheet! {
+    pub LoginTitle<()> {
+        base(_t) {
+            font_size: 22.0,
+            font_weight: FontWeight::Bold,
+            text_align: TextAlign::Center,
+            color: col(theme::TEXT_STRONG),
+        }
+    }
+}
+
+stylesheet! {
+    pub LoginAbout<()> {
+        base(_t) {
+            margin_top: LOGIN_ABOUT_GAP,
+            font_size: CHOICE_PX,
+            text_align: TextAlign::Center,
+            color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
+stylesheet! {
+    /// A field, and what belongs to it.
+    pub LoginField<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            gap: LOGIN_NOTE_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    /// A remark under a field, or what came of a press.
+    pub LoginNote<()> {
+        base(_t) {
+            font_size: DIALOG_ERROR_PX,
+        }
+        variant tone {
+            #[default]
+            hint(_t) { font_size: CHOICE_ABOUT_PX, color: col(theme::TEXT_MUTED) }
+            done(_t) { color: col(theme::SUCCESS), text_align: TextAlign::Center }
+            error(_t) { color: col(theme::DANGER), text_align: TextAlign::Center }
+        }
+    }
+}
+
+stylesheet! {
+    /// A link under a field, its label in line with the field's left edge.
+    pub LoginLink<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            margin_left: -LINK_PAD_X,
+        }
+    }
+}
+
+stylesheet! {
+    /// The button that sends the form.
+    pub LoginSend<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            margin_top: LOGIN_NOTE_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    /// The way to the other form.
+    pub LoginSwitch<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+        }
+    }
+}
+
+stylesheet! {
+    pub LoginSwitchText<()> {
+        base(_t) {
+            font_size: CHOICE_PX,
+            color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
 stylesheet! {
     /// A picture in its circle over the slider that zooms it.
     pub CropStage<()> {

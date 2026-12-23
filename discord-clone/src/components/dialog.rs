@@ -10,8 +10,8 @@ use std::time::Duration;
 use runtime_core::accessibility::Role;
 use runtime_core::animation::{AnimProp, AnimatedValue, TweenTo};
 use runtime_core::{
-    component, icon, reduce_motion, ui, untrack, Element, IconData, Reactive, Ref, Signal, StyleRules, TouchPhase,
-    TouchResponse, ViewHandle,
+    component, icon, reduce_motion, ui, untrack, Element, IconData, KeyboardKind, Reactive, Ref, Signal, StyleRules,
+    TouchPhase, TouchResponse, ViewHandle,
 };
 
 use crate::controls::{modal_close_button, on_enter};
@@ -113,7 +113,8 @@ pub fn DialogPart(#[prop(static)] label: &'static str, error: String, children: 
 
 /// A one-line field bound to `value`. The caret goes into it as the dialog
 /// opens, and Enter runs `on_submit`. `glyph` is drawn in front of the text. A
-/// `secure` one shows dots for what is typed.
+/// `secure` one shows dots for what is typed. A phone brings up the `keyboard`
+/// that suits what is asked for.
 #[component]
 pub fn DialogField(
     #[prop(static)] test_id: &'static str,
@@ -124,6 +125,7 @@ pub fn DialogField(
     error: String,
     #[prop(static, default = true)] takes_caret: bool,
     #[prop(static)] secure: bool,
+    #[prop(static)] keyboard: KeyboardKind,
     #[prop(static)] on_submit: Press,
 ) -> Element {
     let first = glyph.get_untracked();
@@ -140,6 +142,7 @@ pub fn DialogField(
                     placeholder = placeholder,
                     autofocus = takes_caret,
                     secure = secure,
+                    keyboard = keyboard,
                     style = style,
                     test_id = test_id,
                 )
