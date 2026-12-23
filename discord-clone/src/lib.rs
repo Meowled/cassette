@@ -131,6 +131,8 @@ mod card_head;
 mod choice;
 #[path = "components/avatar_chip.rs"]
 mod avatar_chip;
+#[path = "components/presence_dot.rs"]
+mod presence_dot;
 #[path = "components/link_embed_preview.rs"]
 mod link_embed_preview;
 #[path = "components/unsent_message.rs"]

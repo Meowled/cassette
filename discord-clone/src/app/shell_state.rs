@@ -251,7 +251,7 @@ impl ShellState {
         let (presence, rev) = (self.live_presence.clone(), self.live_presence_rev);
         Rc::new(move |user_id| {
             rev.get();
-            crate::avatar_chip::presence_status_role(presence.borrow().get(&user_id).map_or("offline", String::as_str))
+            crate::presence_dot::presence_status_role(presence.borrow().get(&user_id).map_or("offline", String::as_str))
         })
     }
 }

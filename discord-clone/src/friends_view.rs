@@ -16,12 +16,13 @@ use runtime_core::{
     TouchResponse, ViewHandle,
 };
 
-use crate::avatar_chip::{avatar_chip, presence_dot, presence_status_role};
+use crate::avatar_chip::avatar_chip;
 use crate::backend::FriendList;
 use crate::controls::on_enter;
 use crate::count_badge::CountBadge;
 use crate::icon_button::{IconButton, IconButtonSize, Press};
 use crate::live_dm_view::is_user_menu_press;
+use crate::presence_dot::{presence_status_role, PresenceDot};
 use crate::style_helpers::{borderless_input, col, px};
 use crate::styles::{
     AddFriendBox, AddFriendBoxMood, AddFriendForm, AddFriendLine, AddFriendLineTone, AddFriendTitle, FriendFace,
@@ -359,7 +360,12 @@ fn FriendLine(#[prop(required)] row: FriendRow, #[prop(required)] page: Friends)
     };
     let dot = (tag == FRIEND).then(|| {
         let presence = page.presence.clone();
-        presence_dot(move || presence_status_role(&presence(id)), theme::BG_PRIMARY)
+        ui! {
+            PresenceDot(
+                role = rx!(presence_status_role(&presence(id))),
+                ring = rx!(if hovered.get() { theme::BG_HOVER } else { theme::BG_PRIMARY }),
+            )
+        }
     });
     let actions = match tag {
         INCOMING => vec![

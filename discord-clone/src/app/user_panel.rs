@@ -4,6 +4,7 @@
 
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::menu::MenuItem;
+use crate::presence_dot::PresenceDot;
 use crate::styles::{UserTag, UserTagOpen, UserTagSlot};
 use crate::theme;
 use crate::tooltip::Tooltip;
@@ -55,9 +56,13 @@ pub(super) fn user_panel(s: &ShellState) -> Element {
         align_items: Some(AlignItems::Center),
         ..Default::default()
     };
-    // The shared 10px presence dot, ring cut out in the panel's own
-    // fill — the one convention used on every avatar surface.
-    let dot = crate::avatar_chip::presence_dot(move || user_status.get().color(), USER_BAR);
+    let tag_hovered = signal(false);
+    let dot = ui! {
+        PresenceDot(
+            role = rx!(user_status.get().color()),
+            ring = rx!(if tag_hovered.get() || status_menu.get() { theme::BG_SELECTED } else { USER_BAR }),
+        )
+    };
     let text_stack = StyleRules {
         flex_direction: Some(FlexDirection::Column),
         flex_grow: Some(grow(1.0)),
@@ -114,6 +119,7 @@ pub(super) fn user_panel(s: &ShellState) -> Element {
         ],
         move || status_menu.set(!status_menu.get()),
     )
+    .on_hover(move |over| tag_hovered.set(over))
     .with_style(UserTag().open(rx!(if status_menu.get() { UserTagOpen::On } else { UserTagOpen::Off })))
     .test_id("user-panel-avatar")
     .a11y_label("Set status")

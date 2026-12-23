@@ -11,6 +11,7 @@
 use crate::card_head::CardHead;
 use crate::menu::MenuItem;
 use crate::moderation::{Act, Case};
+use crate::presence_dot::{DotSize, PresenceDot};
 use crate::styles::CardScroll;
 use crate::text_button::{ButtonKind, TextButton};
 use crate::theme;
@@ -323,7 +324,7 @@ fn profile_card(
         view(style = frame) {
             scroll_view(style = CardScroll()) {
                 CardHead(name = name.clone()) {
-                    { crate::avatar_chip::presence_dot(move || presence_role(user_id), theme::BG_USER_PANEL) }
+                    PresenceDot(size = DotSize::Card, role = rx!(presence_role(user_id)), ring = theme::BG_USER_PANEL)
                 }
                 view(style = StyleRules {
                     flex_direction: Some(FlexDirection::Column),

@@ -3,6 +3,7 @@
 //! colors/helpers in scope.
 
 use crate::menu::MenuItem;
+use crate::presence_dot::PresenceDot;
 use super::*;
 use runtime_core::primitives::portal::ViewportRect;
 
@@ -214,7 +215,7 @@ pub(super) fn live_member_panel(
         };
         // Live presence dot for this row: the shared status→colour map.
         let status = presence.get(&member_id).map(|s| s.as_str()).unwrap_or("offline");
-        let presence_color = crate::avatar_chip::presence_status_role(status);
+        let presence_color = crate::presence_dot::presence_status_role(status);
         // Names the shown status for the robot suite (`member-presence-dnd`, ...).
         let presence_test_id: &'static str = match status {
             "online" => "member-presence-online",
@@ -242,7 +243,7 @@ pub(super) fn live_member_panel(
         // The shared 10px presence dot with its ring cut out in the panel
         // background — one convention for every surface (member list, DM
         // list, user panel, profile card).
-        let dot = crate::avatar_chip::presence_dot(move || presence_color, BG_SIDEBAR);
+        let dot = ui! { PresenceDot(role = presence_color, ring = BG_SIDEBAR) };
 
         let row = ui! {
             view(style = StyleRules {

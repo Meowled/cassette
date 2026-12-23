@@ -33,7 +33,7 @@ use runtime_core::{
     AlignItems, Element, FlexDirection, FontWeight, JustifyContent, KeyEvent,
     KeyOutcome, Memo, Overflow, Position, Ref, Signal, StyleRules, TextInputHandle, Tokenized,
     TouchEvent, TouchPhase, TouchResponse, component, fragment, icon, memo,
-    signal, switch, ui,
+    rx, signal, switch, ui,
 };
 
 use crate::app::{drafts, format_full_when, format_when, message_row, outbox, row_key, same_group, typing, PresenceRole};
@@ -43,6 +43,7 @@ use crate::count_badge::CountBadge;
 use crate::gif_picker::{GifPicker, gif_button};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::message_scroller::{Follow, MessageScroller};
+use crate::presence_dot::PresenceDot;
 use crate::sticker_picker::{StickerPicker, StickerButton};
 use crate::typing_indicator::TypingIndicator;
 use crate::unsent_message::UnsentMessage;
@@ -465,7 +466,16 @@ fn live_dm_row(
     let dot = if is_group {
         fragment(Vec::new())
     } else {
-        crate::avatar_chip::presence_dot(move || presence_role(other_id), theme::BG_SECONDARY)
+        ui! {
+            PresenceDot(
+                role = rx!(presence_role(other_id)),
+                ring = rx!(match (selected.get(), hovered.get()) {
+                    (true, _) => theme::BG_SELECTED,
+                    (false, true) => theme::BG_HOVER,
+                    (false, false) => theme::BG_SECONDARY,
+                }),
+            )
+        }
     };
     let avatar_chip = ui! {
         view(style = StyleRules {

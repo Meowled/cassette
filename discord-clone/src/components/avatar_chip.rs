@@ -104,11 +104,6 @@ pub fn grow(v: f32) -> Tokenized<f32> {
     Tokenized::Literal(v)
 }
 
-/// Presence dots: the dot itself is this wide; the ring punched out of the
-/// surface around it is that wide.
-pub const PRESENCE_DOT_PX: f32 = 10.0;
-pub const PRESENCE_RING_PX: f32 = 2.0;
-
 /// Avatars smaller than this wear no decoration: the art stops reading.
 const DECORATION_MIN_PX: f32 = 24.0;
 /// How wide decoration art is, as a multiple of the avatar's size. Its viewBox
@@ -269,67 +264,6 @@ pub fn avatar_chip(name: &str, tint: &str, size: f32) -> Element {
         },
     );
     ui! { AvatarFrame(name = name, size = size) { face } }
-}
-
-/// One presence dot convention, everywhere the app shows one: a
-/// `PRESENCE_DOT_PX` dot with a `PRESENCE_RING_PX` ring punched out in the
-/// colour of the surface behind the avatar (Discord's cut-out look, so the
-/// dot reads against the chip edge AND against a dimmed row). Returns an
-/// absolutely-positioned element for the bottom-right corner — the avatar
-/// box it rides must be `Position::Relative` and sized to the chip.
-/// `status_role` is read live.
-pub fn presence_dot(status_role: impl Fn() -> &'static str + 'static, ring_role: &'static str) -> Element {
-    let total = PRESENCE_DOT_PX + 2.0 * PRESENCE_RING_PX;
-    let dot_style = move || {
-        let role = status_role();
-        // Offline is Discord's hollow ring; the other statuses are filled discs.
-        let (fill, edge, edge_width) =
-            if role == crate::theme::TEXT_FAINT { ("transparent", role, 2.0) } else { (role, "transparent", 0.0) };
-        StyleRules {
-            position: Some(Position::Absolute),
-            right: Some(px(PRESENCE_RING_PX)),
-            bottom: Some(px(PRESENCE_RING_PX)),
-            width: Some(px(PRESENCE_DOT_PX)),
-            height: Some(px(PRESENCE_DOT_PX)),
-            background: Some(col(fill)),
-            border_top_width: Some(Tokenized::Literal(edge_width)),
-            border_right_width: Some(Tokenized::Literal(edge_width)),
-            border_bottom_width: Some(Tokenized::Literal(edge_width)),
-            border_left_width: Some(Tokenized::Literal(edge_width)),
-            border_top_color: Some(col(edge)),
-            border_right_color: Some(col(edge)),
-            border_bottom_color: Some(col(edge)),
-            border_left_color: Some(col(edge)),
-            ..rounded(PRESENCE_DOT_PX / 2.0)
-        }
-    };
-    ui! {
-        view(style = StyleRules {
-            position: Some(Position::Absolute),
-            right: Some(px(0.0)),
-            bottom: Some(px(0.0)),
-            width: Some(px(total)),
-            height: Some(px(total)),
-            background: Some(col(ring_role)),
-            ..rounded(total / 2.0)
-        }) {
-            view(style = dot_style) {}
-        }
-    }
-}
-
-/// Map a wire presence status (the gateway `Presence` frame strings and the
-/// `Status::wire` names) to its dot's colour role. Unknown / absent /
-/// invisible statuses are offline: `TEXT_FAINT`.
-pub fn presence_status_role(status: &str) -> &'static str {
-    match status {
-        "online" => theme::SUCCESS,
-        "away" => theme::WARNING,
-        "idle" => theme::WARNING,
-        "dnd" => theme::DANGER,
-        "do_not_disturb" => theme::DANGER,
-        _ => theme::TEXT_FAINT,
-    }
 }
 
 #[cfg(test)]
