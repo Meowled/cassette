@@ -33,12 +33,19 @@
 
 use crate::theme;
 use crate::cassette_pair::{CassetteOfferView, ThemeOfferView};
+use crate::choice::{ChoiceColor, ChoiceLine, ChoiceList, ChoicePicture};
+use crate::icon_button::{IconButton, IconButtonSize, Press};
 use crate::style_helpers::{col, pct, px, rounded, section_label};
+use crate::styles::{
+    ChoiceLines, NavLine, NavLineFill, NavLineTall, NavName, NavNameTone, SelectBox, SelectText,
+};
 use crate::text_button::{ButtonKind, ButtonSize, TextButton};
 use std::rc::Rc;
+use runtime_core::accessibility::{AccessibilityTraits, Role};
+use runtime_core::primitives::portal::ElementSide;
 use runtime_core::{
-    component, icon, pressable, signal, switch, ui, AlignItems, Element, FlexDirection, IntoElement, JustifyContent,
-    Position, Signal, StyleRules, TouchPhase, TouchResponse,
+    component, icon, memo, pressable, rx, signal, switch, ui, AlignItems, Element, FlexDirection, IntoElement,
+    JustifyContent, Signal, StyleRules,
 };
 
 
@@ -53,7 +60,14 @@ fn card_control(label: &str, test_id: &'static str, action: &Rc<dyn Fn()>, dange
 // Discord dark palette (kept local so the component is self-contained).
 
 // Accent presets (Discord blurple default + a spread for the picker).
-const ACCENTS: [&str; 6] = ["#5865f2", "#9b6bff", "#23a559", "#f23f43", "#f0b232", "#eb459e"];
+const ACCENTS: [(&str, &str); 6] = [
+    ("#5865f2", "Blurple"),
+    ("#9b6bff", "Violet"),
+    ("#23a559", "Green"),
+    ("#f23f43", "Red"),
+    ("#f0b232", "Yellow"),
+    ("#eb459e", "Pink"),
+];
 
 /// The three settings tabs, in order (the tab-bar index keys).
 /// Sidebar entries in order: (group heading, or "" to continue the group; label).
@@ -91,52 +105,6 @@ pub(crate) fn nav_id(label: &str) -> &'static str {
     }
 }
 
-/// Build one radio-style option row (the `notification_settings` shape): a dot
-/// glyph (filled when `selected == idx`) and the label; pressing it sets
-/// `selected` to `idx`, deselecting the others.
-pub(crate) fn option_row(label: &str, idx: u32, selected: Signal<u32>, on_pick: Rc<dyn Fn(u32)>) -> Element {
-    ui! {
-        view(style = StyleRules {
-            position: Some(Position::Relative),
-            flex_direction: Some(FlexDirection::Row),
-            align_items: Some(AlignItems::Center),
-            gap: Some(px(10.0)),
-            padding_top: Some(px(10.0)),
-            padding_bottom: Some(px(10.0)),
-            padding_left: Some(px(12.0)),
-            padding_right: Some(px(12.0)),
-            background: Some(col(theme::BG_PRIMARY)),
-            ..rounded(6.0)
-        }) {
-            if selected.get() == idx {
-                text(style = StyleRules {
-                    font_size: Some(px(16.0)),
-                    color: Some(col(theme::ACCENT)),
-                    ..Default::default()
-                }) { "◉".to_string() }
-            } else {
-                text(style = StyleRules {
-                    font_size: Some(px(16.0)),
-                    color: Some(col(theme::TEXT_FAINT)),
-                    ..Default::default()
-                }) { "○".to_string() }
-            }
-            text(style = StyleRules {
-                font_size: Some(px(14.0)),
-                color: Some(col(theme::TEXT_NORMAL)),
-                ..Default::default()
-            }) { label.to_string() }
-        }
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
-                selected.set(idx);
-                on_pick(idx);
-            }
-            TouchResponse::CONSUMED
-        })
-    }
-}
-
 /// One group of related settings rows: a `BG_SECONDARY` card with a small
 /// uppercase muted title and 16px rhythm inside; cards stack at 16px gaps.
 /// The content column's grid unit for every settings pane.
@@ -169,26 +137,25 @@ pub(crate) fn settings_card(title: String, children: Vec<Element>) -> Element {
 /// notifying level (0 or 1) persists it and requests browser permission;
 /// selecting "Nothing" (2) just persists.
 fn notifications_tab(selected: Signal<u32>) -> Element {
-    let sel0 = selected.clone();
-    let sel1 = selected.clone();
-    let sel2 = selected.clone();
-
     // On picking a notifying level: persist + request browser permission.
     // Detached: the prompt is the browser's, nothing here reads the answer,
     // and it should still be asked if the tab closes first. "Nothing" just
     // persists (no permission need).
-    let on_pick = Rc::new(move |idx: u32| {
-        crate::notify::save_mode(idx);
-        if idx < crate::notify::NOTHING {
+    let on_pick: Rc<dyn Fn(u32)> = Rc::new(move |level: u32| {
+        selected.set(level);
+        crate::notify::save_mode(level);
+        if level < crate::notify::NOTHING {
             runtime_core::driver::spawn_detached(async move {
                 crate::notify::request_permission().await;
             });
         }
     });
-
-    let all = option_row("All messages", crate::notify::ALL_MESSAGES, sel0, on_pick.clone());
-    let mentions = option_row("Mentions only", crate::notify::MENTIONS_ONLY, sel1, on_pick.clone());
-    let nothing = option_row("Nothing", crate::notify::NOTHING, sel2, on_pick);
+    let levels = vec![
+        ("All messages", crate::notify::ALL_MESSAGES),
+        ("Mentions only", crate::notify::MENTIONS_ONLY),
+        ("Nothing", crate::notify::NOTHING),
+    ];
+    let choices = ui! { ChoiceList(options = levels, picked = selected, on_pick = on_pick) };
 
     ui! {
         view(style = StyleRules {
@@ -200,7 +167,7 @@ fn notifications_tab(selected: Signal<u32>) -> Element {
             padding_right: Some(px(16.0)),
             ..Default::default()
         }) {
-            { crate::settings_suite::settings_card("Message notifications".to_string(), vec![all, mentions, nothing]) }
+            { settings_card("Message notifications".to_string(), vec![choices]) }
             text(style = StyleRules {
                 font_size: Some(px(12.0)),
                 color: Some(col(theme::TEXT_MUTED)),
@@ -213,79 +180,75 @@ fn notifications_tab(selected: Signal<u32>) -> Element {
     }
 }
 
-/// A radio list of audio devices: "System default" and then each device the browser reports. `input` picks microphones or speakers;
-/// the saved id is what the choice is kept as. Filled once the browser has listed the devices (blank labels, before microphone
-/// permission is given, show as "Microphone 1", "Speaker 2").
-fn device_card(title: &str, input: bool, devices: Signal<Vec<(String, String, bool)>>) -> Element {
-    let title = title.to_string();
-    // A dropdown, as Discord's: the chosen device on one row with a chevron; a click opens the list under it, a pick closes it.
+/// The devices of one sort out of what the browser lists, as (id, name) with
+/// the system's own choice first. Until it may use the microphone, a browser
+/// can leave out the names, and those devices are counted. One without an id
+/// can't be chosen.
+fn offered(all: &[(String, String, bool)], input: bool) -> Vec<(String, String)> {
+    let sort = if input { "Microphone" } else { "Speaker" };
+    let own = all
+        .iter()
+        .filter(|(id, _, is_input)| *is_input == input && !["", "default", "communications"].contains(&id.as_str()))
+        .enumerate()
+        .map(|(n, (id, name, _))| {
+            let name = if name.is_empty() { format!("{sort} {}", n + 1) } else { name.clone() };
+            (id.clone(), name)
+        });
+    std::iter::once((String::new(), "System default".to_string())).chain(own).collect()
+}
+
+/// The microphone (`input`) or the speaker to use: a box with the chosen one,
+/// which opens the list under it. A pick closes the list and is kept by the
+/// device's id.
+#[component]
+fn DevicePicker(
+    #[prop(static)] test_id: &'static str,
+    #[prop(static)] title: &'static str,
+    #[prop(static)] input: bool,
+    #[prop(required)] devices: Signal<Vec<(String, String, bool)>>,
+) -> Element {
     let open = signal(false);
-    ui! {
-        switch(
-            move || (devices.get(), open.get()),
-            move |(all, is_open): &(Vec<(String, String, bool)>, bool)| {
-                let list: Vec<(String, String)> = all
-                    .iter()
-                    .filter(|(id, _, is_in)| *is_in == input && id != "default" && id != "communications")
-                    .enumerate()
-                    .map(|(n, (id, label, _))| {
-                        let name = if label.is_empty() {
-                            format!("{} {}", if input { "Microphone" } else { "Speaker" }, n + 1)
-                        } else {
-                            label.clone()
-                        };
-                        (id.clone(), name)
-                    })
-                    .collect();
-                let saved = if input { crate::voice_prefs::input_device() } else { crate::voice_prefs::output_device() };
-                // 0 is the default; device n is n + 1.
-                let at = list.iter().position(|(id, _)| *id == saved).map(|i| i as u32 + 1).unwrap_or(0);
-                let chosen = if at == 0 { "System default".to_string() } else { list[at as usize - 1].1.clone() };
-                let selected: Signal<u32> = signal(at);
-                let ids: Vec<String> = list.iter().map(|(id, _)| id.clone()).collect();
-                let on_pick = Rc::new(move |idx: u32| {
-                    let id = if idx == 0 { String::new() } else { ids.get(idx as usize - 1).cloned().unwrap_or_default() };
-                    if input {
-                        crate::voice_prefs::save_input_device(&id);
-                    } else {
-                        crate::voice_prefs::save_output_device(&id);
-                    }
-                    crate::backend::apply_audio_devices();
-                    selected.set(idx);
-                    open.set(false);
-                });
-                let header = ui! {
-                    view(style = StyleRules {
-                        flex_direction: Some(FlexDirection::Row),
-                        align_items: Some(AlignItems::Center),
-                        padding_top: Some(px(10.0)),
-                        padding_bottom: Some(px(10.0)),
-                        padding_left: Some(px(12.0)),
-                        padding_right: Some(px(12.0)),
-                        background: Some(col(theme::BG_INPUT)),
-                        ..rounded(6.0)
-                    }, test_id = if input { "mic-picker" } else { "speaker-picker" }) {
-                        text(style = StyleRules { font_size: Some(px(14.0)), color: Some(col(theme::TEXT_NORMAL)), flex_grow: Some(runtime_core::Tokenized::Literal(1.0)), max_lines: Some(1u32), ..Default::default() }) { chosen }
-                        icon(if *is_open { icons_lucide::CHEVRON_UP } else { icons_lucide::CHEVRON_DOWN }).color(|| theme::live(theme::TEXT_MUTED)).size(16.0)
-                    }
-                    .on_touch(move |ev| {
-                        if ev.phase == TouchPhase::Ended {
-                            open.set(!open.get());
-                        }
-                        TouchResponse::CONSUMED
-                    })
-                };
-                let mut rows = vec![header];
-                if *is_open {
-                    rows.push(option_row("System default", 0, selected, on_pick.clone()));
-                    for (i, (_, name)) in list.iter().enumerate() {
-                        rows.push(option_row(name, i as u32 + 1, selected, on_pick.clone()));
-                    }
+    let saved = signal(if input { crate::voice_prefs::input_device() } else { crate::voice_prefs::output_device() });
+    let list = memo(move || offered(&devices.get(), input));
+    // A device that is not there any more leaves the choice to the system.
+    let chosen = memo(move || list.get().into_iter().find(|(id, _)| *id == saved.get()).unwrap_or_else(|| list.get().remove(0)));
+    let pick = move |id: &str| {
+        if input {
+            crate::voice_prefs::save_input_device(id);
+        } else {
+            crate::voice_prefs::save_output_device(id);
+        }
+        crate::backend::apply_audio_devices();
+        saved.set(id.to_string());
+        open.set(false);
+    };
+    let arrow = move || if open.get() { icons_lucide::CHEVRON_UP } else { icons_lucide::CHEVRON_DOWN };
+    let shown = pressable(
+        vec![
+            ui! { text(style = SelectText()) { move || chosen.get().1 } },
+            icon(icons_lucide::CHEVRON_DOWN).data(arrow).color(|| theme::live(theme::TEXT_MUTED)).size(16.0).into_element(),
+        ],
+        move || open.update(|open| !open),
+    )
+    .with_style(SelectBox())
+    .test_id(test_id)
+    .a11y_state(move || if open.get() { AccessibilityTraits::EXPANDED } else { AccessibilityTraits::COLLAPSED })
+    .into_element();
+    let choices = ui! {
+        view(style = ChoiceLines()) {
+            shown
+            if open.get() {
+                view(style = ChoiceLines()) {
+                    for device in list, key = device.0.clone() {{
+                        let (id, name) = device;
+                        let of_line = id.clone();
+                        ui! { ChoiceLine(label = name, chosen = rx!(chosen.get().0 == of_line), on_press = move || pick(&id)) }
+                    }}
                 }
-                crate::settings_suite::settings_card(title.clone(), rows)
-            },
-        )
-    }
+            }
+        }
+    };
+    settings_card(title.to_string(), vec![choices])
 }
 
 /// The **Voice & Video** tab: how the microphone is cleaned before it is sent. DeepFilterNet 3 (a neural model, much better on
@@ -295,31 +258,35 @@ fn voice_tab() -> Element {
     // The devices the browser lists, filled in once it has answered.
     let devices: Signal<Vec<(String, String, bool)>> = signal(Vec::new());
     runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::audio_devices(), move |list| devices.set(list));
-    let mic_card = device_card("Microphone", true, devices);
-    let speaker_card = device_card("Speaker", false, devices);
-    let selected: Signal<u32> = signal(crate::voice_prefs::load());
-    let on_pick = Rc::new(move |idx: u32| {
-        crate::voice_prefs::save(idx);
-        selected.set(idx);
+    let microphone = ui! { DevicePicker(test_id = "mic-picker", title = "Microphone", input = true, devices = devices) };
+    let speaker = ui! { DevicePicker(test_id = "speaker-picker", title = "Speaker", devices = devices) };
+    let suppressor: Signal<u32> = signal(crate::voice_prefs::load());
+    let pick_suppressor: Rc<dyn Fn(u32)> = Rc::new(move |v: u32| {
+        crate::voice_prefs::save(v);
+        suppressor.set(v);
     });
+    let suppressors = vec![
+        ("DeepFilterNet 3 (recommended)", crate::voice_prefs::DEEPFILTER),
+        ("Browser noise suppression", crate::voice_prefs::BROWSER),
+        ("Off", crate::voice_prefs::OFF),
+    ];
     // Screen share defaults: what the "Share your screen" dialog opens on.
     let (h0, f0) = crate::voice_prefs::share_options();
     let height: Signal<u32> = signal(h0);
     let fps: Signal<u32> = signal(f0);
-    let pick_height = Rc::new(move |v: u32| { crate::voice_prefs::save_share_height(v); height.set(v); });
-    let pick_fps = Rc::new(move |v: u32| { crate::voice_prefs::save_share_fps(v); fps.set(v); });
-    let res_rows = vec![
-        option_row("720p", 720, height, pick_height.clone()),
-        option_row("1080p", 1080, height, pick_height),
-    ];
-    let fps_rows = vec![
-        option_row("15 fps", 15, fps, pick_fps.clone()),
-        option_row("30 fps", 30, fps, pick_fps.clone()),
-        option_row("60 fps", 60, fps, pick_fps),
-    ];
-    let neural = option_row("DeepFilterNet 3 (recommended)", crate::voice_prefs::DEEPFILTER, selected, on_pick.clone());
-    let browser = option_row("Browser noise suppression", crate::voice_prefs::BROWSER, selected, on_pick.clone());
-    let off = option_row("Off", crate::voice_prefs::OFF, selected, on_pick);
+    let pick_height: Rc<dyn Fn(u32)> = Rc::new(move |v: u32| {
+        crate::voice_prefs::save_share_height(v);
+        height.set(v);
+    });
+    let pick_fps: Rc<dyn Fn(u32)> = Rc::new(move |v: u32| {
+        crate::voice_prefs::save_share_fps(v);
+        fps.set(v);
+    });
+    let noise = ui! { ChoiceList(options = suppressors, picked = suppressor, on_pick = pick_suppressor) };
+    let heights = ui! { ChoiceList(options = vec![("720p", 720), ("1080p", 1080)], picked = height, on_pick = pick_height) };
+    let rates = ui! {
+        ChoiceList(options = vec![("15 fps", 15), ("30 fps", 30), ("60 fps", 60)], picked = fps, on_pick = pick_fps)
+    };
     ui! {
         view(style = StyleRules {
             flex_direction: Some(FlexDirection::Column),
@@ -330,11 +297,11 @@ fn voice_tab() -> Element {
             padding_right: Some(px(16.0)),
             ..Default::default()
         }, test_id = "voice-settings") {
-            { mic_card }
-            { speaker_card }
-            { crate::settings_suite::settings_card("Background noise reduction".to_string(), vec![neural, browser, off]) }
-            { crate::settings_suite::settings_card("Screen share resolution".to_string(), res_rows) }
-            { crate::settings_suite::settings_card("Screen share frame rate".to_string(), fps_rows) }
+            { microphone }
+            { speaker }
+            { settings_card("Background noise reduction".to_string(), vec![noise]) }
+            { settings_card("Screen share resolution".to_string(), vec![heights]) }
+            { settings_card("Screen share frame rate".to_string(), vec![rates]) }
             text(style = StyleRules {
                 font_size: Some(px(12.0)),
                 color: Some(col(theme::TEXT_MUTED)),
@@ -621,45 +588,6 @@ fn account_tab(blocked: Signal<Vec<crate::blocks::BlockedUser>>, live_rev: Signa
     }
 }
 
-/// One accent swatch: a rounded `view` filled with `hex`, with a ring on it
-/// while it is the selected accent. `hex` is `&'static str` (Copy), so BOTH the
-/// reactive `style` closure and the `on_touch` handler can capture a copy
-/// without a double-move (the non-Copy-`String` form that would move it twice).
-fn accent_swatch(
-    hex: &'static str,
-    accent: Signal<String>,
-    on_pick: Rc<dyn Fn(String)>,
-) -> Element {
-    ui! {
-        view(style = move || {
-            let on = accent.get() == hex;
-            StyleRules {
-                width: Some(px(34.0)),
-                height: Some(px(34.0)),
-                background: Some(theme::fixed(hex)),
-                border_top_width: Some(runtime_core::Tokenized::Literal(if on { 3.0 } else { 1.0 })),
-                border_right_width: Some(runtime_core::Tokenized::Literal(if on { 3.0 } else { 1.0 })),
-                border_bottom_width: Some(runtime_core::Tokenized::Literal(if on { 3.0 } else { 1.0 })),
-                border_left_width: Some(runtime_core::Tokenized::Literal(if on { 3.0 } else { 1.0 })),
-                border_top_color: Some(col(if on { theme::TEXT_STRONG } else { theme::TEXT_FAINT })),
-                border_right_color: Some(col(if on { theme::TEXT_STRONG } else { theme::TEXT_FAINT })),
-                border_bottom_color: Some(col(if on { theme::TEXT_STRONG } else { theme::TEXT_FAINT })),
-                border_left_color: Some(col(if on { theme::TEXT_STRONG } else { theme::TEXT_FAINT })),
-                ..rounded(8.0)
-            }
-        })
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
-                on_pick(hex.to_string());
-            }
-            TouchResponse::CONSUMED
-        })
-    }
-}
-
-/// The **Appearance** tab: an accent-color picker. Tapping a swatch sets the
-/// shared `accent` signal (owned by `UserSettings`) and persists it. A true
-/// dark/light toggle is not supported by the component library yet.
 /// One theme choice: a small preview of the theme's own colours (always
 /// shown in that theme, whatever is active) and its name; the active one
 /// has an accent outline.
@@ -734,29 +662,11 @@ fn theme_card(name: theme::ThemeName, active: Signal<theme::ThemeName>, custom_a
             gap: Some(px(8.0)),
             ..Default::default()
         }, test_id = test_id) {
-            view(style = move || {
-                let on = active.get() == name && custom_active.get().is_none();
-                let w = runtime_core::Tokenized::Literal(2.0);
-                let c = col(if on { theme::ACCENT } else { theme::DIVIDER });
-                StyleRules {
-                    padding_top: Some(px(3.0)),
-                    padding_bottom: Some(px(3.0)),
-                    padding_left: Some(px(3.0)),
-                    padding_right: Some(px(3.0)),
-                    border_top_width: Some(w.clone()),
-                    border_right_width: Some(w.clone()),
-                    border_bottom_width: Some(w.clone()),
-                    border_left_width: Some(w),
-                    border_top_color: Some(c.clone()),
-                    border_right_color: Some(c.clone()),
-                    border_bottom_color: Some(c.clone()),
-                    border_left_color: Some(c),
-                    ..rounded(9.0)
-                }
-            }) { preview }
-            text(style = StyleRules { font_size: Some(px(14.0)), color: Some(col(theme::TEXT_NORMAL)), ..Default::default() }) {
-                name.label().to_string()
-            }
+            ChoicePicture(
+                label = name.label(),
+                chosen = rx!(active.get() == name && custom_active.get().is_none()),
+                on_press = move || on_pick(name),
+            ) { preview }
             // Copy and Customise only under the chosen theme: on every card they crowd the grid.
             if active.get() == name && custom_active.get().is_none() {
                 view(style = StyleRules { flex_direction: Some(FlexDirection::Row), gap: Some(px(6.0)), ..Default::default() }) {
@@ -765,12 +675,6 @@ fn theme_card(name: theme::ThemeName, active: Signal<theme::ThemeName>, custom_a
                 }
             }
         }
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
-                on_pick(name);
-            }
-            TouchResponse::CONSUMED
-        })
     }
 }
 
@@ -786,17 +690,7 @@ struct CustomCardCx {
     open_editor: Rc<dyn Fn(String, String, Vec<String>, bool)>,
 }
 
-/// One custom theme choice: its name and a few colour swatches from its
-/// palette; the active one has an accent outline. Each card carries small
-/// Rename and Delete controls: Rename is an inline text edit (the settings
-/// name-field look), Delete an inline confirm (the delete-channel-modal look
-/// at card scale). No cassette is ever offered for a custom theme.
-// idealyst-lint-disable-next-line prefer-component -- matches the theme_card/icon_card idiom in this file
-/// One custom theme choice: its name and a few colour swatches from its
-/// palette; the active one has an accent outline. Each card carries small
-/// Rename and Delete controls: Rename is an inline text edit (the settings
-/// name-field look), Delete an inline confirm (the delete-channel-modal look
-/// at card scale). No cassette is ever offered for a custom theme.
+/// What went wrong with a theme, or nothing.
 // idealyst-lint-disable-next-line prefer-component -- matches the theme_card/icon_card idiom in this file
 pub(crate) fn card_error_line(e: &str) -> Element {
     if e.is_empty() {
@@ -809,6 +703,11 @@ pub(crate) fn card_error_line(e: &str) -> Element {
     }
 }
 
+/// One custom theme choice: its name and a few colour swatches from its
+/// palette; the active one has an accent outline. Each card carries small
+/// Rename and Delete controls: Rename is an inline text edit (the settings
+/// name-field look), Delete an inline confirm (the delete-channel-modal look
+/// at card scale). No cassette is ever offered for a custom theme.
 // idealyst-lint-disable-next-line prefer-component -- matches the theme_card/icon_card idiom in this file
 fn custom_theme_card(
     t: crate::backend::CustomTheme,
@@ -1007,7 +906,6 @@ fn custom_theme_card(
         let cust = customise.clone();
         Rc::new(move |e: &str| {
             let name = t.name.clone();
-            let name_style = name.clone();
             let picked = t.clone();
             let pick = on_pick.clone();
             let swatch = |c: String| ui! {
@@ -1025,34 +923,16 @@ fn custom_theme_card(
                 .collect();
             ui! {
                 view(style = StyleRules { flex_direction: Some(FlexDirection::Column), gap: Some(px(6.0)), ..Default::default() }) {
-                    view(style = move || {
-                        let on = ca.get().as_deref() == Some(name_style.as_str());
-                        let w = runtime_core::Tokenized::Literal(2.0);
-                        let c = col(if on { theme::ACCENT } else { theme::DIVIDER });
-                        StyleRules {
-                            padding_top: Some(px(3.0)),
-                            padding_bottom: Some(px(3.0)),
-                            padding_left: Some(px(3.0)),
-                            padding_right: Some(px(3.0)),
-                            border_top_width: Some(w.clone()),
-                            border_right_width: Some(w.clone()),
-                            border_bottom_width: Some(w.clone()),
-                            border_left_width: Some(w),
-                            border_top_color: Some(c.clone()),
-                            border_right_color: Some(c.clone()),
-                            border_bottom_color: Some(c.clone()),
-                            border_left_color: Some(c),
-                            ..rounded(9.0)
-                        }
-                    }) {
-                        ui! { view(style = StyleRules {
+                    ChoicePicture(
+                        label = name.clone(),
+                        chosen = rx!(ca.get().as_deref() == Some(name.as_str())),
+                        on_press = move || pick(picked.clone()),
+                    ) {
+                        view(style = StyleRules {
                             flex_direction: Some(FlexDirection::Row),
                             gap: Some(px(4.0)),
                             ..Default::default()
-                        }) { swatches } }
-                    }
-                    text(style = StyleRules { font_size: Some(px(14.0)), color: Some(col(theme::TEXT_NORMAL)), ..Default::default() }) {
-                        name.clone()
+                        }) { swatches }
                     }
                     ui! { view(style = StyleRules { flex_direction: Some(FlexDirection::Row), gap: Some(px(6.0)), ..Default::default() }) {
                         { card_control("Copy", "theme-copy", &copy, false) }
@@ -1062,12 +942,6 @@ fn custom_theme_card(
                     } }
                     { card_error_line(e) }
                 }
-                .on_touch(move |ev| {
-                    if ev.phase == TouchPhase::Ended {
-                        pick(picked.clone());
-                    }
-                    TouchResponse::CONSUMED
-                })
             }
         })
     };
@@ -1114,43 +988,15 @@ fn icon_card(icon: crate::app_icon::AppIcon, active: Signal<crate::app_icon::App
         )
     };
     ui! {
-        view(style = StyleRules {
-            flex_direction: Some(FlexDirection::Column),
-            align_items: Some(AlignItems::Center),
-            gap: Some(px(6.0)),
-            ..Default::default()
-        }, test_id = test_id) {
-            view(style = move || {
-                let on = active.get() == icon;
-                let w = runtime_core::Tokenized::Literal(2.0);
-                let c = col(if on { theme::ACCENT } else { theme::DIVIDER });
-                StyleRules {
-                    padding_top: Some(px(6.0)),
-                    padding_bottom: Some(px(6.0)),
-                    padding_left: Some(px(6.0)),
-                    padding_right: Some(px(6.0)),
-                    border_top_width: Some(w.clone()),
-                    border_right_width: Some(w.clone()),
-                    border_bottom_width: Some(w.clone()),
-                    border_left_width: Some(w),
-                    border_top_color: Some(c.clone()),
-                    border_right_color: Some(c.clone()),
-                    border_bottom_color: Some(c.clone()),
-                    border_left_color: Some(c),
-                    ..rounded(10.0)
-                }
-            }) { img }
-            text(style = StyleRules { font_size: Some(px(13.0)), color: Some(col(theme::TEXT_NORMAL)), ..Default::default() }) {
-                icon.label().to_string()
-            }
-        }
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
+        ChoicePicture(
+            test_id = test_id,
+            label = icon.label(),
+            chosen = rx!(active.get() == icon),
+            on_press = move || {
                 active.set(icon);
                 on_pick(icon);
-            }
-            TouchResponse::CONSUMED
-        })
+            },
+        ) { img }
     }
 }
 
@@ -1362,12 +1208,11 @@ fn appearance_tab(accent: Signal<String>) -> Element {
             list => {{ (render_custom_cards)(&list) }},
         }
     };
-    let accent_chk = accent.clone();
-    let on_pick = Rc::new(move |hex: String| {
-        accent_chk.set(hex.clone());
-        crate::notify::save_accent(&hex);
-        crate::theme::set_accent(&hex);
-    });
+    let pick_accent = move |hex: &str| {
+        accent.set(hex.to_string());
+        crate::notify::save_accent(hex);
+        crate::theme::set_accent(hex);
+    };
     let icon_signal = icon.clone();
     let active_theme = active.clone();
     let offer_icon_c = offer_icon.clone();
@@ -1463,13 +1308,18 @@ fn appearance_tab(accent: Signal<String>) -> Element {
                 }) { "The highlight colour for buttons, selection and mentions. Picking a theme resets it to that theme's own.".to_string() } },
                 ui! { view(style = StyleRules {
                     flex_direction: Some(FlexDirection::Row),
-                    gap: Some(px(10.0)),
+                    gap: Some(px(4.0)),
                     ..Default::default()
                 }) {
-                    for hex in ACCENTS.iter() {
-                        accent_swatch(*hex, accent.clone(), on_pick.clone())
+                    for preset in ACCENTS.iter(), key = preset.0 {
+                        ChoiceColor(
+                            label = preset.1,
+                            color = theme::fixed(preset.0),
+                            chosen = rx!(accent.get() == preset.0),
+                            on_press = move || pick_accent(preset.0),
+                        )
                     }
-                } },
+                }.a11y_role(Role::RadioGroup) },
             ]) }
             { crate::settings_suite::settings_card("App icon".to_string(), vec![
                 ui! { text(style = StyleRules {
@@ -1555,10 +1405,22 @@ pub fn UserSettings(
         if !section_shown(label, effects) {
             continue;
         }
-        nav.push(nav_row(label, false, nav_id(label), active, i, None));
+        nav.push(ui! {
+            NavRow(
+                test_id = nav_id(label),
+                label = *label,
+                chosen = rx!(active.get() == i),
+                on_press = move || open_section(active, i),
+            )
+        });
     }
     nav.push(nav_divider());
-    nav.push(nav_row("Log Out", true, nav_id("Log Out"), active, usize::MAX, on_logout));
+    let log_out = move || {
+        if let Some(run) = &on_logout {
+            run();
+        }
+    };
+    nav.push(ui! { NavRow(test_id = nav_id("Log Out"), label = "Log Out", danger = true, on_press = log_out) });
     settings_layout(nav, panel, on_close)
 }
 
@@ -1612,35 +1474,27 @@ pub(crate) fn phone_index_exit_shown(is_phone: bool, nav_visible: bool) -> bool 
 fn phone_index_exit(close: &Option<Rc<dyn Fn()>>) -> Element {
     let close = close.clone();
     ui! {
-        view(style = move || {
-            let shown = phone_index_exit_shown(
-                crate::app::mobile::is_phone(),
-                !crate::app::mobile::settings_hidden(true),
-            );
-            StyleRules {
-                width: Some(px(if shown { 32.0 } else { 0.0 })),
-                height: Some(px(if shown { 32.0 } else { 0.0 })),
-                margin_bottom: Some(px(if shown { 8.0 } else { 0.0 })),
-                overflow: Some(runtime_core::Overflow::Hidden),
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
-                flex_shrink: Some(runtime_core::Tokenized::Literal(0.0)),
-                cursor: Some(runtime_core::Cursor::Pointer),
-                ..rounded(6.0)
-            }
-        }, test_id = "settings-exit") {
-            icon(icons_lucide::ARROW_LEFT).color(|| theme::live(theme::TEXT_MUTED)).size(22.0)
-        }
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
-                if let Some(c) = &close {
-                    // The next settings screen opens on its list.
-                    crate::app::mobile::show_settings_nav(true);
-                    c();
+        if phone_index_exit_shown(crate::app::mobile::is_phone(), !crate::app::mobile::settings_hidden(true)) {{
+            let close = close.clone();
+            ui! {
+                view(style = StyleRules { margin_bottom: Some(px(8.0)), ..Default::default() }) {
+                    IconButton(
+                        test_id = "settings-exit",
+                        label = "Close Settings",
+                        glyph = icons_lucide::ARROW_LEFT,
+                        size = IconButtonSize::Touch,
+                        side = ElementSide::Below,
+                        on_press = move || {
+                            if let Some(c) = &close {
+                                // The next settings screen opens on its list.
+                                crate::app::mobile::show_settings_nav(true);
+                                c();
+                            }
+                        },
+                    )
                 }
             }
-            TouchResponse::CONSUMED
-        })
+        }}
     }
 }
 
@@ -1780,54 +1634,53 @@ fn close_ring(on_press: impl Fn() + 'static) -> Element {
         .into_element()
 }
 
-/// One sidebar row: a section (selects `index`), or with `danger` the Log
-/// Out row (runs `action`). Hover lightens it; the selected section is
-/// filled. `test_id` names the row for the robot suite ("" = no id).
-pub(crate) fn nav_row(label: &str, danger: bool, test_id: &'static str, active: Signal<usize>, index: usize, action: Option<Rc<dyn Fn()>>) -> Element {
+/// Shows the section `index` of a settings screen; on a phone it takes the
+/// place of the list.
+pub(crate) fn open_section(section: Signal<usize>, index: usize) {
+    section.set(index);
+    crate::app::mobile::show_settings_nav(false);
+}
+
+/// One line of the sidebar: a section, lit while it is the `chosen` one, or
+/// with `danger` the way out of the account.
+#[component]
+pub(crate) fn NavRow(
+    #[prop(static)] test_id: &'static str,
+    #[prop(static)] label: &'static str,
+    chosen: bool,
+    #[prop(static)] danger: bool,
+    #[prop(static)] on_press: Press,
+) -> Element {
+    let chosen = memo(move || chosen.get());
     let hovered = signal(false);
-    let label = label.to_string();
-    ui! {
-        view(style = move || {
-            let on = active.get() == index;
-            StyleRules {
-                height: Some(px(32.0)),
-                padding_left: Some(px(10.0)),
-                padding_right: Some(px(10.0)),
-                flex_direction: Some(FlexDirection::Row),
-                align_items: Some(AlignItems::Center),
-                background: Some(crate::style_helpers::selected_fill(on, hovered.get())),
-                ..rounded(4.0)
-            }
-        }, test_id = test_id) {
-            text(style = move || {
-                let on = active.get() == index;
-                StyleRules {
-                    font_size: Some(px(15.0)),
-                    font_weight: Some(runtime_core::FontWeight::Medium),
-                    color: Some(col(if danger { theme::DANGER } else if on || hovered.get() { theme::TEXT_STRONG } else { theme::TEXT_MUTED })),
-                    ..Default::default()
-                }
-            }) { label.clone() }
-        }
-        .on_hover(move |on| hovered.set(on))
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
-                match &action {
-                    Some(a) => a(),
-                    None => {
-                        active.set(index);
-                        crate::app::mobile::show_settings_nav(false);
-                    }
-                }
-            }
-            TouchResponse::CONSUMED
-        })
+    let fill = rx!(match (chosen.get(), hovered.get()) {
+        (true, _) => NavLineFill::Chosen,
+        (false, true) => NavLineFill::Lit,
+        (false, false) => NavLineFill::Rest,
+    });
+    let tone = rx!(if danger {
+        NavNameTone::Danger
+    } else if chosen.get() || hovered.get() {
+        NavNameTone::Lit
+    } else {
+        NavNameTone::Rest
+    });
+    let tall = rx!(if crate::app::mobile::is_phone() { NavLineTall::Yes } else { NavLineTall::No });
+    let line = pressable(vec![ui! { text(style = NavName().tone(tone)) { label } }], move || on_press.run())
+        .on_hover(move |over| hovered.set(over))
+        .with_style(NavLine().fill(fill).tall(tall))
+        .test_id(test_id);
+    if danger {
+        return line.into_element();
     }
+    line.a11y_role(Role::Tab)
+        .a11y_state(move || if chosen.get() { AccessibilityTraits::SELECTED } else { AccessibilityTraits::empty() })
+        .into_element()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{phone_index_exit_shown, section_shown};
+    use super::{offered, phone_index_exit_shown, section_shown};
 
     #[test]
     fn profile_effects_row_hides_only_when_the_backend_has_nothing_to_set() {
@@ -1843,6 +1696,26 @@ mod tests {
         assert!(phone_index_exit_shown(true, true), "phone index shows the exit control");
         assert!(!phone_index_exit_shown(true, false), "an open section's back arrow returns to the list");
         assert!(!phone_index_exit_shown(false, true), "desktop keeps its close/ESC column");
+    }
+
+    #[test]
+    fn a_device_list_starts_with_the_system_and_names_what_the_browser_does_not() {
+        let device = |id: &str, name: &str, input: bool| (id.to_string(), name.to_string(), input);
+        let all = [
+            device("default", "Default - Desk microphone", true),
+            device("communications", "Communications - Desk microphone", true),
+            device("a", "Desk microphone", true),
+            device("b", "", true),
+            device("c", "Headphones", false),
+            device("", "", false),
+        ];
+        let pairs = |list: &[(&str, &str)]| list.iter().map(|(id, name)| (id.to_string(), name.to_string())).collect::<Vec<_>>();
+        // The browser's own "default" and "communications" entries double real
+        // devices, and before the microphone is allowed a device can lack its
+        // name, or its id too.
+        assert_eq!(offered(&all, true), pairs(&[("", "System default"), ("a", "Desk microphone"), ("b", "Microphone 2")]));
+        assert_eq!(offered(&all, false), pairs(&[("", "System default"), ("c", "Headphones")]));
+        assert_eq!(offered(&[], true), pairs(&[("", "System default")]));
     }
 
     #[test]

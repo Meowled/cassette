@@ -14,6 +14,7 @@ use runtime_core::{
 use crate::dialog::{Dialog, DialogPart, DialogSize};
 use crate::style_helpers::{col, px, rounded};
 use crate::styles::{DialogError, DialogList};
+use crate::switch_row::SwitchRow;
 use crate::theme;
 
 /// The dialog's state, shared by [`open_for`] and [`dialog`].
@@ -308,30 +309,13 @@ fn editor(cid: i64, list: &[Overwrite], selected: Target, adding: bool) -> Eleme
 
     // Private switch.
     let private_row = ui! {
-        view(style = StyleRules {
-            flex_direction: Some(FlexDirection::Row),
-            align_items: Some(AlignItems::Center),
-            gap: Some(px(12.0)),
-            ..Default::default()
-        }) {
-            view(style = StyleRules {
-                flex_direction: Some(FlexDirection::Column),
-                flex_grow: Some(Tokenized::Literal(1.0)),
-                flex_shrink: Some(Tokenized::Literal(1.0)),
-                ..Default::default()
-            }) {
-                text(style = StyleRules {
-                    font_size: Some(px(15.0)),
-                    font_weight: Some(FontWeight::SemiBold),
-                    color: Some(col(theme::TEXT_STRONG)),
-                    ..Default::default()
-                }) { "Private channel".to_string() }
-                text(style = small(theme::TEXT_MUTED)) {
-                    "Only the roles and members you choose can see it.".to_string()
-                }
-            }
-            { crate::controls::toggle(private, true, move || set_private(cid, !private)) }
-        }
+        SwitchRow(
+            test_id = "channel-private",
+            label = "Private channel",
+            about = "Only the roles and members you choose can see it.",
+            on = private,
+            on_press = move || set_private(cid, !private),
+        )
     };
 
     // Who can access: roles and members let in by name.

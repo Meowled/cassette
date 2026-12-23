@@ -2157,11 +2157,10 @@ fn the_dialog_shows_the_saved_level_after_a_page_reload(_app: &mut App) {
     browser.app.text("Notification Settings").click();
     browser.app.text("Notification Settings").assert_visible();
 
-    // The picked mark sits inside its option row, so read it as the row's
-    // descendant (`with_text` only matches the element's own label).
-    assert_eq!(browser.app.locate(Selector::test_id("notif-mark").with_text("✓").within(Selector::test_id("notif-level-nothing"))).count(), 1,
+    // Only the picked option has a dot in its ring.
+    assert_eq!(browser.app.locate(Selector::test_id("choice-dot").within(Selector::test_id("notif-level-nothing"))).count(), 1,
         "the reload's dialog does not show the stored level as picked");
-    assert_eq!(browser.app.locate(Selector::test_id("notif-mark").with_text("✓").within(Selector::test_id("notif-level-default"))).count(), 0,
+    assert_eq!(browser.app.locate(Selector::test_id("choice-dot").within(Selector::test_id("notif-level-default"))).count(), 0,
         "the reload's dialog still marks the inherited level");
     shot(&mut browser.app, "chat-saved-level-dialog");
 }
@@ -2189,11 +2188,11 @@ fn a_level_set_in_one_browser_shows_in_the_same_accounts_other_browser(_app: &mu
         app.test_id("live-channel-gear").click();
         app.text("Notification Settings").click();
     }
-    assert_eq!(browser2.app.locate(Selector::test_id("notif-mark").with_text("✓").within(Selector::test_id("notif-level-default"))).count(), 1,
+    assert_eq!(browser2.app.locate(Selector::test_id("choice-dot").within(Selector::test_id("notif-level-default"))).count(), 1,
         "browser 2's dialog does not start on the inherited level");
 
     browser1.app.test_id("notif-level-nothing").click();
-    assert!(eventually(20, || browser2.app.locate(Selector::test_id("notif-mark").with_text("✓").within(Selector::test_id("notif-level-nothing"))).count() == 1),
+    assert!(eventually(20, || browser2.app.locate(Selector::test_id("choice-dot").within(Selector::test_id("notif-level-nothing"))).count() == 1),
         "the level set in browser 1 never reached browser 2's open dialog");
     shot(&mut browser2.app, "chat-level-followed-to-browser2");
 }

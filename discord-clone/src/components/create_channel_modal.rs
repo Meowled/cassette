@@ -5,12 +5,12 @@
 
 use std::rc::Rc;
 
-use runtime_core::{component, rx, signal, switch, ui, Element, Signal};
+use runtime_core::{component, rx, signal, ui, Element, Signal};
 
 use crate::choice::ChoiceCard;
 use crate::dialog::{Dialog, DialogField, DialogPart};
 use crate::icon_button::Press;
-use crate::styles::{ChoiceAbout, ChoiceName, ChoiceText, DialogRow};
+use crate::switch_row::SwitchRow;
 use crate::text_button::{ButtonKind, TextButton};
 
 /// `kind` is `"text"`, `"voice"` or `"category"`: the first two are picked in
@@ -127,15 +127,13 @@ pub fn CreateChannelModal(
                 on_submit = submit,
             )
             if can_be_private {
-                view(style = DialogRow()) {
-                    view(style = ChoiceText()) {
-                        text(style = ChoiceName()) { "Private channel" }
-                        text(style = ChoiceAbout()) { "Only you and the people you let in can see it." }
-                    }
-                    switch(move || private.get(), move |on| {
-                        crate::controls::toggle(*on, true, move || private.set(!private.get()))
-                    })
-                }
+                SwitchRow(
+                    test_id = "create-channel-private",
+                    label = "Private channel",
+                    about = "Only you and the people you let in can see it.",
+                    on = private,
+                    on_press = move || private.update(|on| !on),
+                )
             }
         }
     }

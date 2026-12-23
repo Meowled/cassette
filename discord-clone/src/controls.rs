@@ -1,14 +1,10 @@
-//! Small shared controls: a text button, a text field and an on/off switch.
+//! Small shared controls: a text button and a text field.
 
-use runtime_core::{
-    rx, ui, AlignItems, Element, FlexDirection, JustifyContent, KeyEvent, KeyOutcome, Position, Signal, StyleRules,
-    Tokenized, TouchPhase, TouchResponse,
-};
+use runtime_core::{rx, ui, Element, KeyEvent, KeyOutcome, Position, Signal, StyleRules};
 
 use crate::icon_button::{IconButton, IconButtonSize};
-use crate::style_helpers::{col, px, rounded};
+use crate::style_helpers::px;
 use crate::text_button::TextButton;
-use crate::theme;
 
 pub use crate::text_button::ButtonKind;
 
@@ -81,38 +77,5 @@ pub fn on_press_key(act: impl Fn() + 'static) -> impl Fn(&KeyEvent) -> KeyOutcom
         } else {
             KeyOutcome::Default
         }
-    }
-}
-
-/// An on/off switch showing `on`. When `enabled` is false it is greyed out
-/// and ignores taps; otherwise a tap runs `on_tap`.
-pub fn toggle(on: bool, enabled: bool, on_tap: impl Fn() + 'static) -> Element {
-    ui! {
-        view(style = StyleRules {
-            width: Some(px(40.0)),
-            height: Some(px(24.0)),
-            padding_left: Some(px(3.0)),
-            padding_right: Some(px(3.0)),
-            flex_direction: Some(FlexDirection::Row),
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(if on { JustifyContent::FlexEnd } else { JustifyContent::FlexStart }),
-            flex_shrink: Some(Tokenized::Literal(0.0)),
-            background: Some(col(if on { theme::SUCCESS } else { theme::BUTTON_SECONDARY })),
-            opacity: Some(Tokenized::Literal(if enabled { 1.0 } else { 0.5 })),
-            ..rounded(12.0)
-        }) {
-            view(style = StyleRules {
-                width: Some(px(18.0)),
-                height: Some(px(18.0)),
-                background: Some(col(theme::TEXT_ON_ACCENT)),
-                ..rounded(9.0)
-            }) {}
-        }
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended && enabled {
-                on_tap();
-            }
-            TouchResponse::CONSUMED
-        })
     }
 }

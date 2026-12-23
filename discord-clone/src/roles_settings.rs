@@ -6,6 +6,7 @@
 //! given roles from their profile card.
 
 use crate::style_helpers::{col, px, rounded};
+use crate::switch_row::SwitchRow;
 use crate::text_button::TextButton;
 use crate::theme;
 use discord_server::permissions::Rank;
@@ -21,6 +22,9 @@ const COLORS: [&str; 11] = [
     "", "#1abc9c", "#2ecc71", "#3498db", "#9b59b6", "#e91e63", "#f1c40f", "#e67e22", "#e74c3c",
     "#95a5a6", "#607d8b",
 ];
+
+/// The space between two permissions.
+const PERMISSION_GAP: f32 = 16.0;
 
 /// Which entry's permissions are open.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -366,48 +370,21 @@ fn everyone_row(cx: &RolesCx, sel: Option<Selected>, everyone_perms: Permissions
     }
 }
 
-/// One permission in the editor: its name and description, and a switch that
+/// One permission in the editor: what it lets people do, and a switch that
 /// flips it in the draft.
 fn permission_row(flag: Permissions, label: &'static str, about: &'static str, on: bool, can_edit: bool, draft: Signal<Permissions>) -> Element {
-    let warn = if flag == Permissions::ADMINISTRATOR {
-        "This grants every permission and overrides channel settings. Give it only to people you trust."
-    } else {
-        ""
-    };
+    let warning = (flag == Permissions::ADMINISTRATOR).then_some(
+        "This grants every permission and overrides channel settings. Give it only to people you trust.",
+    );
     ui! {
-        view(style = StyleRules {
-            flex_direction: Some(FlexDirection::Column),
-            padding_top: Some(px(8.0)),
-            padding_bottom: Some(px(8.0)),
-            gap: Some(px(2.0)),
-            ..Default::default()
-        }) {
-            view(style = StyleRules {
-                flex_direction: Some(FlexDirection::Row),
-                align_items: Some(AlignItems::Center),
-                gap: Some(px(12.0)),
-                ..Default::default()
-            }) {
-                view(style = StyleRules {
-                    flex_direction: Some(FlexDirection::Column),
-                    flex_grow: Some(Tokenized::Literal(1.0)),
-                    flex_shrink: Some(Tokenized::Literal(1.0)),
-                    ..Default::default()
-                }) {
-                    text(style = StyleRules { font_size: Some(px(14.0)), color: Some(col(theme::TEXT_NORMAL)), ..Default::default() }) { label.to_string() }
-                    text(style = small(theme::TEXT_MUTED)) { about.to_string() }
-                }
-                {
-                    crate::controls::toggle(on, can_edit, move || {
-                        let now = draft.get();
-                        draft.set(if now.contains(flag) { now.minus(flag) } else { now.union(flag) });
-                    })
-                }
-            }
-            if !warn.is_empty() {
-                text(style = small(theme::WARNING)) { warn.to_string() }
-            }
-        }
+        SwitchRow(
+            label = label,
+            about = about,
+            warning = warning,
+            on = on,
+            disabled = !can_edit,
+            on_press = move || draft.update(|now| if now.contains(flag) { now.minus(flag) } else { now.union(flag) }),
+        )
     }
 }
 
@@ -557,6 +534,7 @@ pub fn roles_section(server_id: Option<i64>) -> Element {
                     padding_bottom: Some(px(12.0)),
                     padding_left: Some(px(14.0)),
                     padding_right: Some(px(14.0)),
+                    gap: Some(px(PERMISSION_GAP)),
                     background: Some(col(theme::BG_SECONDARY)),
                     ..radius(8.0)
                 }) {

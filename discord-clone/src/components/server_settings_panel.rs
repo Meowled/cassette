@@ -34,11 +34,12 @@
 //! user's own row in `live_members` (`role == "owner"`).
 use crate::theme;
 use runtime_core::{
-    component, signal, ui, AlignItems, Element, FlexDirection, FontWeight,
+    component, memo, rx, signal, ui, AlignItems, Element, FlexDirection, FontWeight,
     JustifyContent, ObjectFit, Overflow, Position, Signal, StyleRules, TouchResponse,
 };
 use file_picker::{FilePicker, MediaKind, PickOutcome, PickRequest};
 
+use crate::settings_suite::{nav_id, open_section, NavRow};
 use crate::style_helpers::{col, pct, px, section_label, rounded};
 use std::rc::Rc;
 
@@ -584,14 +585,16 @@ pub fn ServerSettingsPanel(
     )];
     for (i, label) in SECTIONS.iter().enumerate() {
         // Only the sections the user may use are listed.
-        let row = crate::settings_suite::nav_row(label, false, crate::settings_suite::nav_id(label), section, i, None);
+        let allowed = memo(move || section_allowed(i));
         nav.push(ui! {
-            view(style = move || StyleRules {
-                flex_direction: Some(FlexDirection::Column),
-                height: (!section_allowed(i)).then(|| px(0.0)),
-                overflow: Some(runtime_core::Overflow::Hidden),
-                ..Default::default()
-            }) { row }
+            if allowed.get() {
+                NavRow(
+                    test_id = nav_id(label),
+                    label = *label,
+                    chosen = rx!(section.get() == i),
+                    on_press = move || open_section(section, i),
+                )
+            }
         });
     }
 

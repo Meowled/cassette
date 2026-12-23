@@ -1779,11 +1779,12 @@ stylesheet! {
 }
 
 stylesheet! {
-    /// A setting in a dialog: what it does, and its switch at the end.
+    /// A sentence in a dialog, and a button for it at the end.
     pub DialogRow<()> {
         base(_t) {
             flex_direction: FlexDirection::Row,
             align_items: AlignItems::Center,
+            justify_content: JustifyContent::SpaceBetween,
             gap: DIALOG_PAD,
         }
     }
@@ -1943,6 +1944,328 @@ stylesheet! {
         base(_t) {
             font_size: CHOICE_ABOUT_PX,
             color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
+/// The ring in front of an option's line, and the dot that fills it.
+const CHOICE_RING_PX: f32 = 20.0;
+const CHOICE_DOT_PX: f32 = 10.0;
+
+stylesheet! {
+    /// Options under each other, each on a line.
+    pub ChoiceLines<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            gap: 4.0,
+        }
+    }
+}
+
+stylesheet! {
+    pub ChoiceLineBox<()> {
+        base(_t) {
+            min_height: 40.0,
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            gap: 12.0,
+            padding_horizontal: CHOICE_PAD_Y,
+            padding_vertical: DIALOG_GAP,
+            border_radius: 6.0,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+            background: col(theme::BG_PRIMARY),
+        }
+        variant fill {
+            #[default]
+            rest(_t) {}
+            lit(_t) { background: col(theme::BG_HOVER) }
+            chosen(_t) { background: col(theme::BG_SELECTED) }
+        }
+        transitions {
+            background: 120ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    pub ChoiceRing<()> {
+        base(_t) {
+            width: CHOICE_RING_PX,
+            height: CHOICE_RING_PX,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            border_radius: CHOICE_RING_PX / 2.0,
+            border_width: 2.0,
+            border_color: col(theme::TEXT_MUTED),
+        }
+        variant picked {
+            #[default]
+            no(_t) {}
+            yes(_t) { border_color: col(theme::ACCENT) }
+        }
+    }
+}
+
+stylesheet! {
+    pub ChoiceDot<()> {
+        base(_t) {
+            width: CHOICE_DOT_PX,
+            height: CHOICE_DOT_PX,
+            border_radius: CHOICE_DOT_PX / 2.0,
+            background: col(theme::ACCENT),
+        }
+    }
+}
+
+stylesheet! {
+    pub ChoiceLineName<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            min_width: 0.0,
+            font_size: CHOICE_PX,
+            font_weight: FontWeight::Medium,
+            color: col(theme::TEXT_NORMAL),
+        }
+        variant tone {
+            #[default]
+            rest(_t) {}
+            chosen(_t) { color: col(theme::TEXT_STRONG) }
+        }
+    }
+}
+
+stylesheet! {
+    /// An option that is a picture in a frame over its name.
+    pub ChoicePictureBox<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            gap: DIALOG_GAP,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+    }
+}
+
+stylesheet! {
+    pub ChoiceFrame<()> {
+        base(_t) {
+            padding: 4.0,
+            border_radius: 10.0,
+            border_width: 2.0,
+            border_color: col(theme::DIVIDER),
+        }
+        variant edge {
+            #[default]
+            rest(_t) {}
+            lit(_t) { border_color: col(theme::TEXT_MUTED) }
+            chosen(_t) { border_color: col(theme::ACCENT) }
+        }
+        transitions {
+            border_color: 120ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    pub ChoicePictureName<()> {
+        base(_t) {
+            font_size: CHOICE_PX,
+            color: col(theme::TEXT_NORMAL),
+        }
+        variant tone {
+            #[default]
+            rest(_t) {}
+            lit(_t) { color: col(theme::TEXT_STRONG) }
+        }
+    }
+}
+
+stylesheet! {
+    /// What stands around a colour: nothing until the pointer is on it.
+    pub ColorFrame<()> {
+        base(_t) {
+            width: 34.0,
+            height: 34.0,
+            flex_shrink: 0.0,
+            padding: 2.0,
+            border_radius: 10.0,
+            border_width: 2.0,
+            border_color: col("transparent"),
+            cursor: Cursor::Pointer,
+        }
+        variant edge {
+            #[default]
+            rest(_t) {}
+            lit(_t) { border_color: col(theme::TEXT_FAINT) }
+            chosen(_t) { border_color: col(theme::TEXT_STRONG) }
+        }
+        state pressed(_t) {
+            transform: vec![Transform::Scale(0.92)],
+        }
+        transitions {
+            transform: 120ms EaseOut,
+        }
+    }
+}
+
+/// A switch: its track, the space around the knob, and the knob.
+const SWITCH_W: f32 = 40.0;
+const SWITCH_H: f32 = 24.0;
+const SWITCH_PAD: f32 = 3.0;
+const SWITCH_KNOB_PX: f32 = SWITCH_H - 2.0 * SWITCH_PAD;
+
+stylesheet! {
+    /// A setting that is on or off: what it does, and its switch at the end.
+    pub SwitchLine<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: DIALOG_PAD,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        state disabled(_t) {
+            cursor: Cursor::Default,
+        }
+    }
+}
+
+stylesheet! {
+    pub SwitchTrack<()> {
+        base(_t) {
+            width: SWITCH_W,
+            height: SWITCH_H,
+            flex_shrink: 0.0,
+            padding: SWITCH_PAD,
+            border_radius: SWITCH_H / 2.0,
+            background: col(theme::BUTTON_SECONDARY),
+        }
+        variant dim {
+            #[default]
+            no(_t) {}
+            yes(_t) { opacity: 0.5 }
+        }
+        variant on {
+            #[default]
+            no(_t) {}
+            yes(_t) { background: col(theme::SUCCESS) }
+        }
+        transitions {
+            background: 150ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    pub SwitchKnob<()> {
+        base(_t) {
+            width: SWITCH_KNOB_PX,
+            height: SWITCH_KNOB_PX,
+            border_radius: SWITCH_KNOB_PX / 2.0,
+            background: col(theme::TEXT_ON_ACCENT),
+        }
+        variant on {
+            #[default]
+            no(_t) {}
+            yes(_t) { transform: vec![Transform::TranslateX(Length::Px(SWITCH_W - SWITCH_H))] }
+        }
+        transitions {
+            transform: 150ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    /// What to think of before a switch is turned on.
+    pub SwitchWarning<()> {
+        base(_t) {
+            font_size: CHOICE_ABOUT_PX,
+            color: col(theme::WARNING),
+        }
+    }
+}
+
+stylesheet! {
+    /// The box that shows what is picked, and opens the list to pick from.
+    pub SelectBox<()> {
+        base(_t) {
+            min_height: 40.0,
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: DIALOG_GAP,
+            padding_horizontal: CHOICE_PAD_Y,
+            border_radius: 6.0,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+            background: col(theme::BG_INPUT),
+        }
+        state hovered(_t) {
+            background: col(theme::BG_SELECTED),
+        }
+        transitions {
+            background: 120ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    pub SelectText<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            min_width: 0.0,
+            max_lines: 1u32,
+            font_size: CHOICE_PX,
+            color: col(theme::TEXT_NORMAL),
+        }
+    }
+}
+
+stylesheet! {
+    /// One line in the sidebar of a settings screen.
+    pub NavLine<()> {
+        base(_t) {
+            height: 32.0,
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            padding_horizontal: CHOICE_PAD_Y,
+            border_radius: 4.0,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        variant fill {
+            #[default]
+            rest(_t) {}
+            lit(_t) { background: col(theme::BG_HOVER) }
+            chosen(_t) { background: col(theme::BG_SELECTED) }
+        }
+        // For a thumb.
+        variant tall {
+            #[default]
+            no(_t) {}
+            yes(_t) { height: 44.0 }
+        }
+    }
+}
+
+stylesheet! {
+    pub NavName<()> {
+        base(_t) {
+            font_size: 15.0,
+            font_weight: FontWeight::Medium,
+            color: col(theme::TEXT_MUTED),
+        }
+        variant tone {
+            #[default]
+            rest(_t) {}
+            lit(_t) { color: col(theme::TEXT_STRONG) }
+            danger(_t) { color: col(theme::DANGER) }
         }
     }
 }

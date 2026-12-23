@@ -38,7 +38,6 @@ mod call_button;
 mod voice_stage;
 #[path = "components/share_viewer.rs"]
 mod share_viewer;
-mod notification_settings;
 mod keyboard_shortcuts_overlay;
 // The notification engine (in-app toast + browser Notification API + the
 // localStorage persistence for the picker level / accent color). Wired into
@@ -58,8 +57,7 @@ mod avatar_crop;
 mod mentions;
 mod roles_settings;
 // The full-screen, three-tab user-settings screen (Notifications / Account /
-// Appearance) opened by the settings gear; replaces the lone
-// `notification_settings` screen as the gear's target.
+// Appearance) opened by the settings gear.
 mod settings_suite;
 mod theme_editor;
 mod profile_settings;
@@ -134,6 +132,8 @@ mod dialog;
 mod card_head;
 #[path = "components/choice.rs"]
 mod choice;
+#[path = "components/switch_row.rs"]
+mod switch_row;
 #[path = "components/avatar_chip.rs"]
 mod avatar_chip;
 #[path = "components/presence_dot.rs"]
