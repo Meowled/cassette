@@ -1036,9 +1036,25 @@ fn retry(incoming: Signal<Option<WsServerMsg>>, status: Signal<SocketStatus>, se
     });
 }
 
+thread_local! {
+    /// The connection that was opened last, for [`ask_again`].
+    static LINE: std::cell::RefCell<Option<SocketSender<Up>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Close the live connection, so that the next one asks for a new ticket. The
+/// server lets an open connection be after its session has ended, so a call that
+/// was turned away is the first to know; a refused ticket leads to the login
+/// screen. A call that was only sent with the old session while a new password
+/// brought a new one gets a ticket, and the app goes on.
+pub(super) fn ask_again() {
+    if let Some(line) = LINE.take() {
+        line.close();
+    }
+}
+
 /// Whether the server refused with "signed out": the answer arrives as a refusal at HTTP 200 (decoded to its message) or, from the
 /// session guard in front of the verbs, as a bare 401.
-fn is_signed_out(e: &ServerError) -> bool {
+pub(super) fn is_signed_out(e: &ServerError) -> bool {
     match e {
         ServerError::Server { status: 401, .. } => true,
         ServerError::Failed(message) => message == crate::backend::idea_chat::model::SIGNED_OUT_MESSAGE,
@@ -1100,6 +1116,7 @@ async fn run_once(failures: u32, incoming: Signal<Option<WsServerMsg>>, status: 
         return Why::Stopped;
     }
     sender.set_always(Some(tx.clone()));
+    LINE.set(Some(tx.clone()));
     status.set_always(SocketStatus::Open);
     let opened = runtime_shared::time::epoch_millis() as u64;
     // Scheduled, not called inline: the status write is staged by this

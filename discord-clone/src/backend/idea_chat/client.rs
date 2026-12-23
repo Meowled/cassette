@@ -22,6 +22,8 @@ use serde_json::{Value, from_value, to_value};
 
 use server::{ServerError, base_url};
 
+use super::live;
+
 /// The optional `x-srv-schema` value, set once at startup. Empty means
 /// "not configured": no `x-srv-schema` header is sent. Client config, not
 /// app state, so it rides the same process-wide holder `auth.rs` uses for
@@ -65,12 +67,14 @@ pub(crate) fn origin() -> String {
 /// POST `/_srv/<path>` with the args array, bearer when we hold one, and
 /// open the answer: the value inside `{"Ok": …}`, or a refusal decoded from
 /// the envelope. Callers that care about the refusal's kind use
-/// [`post_envelope`] and read the raw envelope themselves.
+/// [`post_envelope`] and read the raw envelope themselves. A refusal that says
+/// that the session is over makes the live connection find out whether it is.
 pub(crate) async fn post(path: &str, args: Vec<Value>) -> Result<Value, ServerError> {
-    match post_envelope(path, args).await {
-        Err(e) => Err(e),
-        Ok(envelope) => open_envelope(envelope),
+    let answer = post_envelope(path, args).await.and_then(open_envelope);
+    if answer.as_ref().is_err_and(live::is_signed_out) {
+        live::ask_again();
     }
+    answer
 }
 
 /// POST `/_srv/<fn>` and hand back the answer UNOPENED — callers that care
