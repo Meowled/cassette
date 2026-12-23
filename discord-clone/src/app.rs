@@ -1496,6 +1496,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let voice_stage_el = ui! {
         VoiceStage(
             stage = voice_stage,
+            shown = stage_shown,
             joined = joined_voice,
             rev = live_voice_rev,
             muted = muted,

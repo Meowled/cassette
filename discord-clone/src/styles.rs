@@ -1850,6 +1850,24 @@ stylesheet! {
 }
 
 stylesheet! {
+    /// The ring of somebody who is heard, over the edge of their tile on the
+    /// stage. It takes no room, so their video keeps its size.
+    pub StageRing<()> {
+        base(_t) {
+            position: Position::Absolute,
+            left: 0.0,
+            top: 0.0,
+            width: Length::pct(100.0),
+            height: Length::pct(100.0),
+            border_radius: 10.0,
+            border_width: 3.0,
+            border_color: col(theme::SUCCESS),
+            pointer_events: PointerEvents::None,
+        }
+    }
+}
+
+stylesheet! {
     /// The video of somebody in a call, over the whole of its box.
     pub CallVideoLayer<()> {
         base(_t) {
