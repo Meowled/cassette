@@ -3,6 +3,7 @@
 
 use crate::count_badge::short_count;
 use crate::rail_tile::{RailFill, RailTile, RAIL_TIP_GAP};
+use crate::skeleton::{Skeleton, SkeletonKind};
 use crate::styles::{RailLetter, RailLetterLit};
 use crate::theme;
 use crate::tooltip::Tooltip;
@@ -20,7 +21,7 @@ pub(super) struct RailParts {
 }
 
 pub(super) fn build(s: &ShellState) -> RailParts {
-    let ShellState { active_live_server, create_busy, create_error, create_name, create_open, friends_snap, gateway, live_dm_active, live_dm_mode, live_dms, live_servers, rail_unread, .. } = s.clone();
+    let ShellState { active_live_server, create_busy, create_error, create_name, create_open, friends_snap, gateway, live_dm_active, live_dm_mode, live_dms, live_servers, loaded, rail_unread, .. } = s.clone();
     // Owned copy for the tile handlers: the rail lambdas must be `'static`,
     // so they capture this clone (never the `s` reference) and hand it to
     // `enter_live_server` when a tile is tapped.
@@ -213,6 +214,9 @@ pub(super) fn build(s: &ShellState) -> RailParts {
                     padding_bottom: Some(px(12.0)),
                     ..Default::default()
                 }) {
+                    if !loaded.get() {
+                        Skeleton(kind = SkeletonKind::Servers)
+                    }
                     live_section
                     rail_actions
                 }

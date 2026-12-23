@@ -1106,7 +1106,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let avatar_crop_el = crate::avatar_crop::dialog();
     let user_popups::UserPopupsParts { user_popup_el } = user_popups::build(&s);
     let sidebar::SidebarParts { sidebar } = sidebar::build(&s);
-    let messages::MessagesParts { header, sent_messages, typing_row, unread_bar, reconnect_refill } = messages::build(&s);
+    let messages::MessagesParts { header, sent_messages, coming, typing_row, unread_bar, reconnect_refill } = messages::build(&s);
     let composer::ComposerParts { composer_area } = composer::build(&s);
     let members_el = member_list::build(&s);
 
@@ -1204,6 +1204,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
                     ..Default::default()
                 }) {
                     MessageScroller(test_id = "msg-scroll", follow = msg_follow) { sent_messages }
+                    coming
                     // "N new messages since …" over the top of the list.
                     unread_bar
                 }

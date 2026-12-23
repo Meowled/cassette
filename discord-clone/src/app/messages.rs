@@ -2,6 +2,7 @@
 //! through `ShellState`; returns the elements the final layout places.
 
 use crate::icon_button::{IconButton, IconButtonSize};
+use crate::skeleton::{Skeleton, SkeletonKind};
 use crate::theme;
 use crate::unsent_message::UnsentMessage;
 use super::*;
@@ -10,6 +11,8 @@ use runtime_core::rx;
 pub(super) struct MessagesParts {
     pub(super) header: Element,
     pub(super) sent_messages: Element,
+    /// Over the list while the channel's messages are on their way.
+    pub(super) coming: Element,
     pub(super) typing_row: Element,
     pub(super) unread_bar: Element,
     pub(super) reconnect_refill: Element,
@@ -53,7 +56,7 @@ fn members_button(members_pref: Signal<Option<bool>>, size: IconButtonSize) -> E
 }
 
 pub(super) fn build(s: &ShellState) -> MessagesParts {
-    let ShellState { active_live_channel, active_live_server, blocked_users, gateway, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_invite_mode, live_messages, live_servers, live_presence_rev, live_revision, member_panel_width, members_pref, picker, pinned_count, pinned_error, pinned_messages, pinned_panel_open, pinned_revision, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, blocked_users, gateway, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_invite_mode, live_messages, live_servers, live_presence_rev, live_revision, loaded, member_panel_width, members_pref, picker, pinned_count, pinned_error, pinned_messages, pinned_panel_open, pinned_revision, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, .. } = s.clone();
     // --- main view -------------------------------------------------------
     let header_style = StyleRules {
         // At least as tall as the sidebar's header; the phone's two-line title
@@ -143,7 +146,11 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                             color: Some(col(TEXT_MUTED)),
                             ..hash_style
                         }) { "#".to_string() }
-                        text(style = title_style) { "No channel selected".to_string() }
+                        if loaded.get() {
+                            text(style = title_style.clone()) { "No channel selected".to_string() }
+                        } else {
+                            Skeleton(kind = SkeletonKind::Title)
+                        }
                     }
                 },
             Some(live_id) => {
@@ -470,6 +477,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
         col_w,
     };
     let feed = memo(move || match active_live_channel.get() {
+        None if !loaded.get() => Feed::Coming,
         None => Feed::NoChannel,
         Some(_) if !rows.get().is_empty() => Feed::Rows,
         Some(id) if pages::of(id).here => Feed::Empty,
@@ -549,6 +557,12 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
             }
         },
     );
+
+    let coming = ui! {
+        if feed.get() == Feed::Coming {
+            Skeleton(kind = SkeletonKind::Messages)
+        }
+    };
 
     let typing_row = ui! { TypingIndicator(conversation = active_live_channel) };
 
@@ -663,14 +677,15 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
         },
     );
 
-    MessagesParts { header, sent_messages, typing_row, unread_bar, reconnect_refill }
+    MessagesParts { header, sent_messages, coming, typing_row, unread_bar, reconnect_refill }
 }
 
 /// What the message pane shows.
 #[derive(Clone, Copy, PartialEq)]
 enum Feed {
     NoChannel,
-    /// The open channel's messages are on their way.
+    /// The open channel's messages are on their way, or which one is open is
+    /// not known yet.
     Coming,
     /// The open channel has none.
     Empty,

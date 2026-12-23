@@ -15,6 +15,7 @@ use crate::backend::CustomRole;
 use crate::controls::on_press_key;
 use crate::live_dm_view::is_user_menu_press;
 use crate::presence_dot::PresenceDot;
+use crate::skeleton::{Skeleton, SkeletonKind};
 use crate::styles::{MemberHeading, MemberRow, MemberRowAway, MemberRowFill, MemberScroll, MemberYou, RowFace};
 use crate::theme;
 use runtime_core::accessibility::Role;
@@ -101,7 +102,7 @@ struct List {
 }
 
 pub(super) fn build(s: &ShellState) -> Element {
-    let ShellState { active_live_server, live_members, member_panel_width, sidebar_width, .. } = s.clone();
+    let ShellState { active_live_server, live_members, loaded, member_panel_width, sidebar_width, .. } = s.clone();
     let names = memo(|| {
         crate::mentions::revision();
         crate::mentions::names_version()
@@ -135,8 +136,11 @@ pub(super) fn build(s: &ShellState) -> Element {
         }) {
             // Another server's list starts at its top.
             { switch(
-                move || active_live_server.get(),
-                move |_| {
+                move || (loaded.get(), active_live_server.get()),
+                move |(loaded, _): &(bool, Option<i64>)| {
+                    if !loaded {
+                        return ui! { Skeleton(kind = SkeletonKind::Members) };
+                    }
                     let list = list.clone();
                     ui! { MemberLines(lines = shown, list = list) }
                 },

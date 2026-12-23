@@ -16,7 +16,7 @@ pub(super) struct OverlaysParts {
 
 pub(super) fn build(s: &ShellState) -> OverlaysParts {
     let ShellState { active_live_server, authed, blocked_users,
-        friends_entry, friends_open, friends_snap, friends_tab, gateway, live_dm_active, live_dm_messages, live_dm_mode, live_dms, live_invite_code, live_invite_error, live_invite_mode, live_members, live_presence, live_presence_rev, live_revision, notif_level, notif_mode, on_dm_message, profile_mode, shortcuts_mode, .. } = s.clone();
+        friends_entry, friends_open, friends_snap, friends_tab, gateway, live_dm_active, live_dm_messages, live_dm_mode, live_dms, live_invite_code, live_invite_error, live_invite_mode, live_members, live_presence, live_presence_rev, live_revision, loaded, notif_level, notif_mode, on_dm_message, profile_mode, shortcuts_mode, .. } = s.clone();
 
     // The DM screen's left column ends with the same profile bar the server
     // sidebar shows (Discord convention). Built here because `user_panel`
@@ -148,6 +148,7 @@ pub(super) fn build(s: &ShellState) -> OverlaysParts {
     let popup = user_popups::UserPopupCtx::of(s);
     let friends = Friends {
         rows: friends_snap,
+        loaded,
         tab: friends_tab,
         presence: Rc::new(move |user_id| {
             live_presence_rev.get();
@@ -174,6 +175,7 @@ pub(super) fn build(s: &ShellState) -> OverlaysParts {
         super::unread::in_direct(s),
         blocked_users,
         live_dm_profile,
+        loaded,
     );
     let live_dm_close = live_dm_mode.clone();
     // The "Direct Messages" title bar with its Done button only on a phone, where the DM screen is full screen and needs a way

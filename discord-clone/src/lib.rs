@@ -117,6 +117,8 @@ mod message_scroller;
 mod staged_files;
 #[path = "components/missing_messages.rs"]
 mod missing_messages;
+#[path = "components/skeleton.rs"]
+mod skeleton;
 #[path = "components/message_action_bar.rs"]
 mod message_action_bar;
 #[path = "components/count_badge.rs"]

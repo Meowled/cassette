@@ -2702,6 +2702,127 @@ stylesheet! {
 }
 
 stylesheet! {
+    /// See `Skeleton`: all its shapes, which come and fade together.
+    pub SkeletonGroup<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            overflow: Overflow::Hidden,
+            pointer_events: PointerEvents::None,
+            opacity: 0.0,
+        }
+        variant fit {
+            #[default]
+            list(_t) {
+                flex_grow: 1.0,
+                min_height: 0.0,
+            }
+            rail(_t) {
+                flex_shrink: 0.0,
+                align_items: AlignItems::Center,
+                gap: 8.0,
+            }
+            pane(_t) {
+                position: Position::Absolute,
+                left: 0.0,
+                right: 0.0,
+                top: 0.0,
+                bottom: 0.0,
+                justify_content: JustifyContent::FlexEnd,
+                padding_bottom: 12.0,
+            }
+        }
+    }
+}
+
+stylesheet! {
+    /// The bar with a server's name, over its channels.
+    pub SkeletonServer<()> {
+        base(_t) {
+            height: 49.0,
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            padding_horizontal: 16.0,
+            border_bottom_width: 1.0,
+            border_bottom_color: col(theme::BG_TERTIARY),
+        }
+    }
+}
+
+stylesheet! {
+    pub SkeletonHeading<()> {
+        base(_t) {
+            flex_shrink: 0.0,
+        }
+        variant over {
+            #[default]
+            channels(_t) {
+                padding_top: 18.0,
+                padding_bottom: 8.0,
+                padding_horizontal: 16.0,
+            }
+            friends(_t) {
+                margin_top: LIST_GAP,
+                margin_horizontal: LIST_EDGE + LINE_PAD_X,
+                padding_bottom: 12.0,
+            }
+            members(_t) {
+                padding_top: MEMBER_HEADING_ROOM + 3.0,
+                padding_bottom: 6.0,
+                padding_horizontal: MEMBER_EDGE + MEMBER_PAD,
+            }
+        }
+    }
+}
+
+stylesheet! {
+    /// A row of the size it has in that list.
+    pub SkeletonRow<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+        }
+        variant of {
+            #[default]
+            channel(_t) { height: 34.0, gap: 6.0, padding_horizontal: 20.0 }
+            touch_channel(_t) { height: 44.0, gap: 6.0, padding_horizontal: 20.0 }
+            direct(_t) { height: 56.0, gap: 10.0, padding_horizontal: 18.0 }
+            friend(_t) { height: 58.0, gap: LINE_GAP, padding_horizontal: LINE_PAD_X }
+            member(_t) { height: 44.0, gap: LINE_GAP, padding_horizontal: MEMBER_EDGE + MEMBER_PAD }
+            message(_t) {
+                align_items: AlignItems::FlexStart,
+                gap: 10.0,
+                padding_horizontal: ROW_PAD,
+                padding_vertical: 8.0,
+            }
+        }
+    }
+}
+
+stylesheet! {
+    /// The lines beside the picture of a row.
+    pub SkeletonBars<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_basis: 0.0,
+            min_width: 0.0,
+            align_items: AlignItems::FlexStart,
+            gap: 6.0,
+        }
+    }
+}
+
+stylesheet! {
+    /// Beside the friends page's rows.
+    pub SkeletonInset<()> {
+        base(_t) {
+            padding_horizontal: LIST_EDGE,
+        }
+    }
+}
+
+stylesheet! {
     /// The video of somebody in a call, over the whole of its box.
     pub CallVideoLayer<()> {
         base(_t) {

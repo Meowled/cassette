@@ -44,6 +44,7 @@ use crate::icon_button::{IconButton, IconButtonSize};
 use crate::message_scroller::{Follow, MessageScroller};
 use crate::missing_messages::MissingMessages;
 use crate::presence_dot::PresenceDot;
+use crate::skeleton::{Skeleton, SkeletonKind};
 use crate::sticker_picker::{StickerPicker, StickerButton};
 use crate::typing_indicator::TypingIndicator;
 use crate::unsent_message::UnsentMessage;
@@ -531,6 +532,7 @@ fn live_dm_list(
     unread_in: Rc<dyn Fn(i64) -> i64>,
     friends_open: Signal<bool>,
     profile_entry: Rc<dyn Fn() -> Element>,
+    loaded: Signal<bool>,
 ) -> Element {
     // Fills the window on a phone, where it is the whole list pane.
     let column_style = move || StyleRules {
@@ -579,7 +581,9 @@ fn live_dm_list(
             }) {
                 // Empty DM list: a message glyph + one line, so the column
                 // points at the search field above rather than going blank.
-                if live_dms.get().is_empty() {
+                if !loaded.get() {
+                    Skeleton(kind = SkeletonKind::Directs)
+                } else if live_dms.get().is_empty() {
                     view(style = StyleRules {
                         width: Some(px(56.0)),
                         height: Some(px(56.0)),
@@ -827,8 +831,9 @@ fn DmMessages(
         }} else if pages.get().here {
             DmHint(text = "No messages yet")
         } else {
-            // They are on their way.
-            view(style = StyleRules { flex_grow: Some(grow(1.0)), ..Default::default() }) {}
+            view(style = StyleRules { position: Some(Position::Relative), flex_grow: Some(grow(1.0)), ..Default::default() }) {
+                Skeleton(kind = SkeletonKind::Messages)
+            }
         }
     }
 }
@@ -1230,6 +1235,7 @@ pub fn live_dm_screen(
     unread_in: Rc<dyn Fn(i64) -> i64>,
     blocked: Signal<Vec<crate::blocks::BlockedUser>>,
     profile_entry: Rc<dyn Fn() -> Element>,
+    loaded: Signal<bool>,
 ) -> Element {
     let effect = dm_incoming_effect(gateway.incoming(), live_dms, active.clone(), msgs.clone());
     let picker: Signal<Option<crate::group_dm::Picker>> = signal(None);
@@ -1277,7 +1283,7 @@ pub fn live_dm_screen(
                 overflow: Some(Overflow::Hidden),
                 ..Default::default()
             }) {
-                live_dm_list(live_dms, active, msgs, friends, members, friends_entry, picker, presence_role, unread_in, friends_open, profile_entry)
+                live_dm_list(live_dms, active, msgs, friends, members, friends_entry, picker, presence_role, unread_in, friends_open, profile_entry, loaded)
             }
             view(style = move || StyleRules {
                 flex_direction: Some(FlexDirection::Column),

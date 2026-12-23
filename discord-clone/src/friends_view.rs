@@ -23,6 +23,7 @@ use crate::count_badge::CountBadge;
 use crate::icon_button::{IconButton, IconButtonSize, Press};
 use crate::live_dm_view::is_user_menu_press;
 use crate::presence_dot::{presence_status_role, PresenceDot};
+use crate::skeleton::{Skeleton, SkeletonKind};
 use crate::style_helpers::{borderless_input, col, px};
 use crate::styles::{
     AddFriendBox, AddFriendBoxMood, AddFriendForm, AddFriendLine, AddFriendLineTone, AddFriendTitle,
@@ -187,6 +188,8 @@ pub fn FriendsEntry(open: bool, requests: i64, #[prop(static)] on_press: Press) 
 #[derive(Clone)]
 pub struct Friends {
     pub rows: Signal<Vec<FriendRow>>,
+    /// `rows` are known, even if there are none.
+    pub loaded: Signal<bool>,
     pub tab: Signal<FriendsTab>,
     /// Somebody's presence as the gateway words it, live.
     pub presence: Rc<dyn Fn(i64) -> String>,
@@ -269,7 +272,7 @@ fn TabButton(
 #[component]
 fn FriendsList(#[prop(required)] page: Friends) -> Element {
     let query = signal(String::new());
-    let tab = page.tab;
+    let (tab, loaded) = (page.tab, page.loaded);
     let people = {
         let page = page.clone();
         memo(move || {
@@ -307,14 +310,21 @@ fn FriendsList(#[prop(required)] page: Friends) -> Element {
                     .a11y_label("Search your friends")
                 icon(SEARCH).color(|| theme::live(theme::TEXT_MUTED)).size(18.0)
             }
-            if people.get().is_empty() {
-                view(style = FriendsHint()) {
-                    icon(USERS).color(|| theme::live(theme::TEXT_MUTED)).size(40.0)
-                    text(style = FriendsHintText()) { hint }
-                }
+            if !loaded.get() {
+                Skeleton(kind = SkeletonKind::Friends)
             } else {{
                 let page = page.clone();
-                ui! { FriendLines(people = people, page = page) }
+                ui! {
+                    if people.get().is_empty() {
+                        view(style = FriendsHint()) {
+                            icon(USERS).color(|| theme::live(theme::TEXT_MUTED)).size(40.0)
+                            text(style = FriendsHintText()) { hint }
+                        }
+                    } else {{
+                        let page = page.clone();
+                        ui! { FriendLines(people = people, page = page) }
+                    }}
+                }
             }}
         }
     }

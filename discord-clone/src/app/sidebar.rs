@@ -4,6 +4,7 @@
 use crate::count_badge::CountBadge;
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::menu::MenuItem;
+use crate::skeleton::{Skeleton, SkeletonKind};
 use crate::theme;
 use super::*;
 use super::voice_people::VoicePeople;
@@ -27,7 +28,7 @@ pub(super) struct SidebarParts {
 }
 
 pub(super) fn build(s: &ShellState) -> SidebarParts {
-    let ShellState { active_live_server, member_panel_width, sidebar_width, .. } = s.clone();
+    let ShellState { active_live_server, loaded, member_panel_width, sidebar_width, .. } = s.clone();
     // --- channel sidebar -------------------------------------------------
     // Width is driven by the `sidebar_width` signal (a thin drag handle on the
     // sidebar's right edge resizes it). A rules *closure* so the width
@@ -65,10 +66,11 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
     // Built again only for another server. What changes within a server is
     // redrawn further in, so its channel list stays where it was scrolled to.
     let server = switch(
-        move || active_live_server.get(),
-        move |open: &Option<i64>| match open {
-            Some(id) => server_column(&shell, *id),
-            None => no_server(&shell),
+        move || (loaded.get(), active_live_server.get()),
+        move |open: &(bool, Option<i64>)| match open {
+            (false, _) => ui! { Skeleton(kind = SkeletonKind::Channels) },
+            (true, Some(id)) => server_column(&shell, *id),
+            (true, None) => no_server(&shell),
         },
     );
     let user = user_panel(s);
