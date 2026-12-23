@@ -2,6 +2,7 @@
 //! Split out of `app.rs`; `use super::*` keeps app.rs's imports and shared
 //! colors/helpers in scope.
 
+use crate::controls::CloseLayer;
 use crate::emoji_picker::EmojiSet;
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::picture::Picture;
@@ -253,7 +254,6 @@ pub(super) fn reaction_picker_overlay(
             // Transparent full-window layer (dismiss-on-outside-tap) with the
             // emoji picker card beside the button that opened it (centered
             // when no press was recorded); the chat stays visible behind it.
-            let backdrop_close = picker;
             let vp = viewport_size().get();
             let (width, height) = (crate::picker_card::card_width(), crate::picker_card::CARD_H);
             let (card_left, card_top) = match crate::emoji_picker::anchor() {
@@ -270,6 +270,7 @@ pub(super) fn reaction_picker_overlay(
                     background: Some(col("transparent")),
                     ..Default::default()
                 }) {
+                    CloseLayer(on_press = move || picker.set(None))
                     view(style = StyleRules {
                         position: Some(Position::Absolute),
                         left: Some(px(card_left)),
@@ -280,13 +281,6 @@ pub(super) fn reaction_picker_overlay(
                     }
                     .on_touch(|_| TouchResponse::CONSUMED)
                 }
-                .on_touch(move |ev| {
-                    // Tap on the backdrop (not a glyph) closes the picker.
-                    if ev.phase == TouchPhase::Ended {
-                        backdrop_close.set(None);
-                    }
-                    TouchResponse::CONSUMED
-                })
             }
         },
     )

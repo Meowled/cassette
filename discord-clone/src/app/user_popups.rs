@@ -9,6 +9,7 @@
 //! profile fetch can always write its result.
 
 use crate::card_head::{CardHead, CardNames, CardPart};
+use crate::controls::CloseLayer;
 use crate::member_roles::RolesPart;
 use crate::menu::MenuItem;
 use crate::moderation::{Act, Case};
@@ -230,16 +231,11 @@ pub(super) fn build(s: &ShellState) -> UserPopupsParts {
                     height: Some(pct(100.0)),
                     ..Default::default()
                 }) {
-                    { body }
+                    // Any press outside the popup closes it (the popup itself
+                    // consumes its own presses).
+                    CloseLayer(on_press = move || user_popup.set(None))
+                    body
                 }
-                // Any press outside the popup closes it (the popup itself
-                // consumes its own presses).
-                .on_touch(move |ev| {
-                    if ev.phase == TouchPhase::Began {
-                        user_popup.set(None);
-                    }
-                    TouchResponse::CONSUMED
-                })
             }
         },
     );

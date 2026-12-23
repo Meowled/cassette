@@ -28,6 +28,7 @@ fn tz_offset_minutes() -> i64 {
 
 /// One result row in the search dropdown: channel + timestamp meta, author,
 /// body excerpt, and a click that jumps to the message and closes the dropdown.
+// idealyst-lint-disable-next-line prefer-component -- a loop's row, made from a borrowed record
 fn search_result_row(hit: &discord_server::search::SearchHit, on_jump: Rc<dyn Fn(i64, i64)>, results: Signal<Option<SearchResults>>) -> Element {
     let jump = on_jump.clone();
     let (cid, mid) = (hit.channel_id, hit.message_id);
@@ -58,42 +59,12 @@ fn panel_open(results: &Option<SearchResults>) -> bool {
     results.is_some()
 }
 
-/// Whether a press on the click-outside layer should be consumed
-/// (swallowed) instead of passing through to whatever is underneath it.
-/// It must not be: the layer closes the open dropdowns when the press
-/// begins, but consuming the press captures it — the web backend
-/// `setPointerCapture`s the layer on a consumed `Began` — so the
-/// release never reaches the control under the pointer. A click on
-/// another control (the Settings gear, whose handler acts on `Ended`)
-/// would then only close the panel, and the control would need a
-/// second click (QA integration-2b check 2d). The press passes through
-/// to the control instead.
-pub(super) fn outside_press_consumed() -> bool {
-    false
-}
-
-/// QA integration-2b check 2d: with the panel open, a click on
-/// another control (the Settings gear) must reach that control on the
-/// same click. The click-outside layer closes the panel when the
-/// press begins, but the press must pass through — consuming it
-/// would capture the pointer to the layer, and the gear's handler,
-/// which acts on `Ended`, would never run.
-#[cfg(test)]
-#[test]
-fn outside_click_on_other_control_passes_through() {
-    // The panel is open (it holds results)...
-    let open: Option<SearchResults> = Some(SearchResults::default());
-    assert!(panel_open(&open));
-    // ...and an outside press closes it without being consumed, so
-    // the control under the pointer still sees its click.
-    assert!(!outside_press_consumed());
-}
-
 /// The search box for the server in `server`. `on_jump(channel_id,
 /// message_id)` opens a result. `results` is the panel's shared state (the
 /// `ShellState` signal `popups` registers): the dropdown is open while it
 /// holds results, and every close path — Escape here, and the popups
 /// system's outside click, navigation and Settings there — clears it.
+// idealyst-lint-disable-next-line prefer-component -- it takes the shell's own signals, none of them a live prop
 pub(super) fn search_box(server: Signal<Option<i64>>, server_name: String, on_jump: Rc<dyn Fn(i64, i64)>, results: Signal<Option<SearchResults>>) -> Element {
     // The placeholder names where search runs, per the backend's report:
     // on-device search says so ("searches this device"), `None` says off.

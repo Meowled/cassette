@@ -15,7 +15,7 @@ use super::user_popups::UserPopupCtx;
 use super::*;
 use crate::avatar_chip::avatar_chip;
 use crate::backend::CustomRole;
-use crate::controls::{on_press_key, on_press_or_menu};
+use crate::controls::{on_press_key, on_press_or_menu, CloseLayer};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::presence_dot::PresenceDot;
 use crate::skeleton::{Skeleton, SkeletonKind};
@@ -189,14 +189,13 @@ pub(crate) fn MembersPlace(#[prop(required)] pref: Signal<Option<bool>>, childre
         }) {
             view(style = move || StyleRules {
                 flex_grow: Some(grow(if mobile::members_overlay() { 1.0 } else { 0.0 })),
+                position: Some(Position::Relative),
                 ..Default::default()
-            }, test_id = "members-scrim") {}
-                .on_touch(move |ev| {
-                    if ev.phase == TouchPhase::Ended {
-                        pref.set(None);
-                    }
-                    TouchResponse::CONSUMED
-                })
+            }, test_id = "members-scrim") {
+                if mobile::members_overlay() && members_visible(pref) {
+                    CloseLayer(on_press = move || pref.set(None))
+                }
+            }
             children
         }
     }

@@ -4,13 +4,13 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use runtime_core::{
-    long_press, rx, ui, Element, KeyEvent, KeyOutcome, LongPressRecognizer, Position, StyleRules, TouchEvent,
-    TouchPhase, TouchResponse,
+    component, long_press, pressable, rx, ui, Element, IntoElement, KeyEvent, KeyOutcome, LongPressRecognizer,
+    Position, StyleRules, TouchEvent, TouchPhase, TouchResponse,
 };
 
 use crate::app::mobile::by_touch;
-use crate::icon_button::{IconButton, IconButtonSize};
-use crate::style_helpers::px;
+use crate::icon_button::{IconButton, IconButtonSize, Press};
+use crate::style_helpers::{pct, px};
 use crate::text_button::TextButton;
 
 pub use crate::text_button::ButtonKind;
@@ -45,6 +45,53 @@ pub fn modal_close_button(on_press: impl Fn() + 'static) -> Element {
             IconButton(label = "Close", glyph = icons_lucide::X, size = IconButtonSize::Large, on_press = on_press)
         }
     }
+}
+
+/// The layer around an open popup or dialog, which fills its parent: a press on
+/// it, with any button, runs `on_press`, which closes them.
+///
+/// It answers to the click, as buttons do. A browser makes the click of a
+/// finger's press only after the finger is up, for whatever is there then: with
+/// the layer gone by that time, that is the button under it. So the click of the
+/// press that opened a popup can come to the layer, which leaves it alone.
+#[component]
+pub fn CloseLayer(#[prop(static)] on_press: Press) -> Element {
+    let fill = || StyleRules {
+        position: Some(Position::Absolute),
+        left: Some(px(0.0)),
+        top: Some(px(0.0)),
+        width: Some(pct(100.0)),
+        height: Some(pct(100.0)),
+        ..Default::default()
+    };
+    // The press began on the layer, or the keyboard is on it.
+    let meant = Rc::new(Cell::new(false));
+    let (began, focused, other_button) = (meant.clone(), meant.clone(), on_press.clone());
+    let presses = ui! {
+        view(style = fill()) {}
+            .on_touch(move |ev| {
+                if ev.phase != TouchPhase::Began {
+                    return TouchResponse::IGNORED;
+                }
+                // Only the main button makes a click.
+                if !runtime_shared::touch::pointer_button().is_primary() {
+                    other_button.run();
+                    return TouchResponse::CONSUMED;
+                }
+                began.set(true);
+                TouchResponse::IGNORED
+            })
+    };
+    let click = move || {
+        if meant.get() {
+            on_press.run();
+        }
+    };
+    pressable(vec![presses], click)
+        .with_style(fill())
+        .a11y_label("Dismiss")
+        .on_focus(move |on| focused.set(on))
+        .into_element()
 }
 
 /// For a one-line field's `on_key_down`: Enter on its own runs `act`. An Enter

@@ -19,6 +19,7 @@
 //! shared signal ([`msg_menu`]) and each row gets a [`MenuHandle`] onto it.
 
 use super::*;
+use crate::controls::CloseLayer;
 
 /// z-index for dropdown-style popups, above the click-outside layer.
 pub(super) const POPUP_Z: i32 = 60;
@@ -274,24 +275,9 @@ pub(super) fn build(s: &ShellState) -> PopupsParts {
                     height: Some(pct(100.0)),
                     z_index: Some(POPUP_Z - 1),
                     ..Default::default()
-                }) {}
-                .on_touch(move |ev| {
-                    if ev.phase == TouchPhase::Began {
-                        close(&dropdowns);
-                    }
-                    // The close above is a signal write; the press itself
-                    // passes through to whatever is underneath. Consuming
-                    // it would capture the pointer to this layer (the web
-                    // backend captures on a consumed `Began`), so the
-                    // release would never reach the control under the
-                    // pointer — a click on the Settings gear would only
-                    // close the panel (see `search::outside_press_consumed`).
-                    if super::search::outside_press_consumed() {
-                        TouchResponse::CONSUMED
-                    } else {
-                        TouchResponse::IGNORED
-                    }
-                })
+                }) {
+                    CloseLayer(on_press = move || close(&dropdowns))
+                }
             }
         })
     };

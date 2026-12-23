@@ -11,10 +11,10 @@ use runtime_core::accessibility::Role;
 use runtime_core::animation::{AnimProp, AnimatedValue, TweenTo};
 use runtime_core::{
     component, icon, reduce_motion, ui, untrack, Element, IconData, KeyboardKind, Reactive, Ref, Signal, StyleRules,
-    TouchPhase, TouchResponse, ViewHandle,
+    TouchResponse, ViewHandle,
 };
 
-use crate::controls::{modal_close_button, on_enter};
+use crate::controls::{modal_close_button, on_enter, CloseLayer};
 use crate::icon_button::Press;
 use crate::style_helpers::{px, text_field_style};
 pub use crate::styles::DialogCardSize as DialogSize;
@@ -60,6 +60,7 @@ pub fn Dialog(
     let has_foot = !actions.is_empty();
     ui! {
         view(style = DialogLayer(), test_id = test_id) {
+            CloseLayer(on_press = beside)
             view(style = DialogCard().size(size)) {
                 view(style = DialogHead()) {
                     text(style = DialogTitle()) { title }
@@ -81,12 +82,6 @@ pub fn Dialog(
                 .on_touch(|_| TouchResponse::CONSUMED)
         }
             .bind(layer)
-            .on_touch(move |ev| {
-                if ev.phase == TouchPhase::Ended {
-                    beside.run();
-                }
-                TouchResponse::CONSUMED
-            })
     }
 }
 
