@@ -1181,6 +1181,14 @@ pub async fn leave_voice(channel_id: i64) -> Result<LeaveVoiceResult, String> {
         .map_err(|e| crate::errors::friendly(&e))
 }
 
+/// End this tab's call for an account that signs out, and forget what it set
+/// for the people in it. The server hears of it by the live connection, which
+/// closes too.
+pub fn end_calls() {
+    idea_chat::impl_voice::let_go();
+    call_media::end();
+}
+
 /// What this tab sends into its call, and whether it plays what comes in.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct VoiceFlags {

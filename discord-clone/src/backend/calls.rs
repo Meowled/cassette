@@ -440,6 +440,16 @@ pub(crate) fn set_user_mute(_channel_id: i64, user_id: i64, on: bool) {
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 pub(crate) fn set_user_mute(_channel_id: i64, _user_id: i64, _on: bool) {}
 
+/// Forget everybody's volume and mute.
+#[cfg(any(target_arch = "wasm32", target_os = "android"))]
+pub(crate) fn forget_volumes() {
+    VOLUMES.with(|v| v.borrow_mut().clear());
+    MUTED.with(|m| m.borrow_mut().clear());
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+pub(crate) fn forget_volumes() {}
+
 /// This tab's remembered slider position for `user_id` (1.0 = as sent).
 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
 pub(crate) fn get_user_volume(_channel_id: i64, user_id: i64) -> f32 {

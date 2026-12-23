@@ -978,6 +978,7 @@ fn keepalive_tick(tx: SocketSender<Up>, status: Signal<SocketStatus>, alive: Sco
 /// `WsServerMsg` the Cassette socket carries. The session bearer/cookie
 /// authenticates `live_ticket` itself; the ticket rides the URL because a
 /// native WebSocket open carries no headers.
+/// The connection ends with the scope that opens it (see [`end`]).
 // The socket authenticates itself with `live_ticket`, so the caller's bearer
 // is not carried here.
 pub(crate) fn connect(_token: String) -> GatewayHandle {
@@ -985,6 +986,7 @@ pub(crate) fn connect(_token: String) -> GatewayHandle {
     let status: Signal<SocketStatus> = signal(SocketStatus::Connecting);
     let sender: Signal<Option<SocketSender<Up>>> = signal(None);
     let alive = ScopeAlive::current();
+    runtime_core::on_scope_drop(end);
     driver::spawn_detached(async move {
         match run_once(0, incoming, status, sender, alive.clone()).await {
             Why::Stopped => {}
@@ -992,6 +994,14 @@ pub(crate) fn connect(_token: String) -> GatewayHandle {
         }
     });
     GatewayHandle { incoming, status, sender }
+}
+
+/// The account has signed out. Without its connection the server takes it out of
+/// its call and shows it offline. What it could see is forgotten here.
+fn end() {
+    close_line();
+    drop_state();
+    reactors().lock().unwrap_or_else(|p| p.into_inner()).clear();
 }
 
 /// Delay before the next attempt, given `failures` failed attempts so far:
@@ -1030,8 +1040,14 @@ fn retry(incoming: Signal<Option<WsServerMsg>>, status: Signal<SocketStatus>, se
 }
 
 thread_local! {
-    /// The connection that was opened last, for [`ask_again`].
+    /// The connection that was opened last, for [`close_line`].
     static LINE: std::cell::RefCell<Option<SocketSender<Up>>> = const { std::cell::RefCell::new(None) };
+}
+
+fn close_line() {
+    if let Some(line) = LINE.take() {
+        line.close();
+    }
 }
 
 /// Close the live connection, so that the next one asks for a new ticket. The
@@ -1040,9 +1056,7 @@ thread_local! {
 /// screen. A call that was only sent with the old session while a new password
 /// brought a new one gets a ticket, and the app goes on.
 pub(super) fn ask_again() {
-    if let Some(line) = LINE.take() {
-        line.close();
-    }
+    close_line();
 }
 
 /// Whether the server refused with "signed out": the answer arrives as a refusal at HTTP 200 (decoded to its message) or, from the

@@ -95,14 +95,14 @@ pub fn people_changed() {
     }
 }
 
-/// The message list's revision signal, bumped whenever roles change.
+/// Start with no server (once, from `app_shell`: someone else may have signed
+/// in). `rev` is the message list's revision signal, bumped whenever roles
+/// change.
 pub fn install(rev: Signal<u32>) {
     let perms_rev = runtime_core::signal(0u32);
     let people_rev = runtime_core::signal(0u32);
     with(|c| {
-        c.rev = Some(rev);
-        c.perms_rev = Some(perms_rev);
-        c.people_rev = Some(people_rev);
+        *c = Ctx { rev: Some(rev), perms_rev: Some(perms_rev), people_rev: Some(people_rev), ..Default::default() };
     });
 }
 

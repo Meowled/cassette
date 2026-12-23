@@ -33,12 +33,16 @@ fn forget(channel_id: i64) {
     });
 }
 
+fn forget_all() {
+    for channel in CHANNELS.with(|c| c.take()) {
+        crate::backend::video_feeds::drop_channel(channel);
+    }
+}
+
 /// Point this tab's media at `ticket` for `channel_id`, in place of whatever
 /// call it holds.
 pub(crate) async fn connect(channel_id: i64, ticket: &CallTicket) -> Result<(), String> {
-    for before in CHANNELS.with(|c| c.take()) {
-        crate::backend::video_feeds::drop_channel(before);
-    }
+    forget_all();
     match ticket {
         CallTicket::IdeaChat { relay, grant } => {
             calls::connect(channel_id, relay.clone(), grant.clone()).await?;
@@ -58,6 +62,13 @@ pub(crate) async fn disconnect(channel_id: i64) -> bool {
     forget(channel_id);
     crate::backend::video_feeds::drop_channel(channel_id);
     calls::disconnect(channel_id).await
+}
+
+/// Drop the call this tab holds, if any, and how loud it plays whom.
+pub(crate) fn end() {
+    forget_all();
+    calls::hang_up();
+    calls::forget_volumes();
 }
 
 /// Whether the call in `channel_id` is connected.

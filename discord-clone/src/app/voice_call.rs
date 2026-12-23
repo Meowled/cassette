@@ -137,8 +137,10 @@ pub(super) fn heard_rosters(s: &ShellState, take_over: impl FnOnce(&mut HashMap<
 }
 
 /// While this tab is in a call, ask it who is speaking, which videos there are
-/// and whether it still holds. The shell calls this once.
+/// and whether it still holds. The shell calls this once, and the call ends with
+/// it.
 pub(super) fn follow(s: &ShellState) {
+    runtime_core::on_scope_drop(crate::backend::end_calls);
     let s = s.clone();
     runtime_core::effect!({
         let joined = s.joined_voice.get();

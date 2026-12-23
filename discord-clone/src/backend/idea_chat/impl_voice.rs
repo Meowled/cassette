@@ -132,6 +132,13 @@ fn give_up_join() {
     LATEST_JOIN.lock().unwrap().1 = false;
 }
 
+/// Forget the call this tab is in, or on its way into.
+pub(crate) fn let_go() {
+    give_up_join();
+    clear_pinned_cert_hash();
+    set_media_error(None);
+}
+
 /// What became of a join while it waited for an answer.
 #[derive(Debug, PartialEq)]
 enum Standing {
@@ -221,12 +228,10 @@ impl CallApi for IdeaChatBackend {
         // already out posts nothing.
         let world = live::snapshot();
         let was_in = was_in_of(call_channel_of(&world), channel_id);
-        give_up_join();
+        let_go();
         // The microphone goes off with the press, not when the relay has
         // heard of it, which it never does once the link is lost.
         crate::backend::call_media::disconnect(channel_id).await;
-        clear_pinned_cert_hash();
-        set_media_error(None);
         if !was_in {
             return Ok(LeaveVoiceResult { was_in });
         }
