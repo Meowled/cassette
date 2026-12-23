@@ -28,7 +28,7 @@ use crate::emoji_autocomplete::{matching, EmojiSuggestion};
 use crate::emoji_data;
 use crate::hint::{Hint, HintPlace};
 use crate::icon_button::{IconButton, IconButtonSize};
-use crate::picker_card::{card_width, PickerCard, PickerTitle};
+use crate::picker_card::{list_width, PickerCard, PickerTitle};
 use crate::style_helpers::px;
 use crate::styles::{
     EmojiCellBox, EmojiCellBoxMarked, EmojiLines, EmojiPane, EmojiPinned, EmojiRail, PickerBody, PickerFoot,
@@ -45,9 +45,6 @@ const LINE_PX: f32 = EMOJI_CELL_PX + GAP_PX;
 /// The size of an emoji in its cell, and in the line under the list.
 const FACE_PX: f32 = 34.0;
 const FOOT_FACE_PX: f32 = 28.0;
-/// What the card's edges and the scrollbar take from its width.
-const EDGES_PX: f32 = 2.0;
-const SCROLLBAR_PX: f32 = 10.0;
 /// As much of the list as is drawn above and below what is in view, in heights
 /// of the list.
 const OVERSCAN: f32 = 0.5;
@@ -199,7 +196,7 @@ pub fn EmojiPicker(
     let sections = memo(move || sections(&recent, own.get()));
     let names = memo(move || sections.with(|sections| sections.iter().map(|(name, _)| *name).collect::<Vec<_>>()));
 
-    let (columns, gap) = columns(card_width() - EDGES_PX - EMOJI_RAIL_PX - PICKER_EDGE_PX - SCROLLBAR_PX);
+    let (columns, gap) = columns(list_width() - EMOJI_RAIL_PX - PICKER_EDGE_PX);
     let lines = memo(move || {
         if searching.get() {
             own.with(|own| lines_for(&query.get(), own, columns))

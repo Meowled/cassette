@@ -2350,7 +2350,7 @@ stylesheet! {
 
 /// The card of a picker: the space around its search field, and from its edge
 /// to what there is to pick.
-const PICKER_PAD: f32 = 12.0;
+pub const PICKER_PAD_PX: f32 = 12.0;
 pub const PICKER_EDGE_PX: f32 = 8.0;
 /// The height of the title of a section.
 pub const PICKER_TITLE_PX: f32 = 32.0;
@@ -2361,7 +2361,7 @@ stylesheet! {
     pub PickerSearch<()> {
         base(_t) {
             flex_shrink: 0.0,
-            padding: PICKER_PAD,
+            padding: PICKER_PAD_PX,
         }
     }
 }
@@ -2383,7 +2383,7 @@ stylesheet! {
             height: PICKER_TITLE_PX,
             flex_shrink: 0.0,
             justify_content: JustifyContent::Center,
-            padding_horizontal: PICKER_PAD,
+            padding_horizontal: PICKER_PAD_PX,
             background: col(theme::BG_SECONDARY),
         }
     }
@@ -2410,7 +2410,7 @@ stylesheet! {
             flex_shrink: 0.0,
             align_items: AlignItems::Center,
             gap: PICK_GAP,
-            padding_horizontal: PICKER_PAD,
+            padding_horizontal: PICKER_PAD_PX,
             background: col(theme::BG_USER_PANEL),
         }
     }
@@ -2505,6 +2505,142 @@ stylesheet! {
         }
         state hovered(_t) { background: col(theme::BG_SELECTED) }
         state pressed(_t) { transform: vec![Transform::Scale(0.9)] }
+    }
+}
+
+/// Between two GIFs, and the ring around the one under the pointer.
+pub const GIF_GAP_PX: f32 = 8.0;
+const GIF_RING_PX: f32 = 2.0;
+const GIF_CREDIT_TEXT_PX: f32 = 11.0;
+
+stylesheet! {
+    pub GifList<()> {
+        base(_t) {
+            flex_shrink: 0.0,
+            gap: GIF_GAP_PX,
+            padding_horizontal: PICKER_PAD_PX,
+            padding_bottom: PICKER_PAD_PX,
+        }
+    }
+}
+
+stylesheet! {
+    pub GifColumns<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::FlexStart,
+            gap: GIF_GAP_PX,
+        }
+    }
+}
+
+stylesheet! {
+    pub GifColumn<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_basis: 0.0,
+            min_width: 0.0,
+            gap: GIF_GAP_PX,
+        }
+    }
+}
+
+stylesheet! {
+    /// A GIF, grey until its picture is there. The ring has the colour of the
+    /// card until the pointer is over it.
+    pub GifTileBox<()> {
+        base(_t) {
+            position: Position::Absolute,
+            left: 0.0,
+            top: 0.0,
+            width: Length::pct(100.0),
+            height: Length::pct(100.0),
+            overflow: Overflow::Hidden,
+            border_width: GIF_RING_PX,
+            border_color: col(theme::BG_SECONDARY),
+            border_radius: 6.0,
+            background: col(theme::BG_SELECTED),
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        state hovered(_t) { border_color: col(theme::ACCENT) }
+        state pressed(_t) { transform: vec![Transform::Scale(0.97)] }
+    }
+}
+
+stylesheet! {
+    pub GifTilePicture<()> {
+        base(_t) {
+            width: Length::pct(100.0),
+            height: Length::pct(100.0),
+            object_fit: ObjectFit::Cover,
+        }
+    }
+}
+
+stylesheet! {
+    pub GifCredit<()> {
+        base(_t) {
+            height: 28.0,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            background: col(theme::BG_USER_PANEL),
+        }
+    }
+}
+
+stylesheet! {
+    pub GifCreditText<()> {
+        base(_t) {
+            font_size: GIF_CREDIT_TEXT_PX,
+            color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
+/// The size of a sticker in the picker.
+pub const STICKER_FACE_PX: f32 = 80.0;
+
+stylesheet! {
+    /// The stickers of one server, under its name.
+    pub StickerGroup<()> {
+        base(_t) {
+            flex_shrink: 0.0,
+            padding_bottom: PICKER_EDGE_PX,
+        }
+    }
+}
+
+stylesheet! {
+    pub StickerGrid<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
+            gap: 4.0,
+            padding_horizontal: PICKER_EDGE_PX,
+        }
+    }
+}
+
+stylesheet! {
+    pub StickerTileBox<()> {
+        base(_t) {
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            padding: 6.0,
+            border_radius: 6.0,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        variant marked {
+            #[default]
+            no(_t) {}
+            yes(_t) { background: col(theme::BG_SELECTED) }
+        }
+        state hovered(_t) { background: col(theme::BG_SELECTED) }
+        state pressed(_t) { transform: vec![Transform::Scale(0.97)] }
     }
 }
 
@@ -3779,6 +3915,9 @@ stylesheet! {
                 bottom: 0.0,
                 justify_content: JustifyContent::FlexEnd,
                 padding_bottom: 12.0,
+            }
+            card(_t) {
+                padding_horizontal: PICKER_PAD_PX,
             }
         }
     }

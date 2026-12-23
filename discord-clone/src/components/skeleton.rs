@@ -11,7 +11,7 @@ use runtime_core::{component, reduce_motion, ui, untrack, Element, Ref, StyleRul
 use crate::app::mobile;
 use crate::style_helpers::{col, pct, px, rounded};
 use crate::styles::{
-    FriendRule, SkeletonBars, SkeletonGroup, SkeletonGroupFit, SkeletonHeading, SkeletonHeadingOver, SkeletonInset,
+    FriendRule, GifColumn, GifColumns, SkeletonBars, SkeletonGroup, SkeletonGroupFit, SkeletonHeading, SkeletonHeadingOver, SkeletonInset,
     SkeletonRow, SkeletonRowOf, SkeletonServer,
 };
 use crate::theme;
@@ -57,6 +57,8 @@ pub enum SkeletonKind {
     Members,
     /// A channel's pinned messages.
     Pins,
+    /// The two columns of the GIF picker.
+    Gifs,
 }
 
 impl SkeletonKind {
@@ -70,6 +72,7 @@ impl SkeletonKind {
             SkeletonKind::Friends => "Loading friends",
             SkeletonKind::Members => "Loading members",
             SkeletonKind::Pins => "Loading pinned messages",
+            SkeletonKind::Gifs => "Loading GIFs",
         }
     }
 
@@ -77,6 +80,7 @@ impl SkeletonKind {
         match self {
             SkeletonKind::Servers => SkeletonGroupFit::Rail,
             SkeletonKind::Messages => SkeletonGroupFit::Pane,
+            SkeletonKind::Gifs => SkeletonGroupFit::Card,
             _ => SkeletonGroupFit::List,
         }
     }
@@ -127,6 +131,12 @@ impl SkeletonKind {
                     ui! { Row(of = SkeletonRowOf::Pin, picture = 32.0, lines = lines) }
                 })
                 .collect(),
+            SkeletonKind::Gifs => vec![ui! {
+                view(style = GifColumns()) {
+                    Tiles(heights = [128.0, 176.0, 112.0])
+                    Tiles(heights = [168.0, 104.0, 144.0])
+                }
+            }],
             SkeletonKind::Members => std::iter::once(ui! { Heading(over = SkeletonHeadingOver::Members, width = 72.0) })
                 .chain(names(9, SkeletonRowOf::Member, 32.0))
                 .collect(),
@@ -178,6 +188,18 @@ fn Bar(#[prop(static)] width: f32, #[prop(static)] height: f32) -> Element {
             ..rounded(height / 2.0)
         }) {}
     }
+}
+
+/// A column of pictures, as wide as the room there is.
+#[component]
+fn Tiles(#[prop(static)] heights: [f32; 3]) -> Element {
+    let tiles: Vec<Element> = heights
+        // idealyst-lint-disable-next-line prefer-keyed-list -- shapes never change places
+        .map(|height| ui! {
+            view(style = StyleRules { height: Some(px(height)), background: Some(col(theme::BG_SELECTED)), ..rounded(6.0) }) {}
+        })
+        .into();
+    ui! { view(style = GifColumn()) { tiles } }
 }
 
 /// The line over a part of a list.

@@ -13,9 +13,18 @@ use crate::theme;
 pub const CARD_W: f32 = 420.0;
 pub const CARD_H: f32 = 440.0;
 
+/// The line around the card, and the scrollbar of a list in it.
+const EDGE_PX: f32 = 1.0;
+const SCROLLBAR_PX: f32 = 10.0;
+
 /// The card's width: a phone's window is narrower than the card.
 pub fn card_width() -> f32 {
     mobile::fit_width(CARD_W)
+}
+
+/// What a list that is as wide as the card has for its content.
+pub fn list_width() -> f32 {
+    card_width() - 2.0 * EDGE_PX - SCROLLBAR_PX
 }
 
 /// `children` under a field for `query`. Enter in the field runs `on_enter`.
