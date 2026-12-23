@@ -51,7 +51,7 @@ enum Note {
         open: Press,
     },
     /// What you just did worked.
-    Done(&'static str),
+    Done(String),
     /// What you just did failed, and why.
     Failed(String),
 }
@@ -113,8 +113,8 @@ pub(crate) fn message(author: &str, place: Option<String>, text: String, open: P
 }
 
 /// Confirm something that leaves no other trace on the screen.
-pub(crate) fn done(text: &'static str) {
-    raise(Note::Done(text));
+pub(crate) fn done(text: impl Into<String>) {
+    raise(Note::Done(text.into()));
 }
 
 /// Say that something failed, and why.
@@ -198,7 +198,7 @@ fn ToastCard(#[prop(required)] toast: Toast) -> Element {
             .into_element();
             (ToastBoxKind::Message, body)
         }
-        Note::Done(text) => (ToastBoxKind::Note, note(CHECK, theme::SUCCESS, text.to_string())),
+        Note::Done(text) => (ToastBoxKind::Note, note(CHECK, theme::SUCCESS, text)),
         Note::Failed(text) => (ToastBoxKind::Note, note(CIRCLE_ALERT, theme::DANGER, text)),
     };
     ui! {
@@ -242,10 +242,10 @@ mod tests {
     fn a_new_toast_goes_last_and_pushes_out_the_oldest() {
         let mut list = Vec::new();
         for id in 1..=MOST as u64 {
-            list = joined_by(list, Toast { id, note: Note::Done("Copied") });
+            list = joined_by(list, Toast { id, note: Note::Done("Copied".to_string()) });
         }
         assert_eq!(ids(&list), [1, 2, 3]);
-        list = joined_by(list, Toast { id: 4, note: Note::Done("Copied") });
+        list = joined_by(list, Toast { id: 4, note: Note::Done("Copied".to_string()) });
         assert_eq!(ids(&list), [2, 3, 4]);
     }
 }

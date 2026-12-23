@@ -16,7 +16,7 @@ pub(super) struct OverlaysParts {
 
 pub(super) fn build(s: &ShellState) -> OverlaysParts {
     let ShellState { active_live_server, authed, blocked_users,
-        friends_entry, friends_open, friends_snap, friends_tab, gateway, live_dm_active, live_dm_messages, live_dm_mode, live_dm_revision, live_dms, live_invite_code, live_invite_error, live_invite_mode, live_members, live_presence, live_presence_rev, live_revision, notif_level, notif_mode, on_dm_message, profile_mode, shortcuts_mode, user_popup, user_profile, .. } = s.clone();
+        friends_entry, friends_open, friends_snap, friends_tab, gateway, live_dm_active, live_dm_messages, live_dm_mode, live_dm_revision, live_dms, live_invite_code, live_invite_error, live_invite_mode, live_members, live_presence, live_presence_rev, live_revision, notif_level, notif_mode, on_dm_message, profile_mode, shortcuts_mode, .. } = s.clone();
 
     // The DM screen's left column ends with the same profile bar the server
     // sidebar shows (Discord convention). Built here because `user_panel`
@@ -145,13 +145,7 @@ pub(super) fn build(s: &ShellState) -> OverlaysParts {
     // pill in the header flips `live_dm_mode` back off to close it.
     // The friends page: a factory (`Element` is not `Clone`) the DM screen's
     // main area calls while `friends_open` is on.
-    let popup = user_popups::UserPopupCtx {
-        popup: user_popup,
-        profile: user_profile,
-        server: active_live_server,
-        blocked: blocked_users,
-        live_rev: live_revision,
-    };
+    let popup = user_popups::UserPopupCtx::of(s);
     let friends = Friends {
         rows: friends_snap,
         tab: friends_tab,

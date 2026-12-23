@@ -61,7 +61,6 @@ pub(super) struct ShellState {
     pub(super) stage_shown: Memo<Option<i64>>,
     pub(super) share_watch: Signal<Vec<i64>>,
     pub(super) live_attachments: Rc<RefCell<HashMap<i64, Vec<discord_server::server_settings::MessageAttachment>>>>,
-    pub(super) live_ban_confirm: Signal<Option<i64>>,
     pub(super) live_chan_menu: Signal<Option<i64>>,
     pub(super) live_channels: Signal<Vec<crate::servers::ChannelSummary>>,
     pub(super) live_delete_confirm: Signal<Option<i64>>,
@@ -75,9 +74,6 @@ pub(super) struct ShellState {
     pub(super) live_invite_code: Signal<Option<String>>,
     pub(super) live_invite_error: Signal<String>,
     pub(super) live_invite_mode: Signal<bool>,
-    pub(super) live_kick_confirm: Signal<Option<i64>>,
-    pub(super) live_member_error: Signal<String>,
-    pub(super) live_member_menu: Signal<Option<i64>>,
     pub(super) live_members: Signal<Vec<crate::moderation::MemberInfo>>,
     pub(super) live_mention_rev: Signal<u32>,
     pub(super) live_mentioned: Rc<RefCell<HashMap<i64, i64>>>,
@@ -86,8 +82,6 @@ pub(super) struct ShellState {
     pub(super) live_presence_rev: Signal<u32>,
     pub(super) live_revision: Signal<u32>,
     pub(super) live_servers: Signal<Vec<crate::servers::ServerSummary>>,
-    pub(super) live_timeout_confirm: Signal<Option<i64>>,
-    pub(super) live_timeout_duration: Signal<i64>,
     pub(super) live_unread: Rc<RefCell<HashMap<i64, (i64, i64)>>>,
     pub(super) live_unread_rev: Signal<u32>,
     pub(super) load_busy: Signal<bool>,
@@ -154,12 +148,14 @@ pub(super) struct ShellState {
     pub(super) server_menu_open: Signal<bool>,
     pub(super) gif_open: Signal<bool>,
     pub(super) search_results: Signal<Option<discord_server::search::SearchResults>>,
+    /// The server in front of the user, `None` while the direct messages are.
+    pub(super) server_in_front: Memo<Option<i64>>,
     pub(super) msg_menu: Signal<Option<MessageKey>>,
     pub(super) members_pref: Signal<Option<bool>>,
 }
 
-/// Enter live mode on server `sid`: select it, clear channel + moderation
-/// state left over from a previously live server, then pull its channels
+/// Enter live mode on server `sid`: select it, clear the channel state left
+/// over from a previously live server, then pull its channels
 /// (selecting `land_on`, or the first text channel when that is `None`),
 /// roster and unread counts in one spawn anchored on the app shell, so every
 /// write lands in the callback rather than across an await. Shared by the
@@ -176,10 +172,6 @@ pub(super) fn enter_live_server(
     s.live_dm_mode.set(false);
     s.active_live_server.set(Some(sid));
     s.active_live_channel.set(None);
-    s.live_kick_confirm.set(None);
-    s.live_ban_confirm.set(None);
-    s.live_timeout_confirm.set(None);
-    s.live_member_error.set(String::new());
     s.live_members.set(Vec::new());
 
     let gw = s.gateway;

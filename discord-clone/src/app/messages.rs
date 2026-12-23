@@ -53,7 +53,7 @@ fn members_button(members_pref: Signal<Option<bool>>, size: IconButtonSize) -> E
 }
 
 pub(super) fn build(s: &ShellState) -> MessagesParts {
-    let ShellState { active_live_channel, active_live_server, blocked_users, gateway, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_invite_mode, live_messages, live_servers, live_presence_rev, live_revision, load_busy, member_panel_width, members_pref, picker, pinned_count, pinned_error, pinned_messages, pinned_panel_open, pinned_revision, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, user_popup, user_profile, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, blocked_users, gateway, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_invite_mode, live_messages, live_servers, live_presence_rev, live_revision, load_busy, member_panel_width, members_pref, picker, pinned_count, pinned_error, pinned_messages, pinned_panel_open, pinned_revision, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, .. } = s.clone();
     // --- main view -------------------------------------------------------
     let header_style = StyleRules {
         // At least as tall as the sidebar's header; the phone's two-line title
@@ -327,13 +327,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
     // data; the keyed `for` renders it. A row's key hashes everything it
     // shows, so a new message, an edit or a reaction rebuilds only the rows
     // it touches and every other row keeps its nodes.
-    let popup_ctx = user_popups::UserPopupCtx {
-        popup: user_popup,
-        profile: user_profile,
-        server: active_live_server,
-        blocked: blocked_users,
-        live_rev: live_revision,
-    };
+    let popup_ctx = user_popups::UserPopupCtx::of(s);
     crate::mentions::set_open_user(Rc::new(move |uid, x, y| popup_ctx.open(uid, x, y, false)));
     crate::mentions::set_open_user_menu(Rc::new(move |uid, x, y| popup_ctx.open(uid, x, y, true)));
     let reactions_read = reactions.clone();

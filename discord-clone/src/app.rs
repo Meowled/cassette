@@ -58,7 +58,6 @@ use runtime_shared::time::local_offset_minutes;
 
 use crate::data::Status;
 
-use crate::timeout_duration_picker::TimeoutDurationPicker;
 use crate::verified_badge::VerifiedBadge;
 use crate::connection_bar::ConnectionBar;
 use crate::friends_view::FriendsEntry;
@@ -482,6 +481,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     crate::channel_permissions::install();
     crate::notif_prefs::install();
     crate::notif_menu::install();
+    crate::moderation::install();
     crate::toast::install();
     drafts::install();
     crate::avatar_crop::install();
@@ -744,37 +744,9 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // (the clones share the same `RefCell` — that's the point).
     let rail_unread: Rc<RefCell<HashMap<i64, (i64, i64)>>> = live_unread.clone();
 
-    // Live member-roster state for the moderation panel (LIVE mode only). The
-    // roster is fetched via the new backend `list_members` endpoint when a live
-    // server is selected (see the rail on_touch below) and re-fetched after a
-    // successful kick/role-change. `live_kick_confirm` is the two-step inline
-    // confirm for a kick: None = no pending kick, Some(user_id) = "are you
-    // sure?" is shown for that member's row. `live_member_error` surfaces a
-    // backend authorization error (e.g. "you need moderator privileges") as
-    // inline text rather than a modal.
+    // The members of the open server. Fetched when a server is entered and
+    // again whenever somebody joins, leaves or gets another role.
     let live_members: Signal<Vec<crate::moderation::MemberInfo>> = signal(Vec::new());
-    let live_kick_confirm: Signal<Option<i64>> = signal(None);
-    // The two-step inline confirm for a ban (the ban is the more severe
-    // action, so it gets its own confirm rather than sharing the kick one —
-    // a mis-tap that confirms a ban is harder to undo than a mis-tap kick).
-    let live_ban_confirm: Signal<Option<i64>> = signal(None);
-    // The two-step inline confirm for a timeout: None = no pending timeout,
-    // Some(user_id) = "Timeout? [Yes/No]" is shown for that member's row. A
-    // timeout silences a member from posting for `live_timeout_duration`
-    // without removing their membership (the milder of the three severities).
-    let live_timeout_confirm: Signal<Option<i64>> = signal(None);
-    // The chosen timeout duration in seconds, shared with the duration picker
-    // the confirm branch renders. Defaults to 60s (the picker's first option)
-    // so a bare Timeout tap still has a sensible duration. The picker writes
-    // to this signal as the user taps an option; the confirm's "Yes" reads it.
-    let live_timeout_duration: Signal<i64> = signal(60);
-    let live_member_error: Signal<String> = signal(String::new());
-    // Which member row's Kick/Ban/Timeout popup menu is currently open
-    // (`Some(user_id)` = that member's menu; `None` = closed). A member-row
-    // tap sets it; a menu entry arms the per-action confirm signal above and
-    // clears this. Part of the member panel's `switch` key so the portal
-    // mounts/unmounts on tap.
-    let live_member_menu: Signal<Option<i64>> = signal(None);
     // Which channel row's management menu (Rename / Delete) is currently open
     // (`Some(channel_id)`; `None` = closed). A gear tap on a hovered channel
     // row sets it; the gear itself renders ONLY while the row is hovered and
@@ -839,10 +811,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         let alc = active_live_channel.clone();
         let lch = live_channels.clone();
         let lmbrs = live_members.clone();
-        let lmbr_err = live_member_error.clone();
-        let lkick = live_kick_confirm.clone();
-        let lbcm = live_ban_confirm.clone();
-        let ltcm = live_timeout_confirm.clone();
         let jv_restore = joined_voice.clone();
         let lunread = rail_unread.clone();
         let lunread_rev = live_unread_rev.clone();
@@ -939,10 +907,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
                         }
                     }
                 }
-                lkick.set(None);
-                lbcm.set(None);
-                ltcm.set(None);
-                lmbr_err.set(String::new());
                 lmbrs.set(Vec::new());
                 if let Ok(channels) = channels {
                     let first = channels
@@ -1265,6 +1229,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
         server_menu_open: server_menu_open.clone(),
         gif_open: gif_open.clone(),
         search_results: search_results.clone(),
+        server_in_front: memo(move || active_live_server.get().filter(|_| !live_dm_mode.get())),
         members_pref: members_pref.clone(),
         msg_menu: msg_menu.clone(),
         revealed_blocked: revealed_blocked.clone(),
@@ -1327,7 +1292,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         stage_shown,
         share_watch: share_watch.clone(),
         live_attachments: live_attachments.clone(),
-        live_ban_confirm: live_ban_confirm.clone(),
         live_chan_menu: live_chan_menu.clone(),
         live_channels: live_channels.clone(),
         live_delete_confirm: live_delete_confirm.clone(),
@@ -1341,9 +1305,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         live_invite_code: live_invite_code.clone(),
         live_invite_error: live_invite_error.clone(),
         live_invite_mode: live_invite_mode.clone(),
-        live_kick_confirm: live_kick_confirm.clone(),
-        live_member_error: live_member_error.clone(),
-        live_member_menu: live_member_menu.clone(),
         live_members: live_members.clone(),
         live_mention_rev: live_mention_rev.clone(),
         live_mentioned: live_mentioned.clone(),
@@ -1352,8 +1313,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         live_presence_rev: live_presence_rev.clone(),
         live_revision: live_revision.clone(),
         live_servers: live_servers.clone(),
-        live_timeout_confirm: live_timeout_confirm.clone(),
-        live_timeout_duration: live_timeout_duration.clone(),
         live_unread: live_unread.clone(),
         live_unread_rev: live_unread_rev.clone(),
         load_busy: load_busy.clone(),
@@ -1412,6 +1371,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let modals::ModalsParts { join_el, create_el, cc_el, rc_el, dc_el, invite_el, ss_el, viewer_el, dialog_el } = modals::build(&s);
     let channel_perms_el = crate::channel_permissions::dialog();
     let notif_menu_el = crate::notif_menu::dialog();
+    let moderation_el = crate::moderation::dialog();
     let avatar_crop_el = crate::avatar_crop::dialog();
     let user_popups::UserPopupsParts { user_popup_el } = user_popups::build(&s);
     let sidebar::SidebarParts { sidebar } = sidebar::build(&s);
@@ -1590,6 +1550,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
             dialog_el
             channel_perms_el
             notif_menu_el
+            moderation_el
             avatar_crop_el
             // Reaction picker (mock, session-local): full-window emoji grid,
             // painted last so it covers everything while open (collapses to

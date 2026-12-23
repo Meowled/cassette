@@ -10,6 +10,7 @@
 
 use crate::card_head::CardHead;
 use crate::menu::MenuItem;
+use crate::moderation::{Act, Case};
 use crate::styles::CardScroll;
 use crate::text_button::{ButtonKind, TextButton};
 use crate::theme;
@@ -38,14 +39,26 @@ impl UserPopup {
 /// The handles a user press needs, all `Copy`.
 #[derive(Clone, Copy)]
 pub(crate) struct UserPopupCtx {
-    pub(crate) popup: Signal<Option<UserPopup>>,
-    pub(crate) profile: Signal<Option<UserProfile>>,
-    pub(crate) server: Signal<Option<i64>>,
-    pub(crate) blocked: Signal<Vec<crate::blocks::BlockedUser>>,
-    pub(crate) live_rev: Signal<u32>,
+    popup: Signal<Option<UserPopup>>,
+    profile: Signal<Option<UserProfile>>,
+    /// The server in front: the popup shows the person's roles in it, and what
+    /// a moderator can do to them there.
+    server: Memo<Option<i64>>,
+    blocked: Signal<Vec<crate::blocks::BlockedUser>>,
+    live_rev: Signal<u32>,
 }
 
 impl UserPopupCtx {
+    pub(super) fn of(s: &ShellState) -> Self {
+        UserPopupCtx {
+            popup: s.user_popup,
+            profile: s.user_profile,
+            server: s.server_in_front,
+            blocked: s.blocked_users,
+            live_rev: s.live_revision,
+        }
+    }
+
     /// Open the card (or, with `menu`, the context menu) for `user_id` at
     /// window position (`x`, `y`), and fetch the profile it shows.
     pub(crate) fn open(self, user_id: i64, x: f32, y: f32, menu: bool) {
@@ -134,17 +147,8 @@ pub(super) struct UserPopupsParts {
 }
 
 pub(super) fn build(s: &ShellState) -> UserPopupsParts {
-    let ShellState {
-        active_live_server, composer, live_ban_confirm, live_kick_confirm, live_members, live_timeout_confirm,
-        on_dm_message: open_dm, profile_mode, user_popup, user_profile, blocked_users, live_revision, ..
-    } = s.clone();
-    let ctx = UserPopupCtx {
-        popup: user_popup,
-        profile: user_profile,
-        server: active_live_server,
-        blocked: blocked_users,
-        live_rev: live_revision,
-    };
+    let ShellState { composer, on_dm_message: open_dm, profile_mode, user_popup, user_profile, .. } = s.clone();
+    let ctx = UserPopupCtx::of(s);
     // Rebuilding a card starts its decoration and its effect over, so the key
     // holds what the popup shows and nothing that moves for other reasons (a
     // new message, someone coming online: the dot on the card reads that by
@@ -163,10 +167,7 @@ pub(super) fn build(s: &ShellState) -> UserPopupsParts {
             };
             let body = match popup {
                 UserPopup::Card { x, y, .. } => profile_card(profile, x, y, ctx, open_dm.clone(), profile_mode, presence_role.clone()),
-                UserPopup::Menu { user_id, x, y } => user_menu(
-                    user_id, profile, x, y, ctx, open_dm.clone(), composer, live_members,
-                    live_kick_confirm, live_ban_confirm, live_timeout_confirm,
-                ),
+                UserPopup::Menu { user_id, x, y } => user_menu(user_id, profile, x, y, ctx, open_dm.clone(), composer),
             };
             ui! {
                 view(style = StyleRules {
@@ -460,7 +461,6 @@ fn block_action(block: bool, user_id: i64, ctx: UserPopupCtx) {
 
 const MENU_W: f32 = 220.0;
 
-#[allow(clippy::too_many_arguments)]
 fn user_menu(
     user_id: i64,
     profile: Option<UserProfile>,
@@ -469,10 +469,6 @@ fn user_menu(
     ctx: UserPopupCtx,
     open_dm: Rc<dyn Fn(i64)>,
     composer: Signal<String>,
-    members: Signal<Vec<crate::moderation::MemberInfo>>,
-    kick: Signal<Option<i64>>,
-    ban: Signal<Option<i64>>,
-    timeout: Signal<Option<i64>>,
 ) -> Element {
     // (label, red, action); `None` is a divider.
     let mut items: Vec<Option<(String, bool, Rc<dyn Fn()>)>> = Vec::new();
@@ -519,23 +515,24 @@ fn user_menu(
         // Moderation, for someone holding the permission and acting on a
         // member ranked below them (the backend enforces the same rules).
         use discord_server::permissions::Permissions as P;
-        let in_roster = members.get().iter().any(|m| m.user_id == user_id);
-        if in_roster && crate::mentions::my_rank().outranks(crate::mentions::rank_of(user_id)) {
-            items.push(None);
-            let before = items.len();
+        let is_member = crate::mentions::username_of(user_id).is_some();
+        let server = ctx.server.get().filter(|_| is_member && crate::mentions::my_rank().outranks(crate::mentions::rank_of(user_id)));
+        if let Some(server_id) = server {
             let shown = crate::auth::shown_name(&p.username);
-            if crate::mentions::can(P::KICK_MEMBERS) {
-                items.push(Some((format!("Kick {shown}"), true, Rc::new(move || { kick.set(Some(user_id)); close(); }))));
+            let allowed = [(Act::Kick, P::KICK_MEMBERS), (Act::TimeOut, P::MODERATE_MEMBERS), (Act::Ban, P::BAN_MEMBERS)]
+                .into_iter()
+                .filter(|&(_, needs)| crate::mentions::can(needs));
+            let mut acts = allowed.map(|(act, _)| {
+                let ask = move || {
+                    close();
+                    crate::moderation::ask(Case { act, server_id, user_id });
+                };
+                Some((format!("{} {shown}", act.name()), act != Act::TimeOut, Rc::new(ask) as Rc<dyn Fn()>))
+            }).peekable();
+            if acts.peek().is_some() {
+                items.push(None);
             }
-            if crate::mentions::can(P::MODERATE_MEMBERS) {
-                items.push(Some((format!("Timeout {shown}"), false, Rc::new(move || { timeout.set(Some(user_id)); close(); }))));
-            }
-            if crate::mentions::can(P::BAN_MEMBERS) {
-                items.push(Some((format!("Ban {shown}"), true, Rc::new(move || { ban.set(Some(user_id)); close(); }))));
-            }
-            if items.len() == before {
-                items.pop();
-            }
+            items.extend(acts);
         }
     }
     items.push(None);

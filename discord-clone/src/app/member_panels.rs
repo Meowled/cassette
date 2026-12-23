@@ -3,7 +3,6 @@
 //! colors/helpers in scope.
 
 use crate::menu::MenuItem;
-use crate::text_button::{ButtonKind, ButtonSize, TextButton};
 use super::*;
 use runtime_core::primitives::portal::ViewportRect;
 
@@ -126,26 +125,15 @@ pub(super) fn action_menu(
 /// `member_panel`. Each member row shows the
 /// presence dot, the member's avatar chip (when the backend carries one) and
 /// their username + role chip — the same content contract as the mock
-/// `member_row` / the current user's row. Moderation actions (Kick / Ban /
-/// Timeout) are NOT inline pills: tapping the row opens the `action_menu`
-/// popup anchored below it (rendered only when the acting user's role clears
-/// the backend's bar — moderator+ for Kick, admin+ for Ban/Timeout), and the
-/// menu entry arms the row's existing inline two-step confirm.
+/// `member_row` / the current user's row.
 pub(super) fn live_member_panel(
-    server_id: i64,
     members: Signal<Vec<crate::moderation::MemberInfo>>,
-    error: Signal<String>,
-    kick_confirm: Signal<Option<i64>>,
-    ban_confirm: Signal<Option<i64>>,
-    timeout_confirm: Signal<Option<i64>>,
-    timeout_duration: Signal<i64>,
     presence: Rc<RefCell<HashMap<i64, String>>>,
     popup: super::user_popups::UserPopupCtx,
 ) -> Element {
     // Snapshot of the current roster. The panel is rebuilt (by the caller's
-    // `switch` keyed on this signal) whenever the roster changes — including
-    // the re-fetch the mutation callbacks below trigger on success — so a
-    // local snapshot is always current here.
+    // `switch` keyed on this signal) whenever the roster changes, so a local
+    // snapshot is always current here.
     let roster = members.get();
     // Snapshot the live presence map the same way. A member absent from it
     // reads as grey offline below.
@@ -169,29 +157,8 @@ pub(super) fn live_member_panel(
         overflow: Some(Overflow::Hidden),
         ..Default::default()
     };
-    // The Kick/Ban/Timeout actions live in the row-tap `action_menu` popup
-    // (red TEXT labels only); this panel renders no moderation pills.
-    let confirm_bg_style = StyleRules {
-        background: Some(col(BG_ACTIVE)),
-        padding_top: Some(px(4.0)),
-        padding_bottom: Some(px(4.0)),
-        padding_left: Some(px(8.0)),
-        padding_right: Some(px(8.0)),
-        gap: Some(px(8.0)),
-        flex_direction: Some(FlexDirection::Row),
-        align_items: Some(AlignItems::Center),
-        ..rounded(8.0)
-    };
-    let error_style = StyleRules {
-        font_size: Some(px(11.0)),
-        color: Some(col(BADGE)),
-        ..Default::default()
-    };
 
     // Build the rows as a local `Vec<Element>` (the mock `member_panel` shape).
-    // Each row is a `move` closure: `server_id` (i64) and `member_id` (i64) are
-    // `Copy`, and the three `Signal`s it captures are `Copy`, so every closure
-    // owns a fresh copy and stays `Fn` across rebuilds.
     // Discord groups the roster into ONLINE / OFFLINE sections. Online = any
     // presence status other than offline (idle and DND count as online); a
     // member missing from the presence snapshot is offline. Rows go into two
@@ -206,14 +173,6 @@ pub(super) fn live_member_panel(
     for member in sorted.iter() {
         let member_id = member.user_id;
         let is_self = member_id == self_id;
-        let confirming = kick_confirm.clone();
-        let kick = kick_confirm.clone();
-        let banning = ban_confirm.clone();
-        let ban = ban_confirm.clone();
-        let timing = timeout_confirm.clone();
-        let timeout = timeout_confirm.clone();
-        let dur = timeout_duration.clone();
-        let error = error.clone();
         // Fresh per-iteration clones of every style used below -- the whole
         // `ui! { ... }` row block compiles to one closure per iteration, and
         // a style declared once above this loop gets moved into that
@@ -222,15 +181,6 @@ pub(super) fn live_member_panel(
         // in nodes.yaml's b60 history; the fix there was the same: clone
         // before the loop body captures it, not just at each use site).
         let name_style = name_style.clone();
-        let confirm_bg_style = confirm_bg_style.clone();
-        let error_style = error_style.clone();
-        // The kick-confirm / ban-confirm / idle arms below share the confirm +
-        // kick styles above. They render through ONE flat `match` (in the row
-        // below), not an `if / else if / else` chain: a chain lowers to nested
-        // `when` closures whose `else if`/`else` arms MOVE any non-`Copy` style
-        // they use out of the parent `Fn` (the ui! macro's "B5" capture bug),
-        // whereas a single `match` lowers to one `switch` dispatcher that every
-        // arm BORROWS via `.clone()` — so no per-branch style copies are needed.
         // name_style is used in two mutually-exclusive branches below, but
         // the ui! macro's own parser doesn't support a nested `let` inside a
         // branch (tried it -- breaks its DSL parsing), so each branch gets
@@ -334,213 +284,10 @@ pub(super) fn live_member_panel(
                     }
                 }
 
-                // Kick: a two-step inline confirm. First tap shows Confirm/Cancel;
-                // a second tap ("Confirm") calls `remove_member` and refreshes;
-                // "Cancel" (or tapping the row again) dismisses. The confirm
-                // branch replaces the role+kick controls for this row only.
-                // Kick / Ban: a two-step inline confirm each. The row's three
-                // mutually-exclusive action states (kick confirm pending, ban
-                // confirm pending, idle buttons) are one flat `match` over the
-                // the confirm signals, not an `if / else if / else` chain — see
-                // the "B5" capture note above. The timeout confirm is the
-                // third mutually-exclusive pending state (kick / ban / timeout).
-                match (confirming.get(), banning.get(), timing.get()) {
-                    (Some(uid), _, _) if *uid == member_id => {
-                    view(style = confirm_bg_style.clone()) {
-                        text(style = StyleRules {
-                            font_size: Some(px(12.0)),
-                            color: Some(col(TEXT)),
-                            flex_shrink: Some(grow(1.0)),
-                            ..Default::default()
-                        }) { "Kick?" }
-                        TextButton(label = "Yes", kind = ButtonKind::DestructiveConfirm, size = ButtonSize::Small, on_press = move || {
-                            let sid = server_id;
-                            let uid = member_id;
-                            let err = error;
-                            let members = members;
-                            runtime_core::spawn_then_in(
-                                // Anchored on the app shell: the roster
-                                // re-fetch on success writes the shell's
-                                // live_members signal, and this handler
-                                // rebuilds the row it belongs to.
-                                &crate::app::shell_alive(),
-                                async move {
-                                    let kicked = crate::moderation::kick_member(sid, uid).await;
-                                    let roster = if kicked.is_ok() { Some(crate::backend::list_members(sid).await) } else { None };
-                                    (kicked, roster)
-                                },
-                                move |kicked_and| {
-                                    let (kicked, roster) = kicked_and;
-                                    match kicked {
-                                        Ok(()) => {
-                                            kick.set(None);
-                                            if let Some(Ok(fresh)) = roster {
-                                                crate::mentions::members_loaded(sid, &fresh);
-                                                members.set(fresh);
-                                            }
-                                        }
-                                        Err(msg) => {
-                                            kick.set(None);
-                                            err.set(msg);
-                                        }
-                                    }
-                                },
-                            );
-                        })
-                        TextButton(label = "No", kind = ButtonKind::Secondary, size = ButtonSize::Small, on_press = move || kick.set(None))
-                    }
-                } (_, Some(uid), _) if *uid == member_id && !is_self => {
-                    // Ban: same two-step shape as the kick confirm, but calls
-                    // `ban_member` (remove AND bar rejoining) and clears the ban
-                    // confirm on resolve. Takes priority over the kick confirm
-                    // when both are somehow pending for a row (they're set from
-                    // different buttons, so in practice never both at once).
-                    view(style = confirm_bg_style.clone()) {
-                        text(style = StyleRules {
-                            font_size: Some(px(12.0)),
-                            color: Some(col(TEXT)),
-                            flex_shrink: Some(grow(1.0)),
-                            ..Default::default()
-                        }) { "Ban?" }
-                        TextButton(label = "Yes", kind = ButtonKind::DestructiveConfirm, size = ButtonSize::Small, on_press = move || {
-                            let sid = server_id;
-                            let uid = member_id;
-                            let err = error;
-                            let members = members;
-                            let ban = ban;
-                            runtime_core::spawn_then_in(
-                                // Anchored on the app shell: the roster
-                                // re-fetch on success writes the shell's
-                                // live_members signal, and this handler
-                                // rebuilds the row it belongs to.
-                                &crate::app::shell_alive(),
-                                async move {
-                                    let banned = crate::backend::ban_member(sid, uid, None).await.map(|_| ());
-                                    let roster = if banned.is_ok() { Some(crate::backend::list_members(sid).await) } else { None };
-                                    (banned, roster)
-                                },
-                                move |banned_and| {
-                                    let (banned, roster) = banned_and;
-                                    match banned {
-                                        Ok(()) => {
-                                            ban.set(None);
-                                            if let Some(Ok(fresh)) = roster {
-                                                crate::mentions::members_loaded(sid, &fresh);
-                                                members.set(fresh);
-                                            }
-                                        }
-                                        Err(msg) => {
-                                            ban.set(None);
-                                            err.set(msg);
-                                        }
-                                    }
-                                },
-                            );
-                        })
-                        TextButton(label = "No", kind = ButtonKind::Secondary, size = ButtonSize::Small, on_press = move || ban.set(None))
-                    }
-                } (_, _, Some(uid)) if *uid == member_id && !is_self => {
-                    // Timeout: the mildest of the three severities — the member
-                    // stays on the roster but is silenced from posting for the
-                    // chosen duration. The row shows the duration picker (taps
-                    // write the shared `timeout_duration` signal) plus Yes/No;
-                    // Yes calls `timeout_member` with the duration read at
-                    // click time, No (or a re-tap) dismisses.
-                    // Stacks vertically (unlike the kick/ban confirm, whose
-                    // one-word label + Yes/No fit in the 260px panel as a row):
-                    // the inline duration picker is wide, so a flex Row pushes
-                    // Yes/No past the panel's right edge (clipped, unreachable).
-                    // A flex Column keeps every control inside the panel width.
-                    view(style = StyleRules {
-                        background: Some(col(BG_ACTIVE)),
-                        padding_top: Some(px(4.0)),
-                        padding_bottom: Some(px(4.0)),
-                        padding_left: Some(px(8.0)),
-                        padding_right: Some(px(8.0)),
-                        gap: Some(px(8.0)),
-                        flex_direction: Some(FlexDirection::Column),
-                        align_items: Some(AlignItems::Center),
-                        ..rounded(8.0)
-                    }) {
-                        text(style = StyleRules {
-                            font_size: Some(px(12.0)),
-                            color: Some(col(TEXT)),
-                            ..Default::default()
-                        }) { "Time out?" }
-                        TimeoutDurationPicker(duration = dur.clone())
-                        TextButton(label = "Yes", kind = ButtonKind::DestructiveConfirm, size = ButtonSize::Small, on_press = move || {
-                            let sid = server_id;
-                            let uid = member_id;
-                            let err = error;
-                            let secs = dur.get();
-                            let timeout = timeout;
-                            runtime_core::spawn_then_in(
-                                // Anchored on the app shell: the handler's
-                                // own write clears the row's confirm state,
-                                // rebuilding the node that started it.
-                                &crate::app::shell_alive(),
-                                crate::backend::timeout_member(sid, uid, secs),
-                                move |timed_out| {
-                                    timeout.set(None);
-                                    if let Err(msg) = timed_out {
-                                        err.set(msg);
-                                    }
-                                },
-                            );
-                        })
-                        TextButton(label = "No", kind = ButtonKind::Secondary, size = ButtonSize::Small, on_press = move || timeout.set(None))
-                    }
-                }
-                // Idle rows carry NO inline action buttons: the moderation
-                // actions (Kick / Ban / Timeout) live in the popup `action_menu`
-                // anchored below the row, opened by a tap on the row itself
-                // (below, in `.on_touch`). Only the confirm states render here.
-                _ => {}
-            }
-
-            // Inline backend error for this row (the most recent one). Shown
-            // only when a kick/role-change was rejected — the backend's own
-            // message, no client-side permission logic.
-            if !error.get().is_empty() {
-                text(style = error_style.clone()) { move || error.get().clone() }
-            }
         }
         // A click opens the member's profile card and a right-click the user
-        // menu (which carries Kick / Timeout / Ban for permitted users), both
-        // at the press. A click while one of this row's two-step confirms is
-        // showing dismisses the confirm instead (the re-tap-cancel idiom); a
-        // click on ANOTHER row while a confirm is pending clears that pending
-        // confirm first and opens the clicked row's card in the same click.
-        .on_touch(move |ev| {
-            let secondary = runtime_shared::touch::pointer_button().opens_context_menu();
-            let at = ev.window_position;
-            if ev.phase == TouchPhase::Began && secondary {
-                popup.open(member_id, at.x, at.y, true);
-            } else if ev.phase == TouchPhase::Ended && !secondary {
-                if confirming.get() == Some(member_id)
-                    || banning.get() == Some(member_id)
-                    || timing.get() == Some(member_id)
-                {
-                    confirming.set(None);
-                    banning.set(None);
-                    timing.set(None);
-                } else {
-                    // A pending two-step confirm on ANOTHER row is dismissed by
-                    // this click too (one click closes A's confirm and opens
-                    // B's card), then the card opens in the same click.
-                    if confirming.get().is_some()
-                        || banning.get().is_some()
-                        || timing.get().is_some()
-                    {
-                        confirming.set(None);
-                        banning.set(None);
-                        timing.set(None);
-                    }
-                    popup.open(member_id, at.x, at.y, false);
-                }
-            }
-            TouchResponse::CONSUMED
-        })
+        // menu, both at the press.
+        .on_touch(popup.on_press(member_id))
         };
         // An online member with a role that displays separately sits in that role's section (their highest such role);
         // offline members all sit under OFFLINE, as in Discord.

@@ -133,8 +133,6 @@ mod choice;
 mod avatar_chip;
 #[path = "components/link_embed_preview.rs"]
 mod link_embed_preview;
-#[path = "components/timeout_duration_picker.rs"]
-mod timeout_duration_picker;
 #[path = "components/unsent_message.rs"]
 mod unsent_message;
 #[path = "components/connection_bar.rs"]

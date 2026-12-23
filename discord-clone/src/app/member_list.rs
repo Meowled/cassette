@@ -8,7 +8,8 @@ pub(super) struct MemberListParts {
 }
 
 pub(super) fn build(s: &ShellState) -> MemberListParts {
-    let ShellState { active_live_server, blocked_users, live_ban_confirm, live_kick_confirm, live_member_error, live_member_menu, live_members, live_presence, live_presence_rev, live_revision, live_timeout_confirm, live_timeout_duration, user_popup, user_profile, .. } = s.clone();
+    let ShellState { active_live_server, live_members, live_presence, live_presence_rev, .. } = s.clone();
+    let popup = super::user_popups::UserPopupCtx::of(s);
     // --- member list (right side) ----------------------------------------
     // Rebuilds when the active server changes (each server has its own
     // roster) AND when the signed-in user's live status changes — the user
@@ -33,11 +34,6 @@ pub(super) fn build(s: &ShellState) -> MemberListParts {
     // presence revision — so any of those changes (e.g. a `Presence` frame
     // arriving) rebuilds the panel and the dots update.
     let live_members_panel = live_members.clone();
-    let live_member_error_panel = live_member_error.clone();
-    let live_kick_panel = live_kick_confirm.clone();
-    let live_ban_panel = live_ban_confirm.clone();
-    let live_timeout_panel = live_timeout_confirm.clone();
-    let live_timeout_dur_panel = live_timeout_duration.clone();
     let live_presence_panel = live_presence.clone();
     // The mock message-search corpus was removed with the mock member panel;
     // the member column is now live-only.
@@ -46,13 +42,7 @@ pub(super) fn build(s: &ShellState) -> MemberListParts {
             (
                 active_live_server.get(),
                 live_members.get(),
-                live_member_error.get(),
-                live_kick_confirm.get(),
-                live_ban_confirm.get(),
-                live_timeout_confirm.get(),
-                live_timeout_duration.get(),
                 live_presence_rev.get(),
-                live_member_menu.get(),
                 {
                     // Subscribe to the roles context's revision, but key on `names_version`, which moves only when names,
                     // members or roles change: a role's colour or "display separately" setting redraws the list, a plain
@@ -65,48 +55,24 @@ pub(super) fn build(s: &ShellState) -> MemberListParts {
         move |(
             live_active,
             _live_members,
-            _live_err,
-            _live_kick,
-            _live_ban,
-            _live_timeout,
-            _live_timeout_dur,
             _presence_rev,
-            _live_menu,
             _names_version,
         ): &(
             Option<i64>,
             Vec<crate::moderation::MemberInfo>,
-            String,
-            Option<i64>,
-            Option<i64>,
-            Option<i64>,
-            i64,
             u32,
-            Option<i64>,
             u64,
         )| {
-            if let Some(ls) = *live_active {
+            if live_active.is_some() {
                 // Live server: real roster + live presence dots. The panel owns
                 // its width internally (fixed 260px, same as the mock default
                 // before a user drags the handle).
                 return live_member_panel(
-                    ls,
                     live_members_panel.clone(),
-                    live_member_error_panel.clone(),
-                    live_kick_panel.clone(),
-                    live_ban_panel.clone(),
-                    live_timeout_panel.clone(),
-                    live_timeout_dur_panel.clone(),
                     // `Rc` isn't `Copy`, and this is an `Fn` (re-entrant) closure —
                     // clone the handle each render.
                     live_presence_panel.clone(),
-                    super::user_popups::UserPopupCtx {
-                        popup: user_popup,
-                        profile: user_profile,
-                        server: active_live_server,
-                        blocked: blocked_users,
-                        live_rev: live_revision,
-                    },
+                    popup,
                 );
             }
             // Signed-in account, no live server yet -> an empty member panel
