@@ -185,6 +185,9 @@ pub trait DmsApi {
     async fn add_group_dm_member(dm_id: i64, user_id: i64) -> Result<Dm, ServerError>;
     async fn remove_group_dm_member(dm_id: i64, user_id: i64) -> Result<(), ServerError>;
     async fn rename_group_dm(dm_id: i64, name: String) -> Result<Dm, ServerError>;
+    /// Take a conversation off the signed-in user's list, for them alone. It
+    /// comes back with its next message, or when they open it again.
+    async fn close_dm(dm_id: i64) -> Result<(), ServerError>;
 }
 
 /// Social graph: the signed-in user's friends, requests, and blocks. A
@@ -719,6 +722,11 @@ pub async fn remove_group_dm_member(dm_id: i64, user_id: i64) -> Result<(), Stri
 
 pub async fn rename_group_dm(dm_id: i64, name: String) -> Result<Dm, String> {
     IdeaChatBackend::rename_group_dm(dm_id, name).await
+        .map_err(|e| crate::errors::friendly(&e))
+}
+
+pub async fn close_dm(dm_id: i64) -> Result<(), String> {
+    IdeaChatBackend::close_dm(dm_id).await
         .map_err(|e| crate::errors::friendly(&e))
 }
 

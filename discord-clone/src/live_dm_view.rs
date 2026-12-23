@@ -20,7 +20,7 @@
 //!
 //! Sending: the composer hands the message to `crate::app::outbox`, which
 //! shows it until the server's copy arrives as a `WsServerMsg::DmMessage`
-//! frame (see `take_in`), as in a channel.
+//! frame (see `crate::app::directs`), as in a channel.
 
 use crate::theme;
 use std::rc::Rc;
@@ -47,7 +47,7 @@ use crate::controls::{on_press_key, on_press_or_menu};
 use crate::count_badge::CountBadge;
 use crate::group_dm::GroupMembers;
 use crate::hint::{Hint, HintPlace};
-use crate::icon_button::{IconButton, IconButtonSize};
+use crate::icon_button::{IconButton, IconButtonSize, Press};
 use crate::message_scroller::{Follow, MessageScroller};
 use crate::missing_messages::MissingMessages;
 use crate::pick_row::PickRow;
@@ -121,6 +121,16 @@ pub(crate) fn open_dm_with(
         crate::auth::save_last_view_dm(dm_id);
         msgs.load(dm_id);
         opened();
+    });
+}
+
+/// Take the conversation `dm_id` off the list. The live connection says when it
+/// is gone.
+pub(crate) fn close_dm(dm_id: i64) {
+    runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::close_dm(dm_id), |result| {
+        if let Err(why) = result {
+            crate::toast::failed(why);
+        }
     });
 }
 
@@ -353,7 +363,8 @@ const DIRECT_FACE_PX: f32 = 32.0;
 /// One conversation of the list: the other person's picture with their
 /// presence, or a group's icon, its title, and how many messages wait there. A
 /// press opens it, in place of the friends page. A right press on a person's
-/// opens their menu.
+/// opens their menu. The button that comes up under the pointer closes it, or
+/// for a group, which would not come back, asks whether to leave.
 #[component]
 fn DirectLine(
     #[prop(required)] dm: Dm,
@@ -415,6 +426,12 @@ fn DirectLine(
         },
     };
     let members = dm.is_group.then(|| format!("{} Members", dm.participants.len()));
+    let (way_out, go): (&'static str, Press) = if dm.is_group {
+        let dm = dm.clone();
+        ("Leave Group", Press::from(move || crate::group_dm::ask_leave(&dm)))
+    } else {
+        ("Close DM", Press::from(move || close_dm(dm_id)))
+    };
     let open = Rc::new(move || {
         friends_open.set(false);
         active.set(Some(dm_id));
@@ -448,6 +465,15 @@ fn DirectLine(
                 }
             }
             CountBadge(count = unread, test_id = "dm-unread-badge")
+            if hovered.get() {
+                IconButton(
+                    test_id = "dm-close",
+                    label = way_out,
+                    glyph = icons_lucide::X,
+                    size = IconButtonSize::Small,
+                    on_press = go.clone(),
+                )
+            }
         }
         .a11y_role(Role::Button)
         .focusable(true)
@@ -984,30 +1010,6 @@ fn DmComposer(
             }
         }
     }
-}
-
-// --- gateway inbound ---------------------------------------------------------
-
-/// `message` came in for the conversation `dm_id`, which moves to the top of the
-/// list. One that is not in the list was just started by somebody else, so the
-/// list is read again.
-pub(crate) fn take_in(
-    live_dms: Signal<Vec<Dm>>,
-    active: Signal<Option<i64>>,
-    msgs: &DmHistory,
-    dm_id: i64,
-    message: LiveDmMsg,
-) {
-    match live_dms.with(|dms| dms.iter().position(|dm| dm.channel_id == dm_id)) {
-        None => return crate::group_dm::refresh(live_dms, active, msgs.clone()),
-        Some(0) => {}
-        Some(at) => live_dms.update(|dms| {
-            let mut dms = dms.clone();
-            dms[..=at].rotate_right(1);
-            dms
-        }),
-    }
-    msgs.add(dm_id, message);
 }
 
 // --- the screen --------------------------------------------------------------

@@ -45,7 +45,7 @@ pub(super) fn state_arrived(s: &ShellState) {
             open(&s, start_at(crate::auth::load_last_view(), &server_ids, &direct_ids));
         }
         told_servers(&s, servers);
-        s.live_dms.set(directs);
+        directs::told(&s, directs);
     });
 }
 

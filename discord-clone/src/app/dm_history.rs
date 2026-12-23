@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use discord_server::dms::DmMessage;
+use discord_server::dms::{Dm, DmMessage};
 use runtime_core::{signal, Signal};
 
 use super::{outbox, pages};
@@ -103,11 +103,18 @@ impl DmHistory {
         }
     }
 
-    /// The conversation is gone.
-    pub(crate) fn forget(&self, conversation: i64) {
-        self.rows.borrow_mut().remove(&conversation);
-        pages::forget(conversation);
-        self.changed();
+    /// Only the conversations in `list` go on. The messages of one that is gone
+    /// go with it: should it come back, more may have been said in between.
+    pub(super) fn keep(&self, list: &[Dm]) {
+        let gone = |id: &i64| !list.iter().any(|dm| dm.channel_id == *id);
+        let gone: Vec<i64> = self.rows.borrow().keys().copied().filter(gone).collect();
+        for conversation in &gone {
+            self.rows.borrow_mut().remove(conversation);
+            pages::forget(*conversation);
+        }
+        if !gone.is_empty() {
+            self.changed();
+        }
     }
 
     fn changed(&self) {

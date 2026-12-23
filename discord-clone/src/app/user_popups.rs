@@ -1,6 +1,6 @@
 //! Discord's click / right-click on a user: a profile card (avatar, name,
 //! role, member-since date, mutual servers, Message / Add Friend) and a user
-//! context menu (Profile, Mention, Message, friend and block actions,
+//! context menu (Profile, Mention, Message, Close DM, friend and block actions,
 //! moderation, Copy User ID). Both float at the press position over a
 //! transparent full-window catcher that closes them.
 //!
@@ -52,6 +52,9 @@ pub(crate) struct UserPopupCtx {
     live_rev: Signal<u32>,
     /// The server's settings are open.
     server_settings: Signal<bool>,
+    /// The direct messages are open, and the conversations in their list.
+    directs_open: Signal<bool>,
+    directs: Signal<Vec<crate::dms::Dm>>,
 }
 
 impl UserPopupCtx {
@@ -64,7 +67,16 @@ impl UserPopupCtx {
             blocked: s.blocked_users,
             live_rev: s.live_revision,
             server_settings: s.ss_open,
+            directs_open: s.live_dm_mode,
+            directs: s.live_dms,
         }
+    }
+
+    /// The conversation with `user_id` alone, if it is in the list that is in
+    /// front.
+    fn listed(self, user_id: i64) -> Option<i64> {
+        let with_them = |dm: &&crate::dms::Dm| !dm.is_group && dm.participants.iter().any(|p| p.user_id == user_id);
+        self.directs.with(|list| list.iter().find(with_them).map(|dm| dm.channel_id)).filter(|_| self.directs_open.get())
     }
 
     /// Open the card (or, with `menu`, the context menu) for `user_id` at
@@ -440,6 +452,12 @@ fn user_menu(
             close();
             (dm)(user_id);
         }))));
+        if let Some(conversation) = ctx.listed(user_id) {
+            items.push(Some(("Close DM".to_string(), false, Rc::new(move || {
+                close();
+                crate::live_dm_view::close_dm(conversation);
+            }))));
+        }
         items.push(None);
         let shown = crate::auth::shown_name(&p.username);
         let blocked = p.blocked;

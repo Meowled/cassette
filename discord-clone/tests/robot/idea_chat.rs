@@ -2470,10 +2470,11 @@ fn blocking_from_the_dm_user_menu_hides_the_blocked_messages(_app: &mut App) {
     assert_ne!(handle_user_id(&mut browser_b.app, &b.handle), 0, "the app does not know B's own handle");
     let a_user_id = handle_user_id(&mut browser_b.app, &a.handle);
     assert_ne!(a_user_id, 0, "B's app does not know A's handle yet");
+    let block = Selector::label("Block").within(Selector::test_id("user-menu-action"));
     let stored = eventually(30, || {
         browser_b.app.call_function("cassette.open_user_menu", json!({ "user_id": a_user_id }));
-        if browser_b.app.test_id("user-menu-action").count() == 6 {
-            browser_b.app.test_id("user-menu-action").nth(4).click();
+        if browser_b.app.locate(block.clone()).count() > 0 {
+            browser_b.app.locate(block.clone()).click();
         }
         db_row(&format!(
             "select kind from relations where user_id = {}::uuid and other_id = {}::uuid",

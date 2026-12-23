@@ -4,7 +4,9 @@
 use runtime_core::component;
 
 use super::*;
+use crate::dms::Dm;
 use crate::friends_view::{Friends, FriendsPage};
+use crate::live_dm_view::LiveDmMsg;
 use crate::text_button::{ButtonKind, ButtonSize, TextButton};
 
 /// The direct messages, in the page only while they are open: hidden behind a
@@ -21,6 +23,48 @@ pub(super) fn build(s: &ShellState) -> Element {
             Directs(shell = shell.clone(), members_pref = members_pref)
         }
     }
+}
+
+/// Read the list of conversations again.
+pub(super) fn read_again(s: &ShellState) {
+    let s = s.clone();
+    runtime_core::spawn_then_in(&shell_alive(), crate::backend::list_dms(), move |list| {
+        if let Ok(list) = list {
+            told(&s, list);
+        }
+    });
+}
+
+/// Take over `list`, the conversations the user has now. One that is gone was
+/// closed, here or on another of their devices, or it is a group they are out
+/// of. The friends page takes the place of the open one.
+pub(super) fn told(s: &ShellState, list: Vec<Dm>) {
+    if s.live_dm_active.get().is_some_and(|open| !list.iter().any(|dm| dm.channel_id == open)) {
+        s.live_dm_active.set(None);
+        // A phone goes back to the list that the conversation was opened from.
+        if s.live_dm_mode.get() && !s.friends_open.get() {
+            mobile::show(mobile::Pane::List);
+        }
+        s.friends_open.set(true);
+    }
+    s.live_dm_messages.keep(&list);
+    s.live_dms.set(list);
+}
+
+/// `message` came in for the conversation `dm_id`, which moves to the top of the
+/// list. One that is not in the list was just started by somebody else, or had
+/// been closed, so the list is read again.
+pub(super) fn take_in(s: &ShellState, dm_id: i64, message: LiveDmMsg) {
+    match s.live_dms.with(|dms| dms.iter().position(|dm| dm.channel_id == dm_id)) {
+        None => return read_again(s),
+        Some(0) => {}
+        Some(at) => s.live_dms.update(|dms| {
+            let mut dms = dms.clone();
+            dms[..=at].rotate_right(1);
+            dms
+        }),
+    }
+    s.live_dm_messages.add(dm_id, message);
 }
 
 /// On a desktop it starts after the server rail, which stays on screen: a server

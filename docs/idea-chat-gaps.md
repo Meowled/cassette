@@ -72,7 +72,7 @@ on this server" sentence · **missing** = idea-chat has no route/frame for it
 | add_group_dm_member | `add_to_group` | |
 | remove_group_dm_member | `leave_group` | only the caller's own removal — no verb drops an arbitrary member from someone else's group |
 | rename_group_dm | `rename_channel` | any member may; the verb takes threads and group conversations only |
-| (idea-chat-only) | `close_conversation` | |
+| close_dm | `close_conversation` | for the caller alone; the next message brings a conversation back, and so does `open_direct` |
 
 ## Members / presence / roster — MembersApi + EventStreamApi
 

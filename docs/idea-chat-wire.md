@@ -219,6 +219,7 @@ field for it); "adapt" = a call exists but shape or semantics differ.
 | `dms::create_group_dm` | `create_group(with,name)` | clean |
 | `dms::add_group_dm_member`/`remove_group_dm_member`/`rename_group_dm` | `add_to_group`/`leave_group`/`rename_channel` | clean |
 | `dms::list_dms` | snapshot (DM channels appear as channels) | **adapt** |
+| — (`DmsApi::close_dm`) | `close_conversation` + `ChannelRemoved` event | clean |
 | `friends::send_friend_request` | `add_friend(handle)` (mutual→friends; request state in `Relation`) | **adapt** |
 | `friends::accept_friend_request` | `accept_friend(other)` | clean |
 | `friends::decline_or_cancel` | `remove_relation(other)` | **adapt** (one verb for decline/cancel/unfriend) |

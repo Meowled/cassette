@@ -336,7 +336,7 @@ pub(crate) fn frames_for(event: Event) -> Vec<WsServerMsg> {
         Event::MemberLeft { space, user } => out.push(member_changed(space, user, false)),
         Event::CategoriesChanged { space, .. } => out.push(settings_changed(space)),
         Event::SpaceOrder { spaces } => out.push(settings_changed(space_order_first(spaces.clone()))),
-        Event::ChannelUpserted { channel } => out.push(channel_arrived(channel.clone())),
+        Event::ChannelUpserted { channel } => out.push(channel_changed(channel.clone())),
         Event::MessageCreated { message } => out.push(message_arrived(message.clone(), &snapshot())),
         Event::MessageEdited { message } => out.push(edited(message.clone())),
         Event::MessageDeleted { channel, message } => out.push(deleted(channel, message)),
@@ -390,7 +390,7 @@ pub(crate) fn frames_for_world(world: &State) -> Vec<WsServerMsg> {
     }
     for channel in world.channels.values() {
         if channel.space.is_none() {
-            out.push(channel_arrived(channel.clone()));
+            out.push(channel_changed(channel.clone()));
         }
     }
     out
@@ -484,7 +484,8 @@ pub(crate) fn roles_changed(space: Id) -> WsServerMsg {
     WsServerMsg::RolesChanged { server_id: see(space), seq: next_frame_seq() }
 }
 
-pub(crate) fn channel_arrived(channel: Channel) -> WsServerMsg {
+/// `channel` came, changed or went: the list it is in is to be read again.
+pub(crate) fn channel_changed(channel: Channel) -> WsServerMsg {
     match channel.space {
         None => WsServerMsg::DmChanged { dm_id: see(channel.id), seq: next_frame_seq() },
         Some(space) => WsServerMsg::ServerSettingsChanged { server_id: see(space), seq: next_frame_seq() },
@@ -1157,24 +1158,20 @@ async fn run_once(failures: u32, incoming: Signal<Option<WsServerMsg>>, status: 
                     }
                     Down::Event { seq, event } => {
                         // A channel removed: the fold drops its row from the
-                        // state, so the space it belonged to has to be read
-                        // BEFORE the fold — the channel event itself names only
-                        // the channel.
-                        let removed_space = match &event {
-                            Event::ChannelRemoved { channel } => state()
-                                .lock()
-                                .unwrap_or_else(move |p| p.into_inner())
-                                .channels
-                                .get(channel)
-                                .and_then(|c| c.space),
+                        // state, so what it was has to be read BEFORE the fold
+                        // — the channel event itself names only the channel.
+                        let removed = match &event {
+                            Event::ChannelRemoved { channel } => {
+                                state().lock().unwrap_or_else(move |p| p.into_inner()).channels.get(channel).cloned()
+                            }
                             _ => None,
                         };
                         if fold(event.clone(), seq) {
                             for frame in frames_for(event.clone()).iter() {
                                 incoming.set_always(Some(frame.clone()));
                             }
-                            if let Some(space) = removed_space {
-                                incoming.set_always(Some(settings_changed(space)));
+                            if let Some(channel) = removed {
+                                incoming.set_always(Some(channel_changed(channel)));
                             }
                         }
                         // A gap dropped the world, and the server only sends a

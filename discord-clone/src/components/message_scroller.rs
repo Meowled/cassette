@@ -110,7 +110,12 @@ impl Follow {
     pub fn open_at_newest(&self) {
         self.away.set(false);
         let follow = self.clone();
-        after_ms_detached(0, move || follow.to_newest());
+        after_ms_detached(0, move || {
+            // The list goes too when the conversation it showed is gone.
+            if follow.away.is_alive() {
+                follow.to_newest();
+            }
+        });
     }
 
     /// Scroll to `offset` and stay there, unless that is the end.

@@ -1,12 +1,10 @@
-//! Group DMs: the people of one (its owner marked, and the way out of it), the
-//! conversation title, and the refresh after a `DmChanged` frame.
-//! `live_dm_view` hosts them; `app::friend_picker` makes a group and adds people
-//! to one.
+//! Group DMs: the people of one (its owner marked), the way out of it, and the
+//! title of a conversation. `live_dm_view` hosts them; `app::friend_picker`
+//! makes a group and adds people to one.
 
 use icons_lucide::LOG_OUT;
-use runtime_core::{component, memo, ui, Element, Memo, Signal};
+use runtime_core::{component, memo, ui, Element, Memo};
 
-use crate::app::dm_history::DmHistory;
 use crate::app::member_list::{People, PersonRow};
 use crate::confirm::Question;
 use crate::dms::Dm;
@@ -38,20 +36,15 @@ pub(crate) fn dm_title(dm: &Dm) -> String {
     }
 }
 
-/// Refetch the DM list after a `DmChanged` frame; if the open DM is gone
-/// (the user left or was removed), close it.
-pub(crate) fn refresh(live_dms: Signal<Vec<Dm>>, active: Signal<Option<i64>>, msgs: DmHistory) {
-    runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::list_dms(), move |result| {
-        if let Ok(list) = result {
-            if let Some(open) = active.get() {
-                if !list.iter().any(|d| d.channel_id == open) {
-                    active.set(None);
-                    msgs.forget(open);
-                }
-            }
-            live_dms.set(list);
-        }
-    });
+/// Ask before the user leaves the group `dm`.
+pub(crate) fn ask_leave(dm: &Dm) {
+    let id = dm.channel_id;
+    crate::confirm::ask(Question::new(
+        "Leave Group",
+        "Leaving…",
+        format!("Leave {}? You can only come back when somebody in it adds you again.", dm_title(dm)),
+        move || crate::backend::remove_group_dm_member(id, me()),
+    ))
 }
 
 /// Somebody in a group.
@@ -82,14 +75,9 @@ pub(crate) fn GroupMembers(#[prop(required)] dm: Memo<Option<Dm>>, #[prop(requir
         dm.with(|dm| dm.as_ref().map(members).unwrap_or_default())
     });
     let leave = move || {
-        let Some(dm) = dm.get() else { return };
-        let (id, title) = (dm.channel_id, dm_title(&dm));
-        crate::confirm::ask(Question::new(
-            "Leave Group",
-            "Leaving…",
-            format!("Leave {title}? You can only come back when somebody in it adds you again."),
-            move || crate::backend::remove_group_dm_member(id, me()),
-        ))
+        if let Some(dm) = dm.get() {
+            ask_leave(&dm);
+        }
     };
     ui! {
         view(style = GroupPeople()) {

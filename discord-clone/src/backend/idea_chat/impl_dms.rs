@@ -78,6 +78,12 @@ impl DmsApi for IdeaChatBackend {
         let args = vec![client::arg(live::wire_of(dm_id)), client::arg(&name)];
         client::call_as::<Channel>("rename_channel", args).await.map(dm_of)
     }
+
+    // `close_conversation(channel)` answers unit; the `ChannelRemoved` event
+    // drops it from the state.
+    async fn close_dm(dm_id: i64) -> Result<(), ServerError> {
+        client::post("close_conversation", vec![client::arg(live::wire_of(dm_id))]).await.map(|_| ())
+    }
 }
 
 // --- the DM shapes, built from the channel/message vocab -------------------
