@@ -125,18 +125,6 @@ pub(super) fn member_list_width(sidebar: Signal<f32>, member: Signal<f32>) -> f3
     }
 }
 
-/// `(rendered sidebar width, rendered member width)` for the current viewport.
-/// Keeps the main message column at a hard floor of `MAIN_MIN` and squeezes
-/// the two side panels to make room, in Discord's own order: the member list
-/// sheds its space first (all the way down to `0` = fully collapsed) before the
-/// channel sidebar is ever shrunk (toward the 180px handle floor). When the
-/// viewport is wide enough to hold both panels at their chosen sizes, both are
-/// returned exactly as the user set them — so widening the window back up
-/// past the squeeze automatically restores a manual drag choice for free. The
-/// manual signals are only ever *read* here, never written, so a drag choice is
-/// never fought. Reading `viewport_size()` inside the reactive style closures
-/// that call this is what makes the layout re-fire on every real resize (the
-/// framework's own signal — no hand-rolled resize detection).
 /// `(rendered sidebar width, rendered member width)` for the given viewport
 /// width and the user's manual widths. Keeps the main message column at a hard
 /// floor of `MAIN_MIN` and squeezes the two side panels to make room, in

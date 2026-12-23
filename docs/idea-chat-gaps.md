@@ -26,8 +26,7 @@ on this server" sentence · **missing** = idea-chat has no route/frame for it
 | set_avatar | `set_avatar` + upload triplet | client sniffs inline bytes (`emoji_upload::sniff_mime`) and PUTs the presigned slot |
 | get_user_profile | — **state** | no profile-read RPC for arbitrary users; assembled from the reducer's visible `User` rows |
 | set_profile | `update_profile` | display name + bio |
-| set_avatar_decoration | — **missing** | no decoration anywhere in the model |
-| set_profile_effect | — **missing** | ditto |
+| set_avatar_decoration / set_profile_effect | `set_cosmetics` | the server keeps the one that is sent unset; the art lives in the client |
 
 ## Spaces as servers / channels — ServersApi + InvitesApi
 
@@ -58,7 +57,7 @@ on this server" sentence · **missing** = idea-chat has no route/frame for it
 | add_reaction / remove_reaction | `react` (add= bool) | the fresh total rides `ReactionChanged` |
 | unread_counts | — **state** (client-side because E2EE) | the reducer's `reads` map vs each channel's `last_message`; no unread RPC in chat-api — **wire-doc fix**: the study called this RWND-only; the state supports it faithfully (0/1 + mention tally, not an exact row count) |
 | mark_read | `mark_read` | `Read` event lands as the `ChannelRead` frame, on every device of the reader |
-| pin_message / unpin_message / list_pinned / pinned_count | — **missing** | no pinned flag on a message (Q6) |
+| pin_message / unpin_message / list_pinned / pinned_count | `pin` / `unpin` / `pins` / `pin_count` | no event tells of somebody else's pin |
 
 ## DMs — DmsApi
 
@@ -80,7 +79,7 @@ on this server" sentence · **missing** = idea-chat has no route/frame for it
 |---|---|---|
 | list_members (live roster) | — **state** | `Space.members` × `User` rows × presence map; `MemberJoined`/`MemberLeft`/`SpaceUpserted` events keep it fresh; presence doubles as socket lifecycle (first socket online, last close offline) |
 | remove_member | `remove_member` | |
-| ban_member / timeout_member | — **missing** | no moderation state (Q6) |
+| ban_member / timeout_member | `ban_member` / `timeout_member` | no screen lifts a ban (`unban_member`) yet |
 | presence | `set_status` (API) + `PresenceChanged` (live) | chat-model `Presence` is Online/Idle/Busy/Offline — **wire-doc fix**: the study said no DND/Invisible; pinned rev has `Busy` = do-not-disturb, so dnd rides it; invisible rides offline (policy note in live.rs) |
 | typing dots | `Up::Action Typing` + `Event::Typing` | clean |
 | connect (live) | `live_ticket` + `/_srv/_ws/live` | reducer fold, duplicate/gap handling in live.rs |

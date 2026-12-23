@@ -1,6 +1,6 @@
-//! Stylesheets for the elements the app draws most (message rows, …).
+//! The app's stylesheets, one for each kind of element.
 //! Declared once with `stylesheet!` instead of building `StyleRules` per
-//! render: the sheet is resolved and cached once, hover is a CSS state
+//! render: the sheet is resolved and cached once, hover can be a CSS state
 //! rather than a signal, and a release build can premint it to CSS.
 //! Colours are theme roles (`col(theme::ROLE)`), so theme swaps still apply.
 
@@ -1094,7 +1094,7 @@ stylesheet! {
 }
 
 stylesheet! {
-    /// The white pill at the rail's edge, centred beside its tile.
+    /// The pill at the rail's edge, centred beside its tile.
     pub RailPill<()> {
         base(_t) {
             position: Position::Absolute,
@@ -3275,7 +3275,7 @@ stylesheet! {
     }
 }
 
-/// The bar over the friends page, as tall as a channel's.
+/// The bar over the friends page.
 const PAGE_BAR_H: f32 = 48.0;
 const PAGE_BAR_PAD: f32 = 16.0;
 const PAGE_BAR_GAP: f32 = 12.0;

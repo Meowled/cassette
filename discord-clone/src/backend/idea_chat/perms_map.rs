@@ -18,7 +18,7 @@
 //! | ATTACH_FILES | AttachFile | |
 //! | EMBED_LINKS | EmbedLink | |
 //! | MENTION_EVERYONE | MentionEveryone | |
-//! | MANAGE_MESSAGES (pin/unpin) | ManagePins | idea-chat defines the bit but has no pin endpoint to gate it, so a holder of it sees no pinned control here |
+//! | MANAGE_MESSAGES (pin/unpin) | ManagePins | |
 //! | CREATE_INVITE | ManageInvites | |
 //! | KICK_MEMBERS | ManageMembers | |
 //! | BAN_MEMBERS | BanMembers | |

@@ -484,10 +484,10 @@ pub(super) fn login_screen(authed: Signal<bool>, busy: Signal<bool>) -> Element 
             });
         }
     };
-    // Reset: set the new password, then show the log-in form with the
-    // username filled in. Two links get here: the legacy `?reset=<token>`
-    // one carries an opaque token, and an emailed `/reset?email=…&code=…`
-    // carries the account's address and the code it proved.
+    // Reset: set the new password, then show the log-in form. Two links get
+    // here: the legacy `?reset=<token>` one carries an opaque token, and an
+    // emailed `/reset?email=…&code=…` carries the code and the account's
+    // address, which the log-in form keeps.
     let do_reset = {
         let alive = alive.clone();
         let busy = busy.clone();
@@ -525,10 +525,9 @@ pub(super) fn login_screen(authed: Signal<bool>, busy: Signal<bool>) -> Element 
                 }
             }, move |result| {
                 match result {
-                    Ok(name) => {
+                    Ok(_) => {
                         crate::auth::clear_reset_token_from_url();
                         reset_token.set(String::new());
-                        username.set(name);
                         password.set(String::new());
                         confirm.set(String::new());
                         notice.set("Password changed. Log in with your new password.".to_string());

@@ -1,30 +1,19 @@
 //! `settings_suite` — the full-screen User Settings screen opened by the gear
-//! (and by "Profile"), laid out like Discord's: a section sidebar on the left
-//! (My Account, Profile, Profile Effects, Appearance, Notifications, Keybinds,
-//! then Log Out), the
-//! selected section in a centred column, and a close button with "ESC" on the
-//! right (Escape closes it too, see `app::popups`).
+//! (and by "Profile"), laid out like Discord's: a list of sections on the left
+//! with Log Out under it, the open section in a centred column, and a close
+//! button with "ESC" on the right (Escape closes it too, see `app::popups`).
+//! The server's settings are laid out by the same `settings_layout`.
 //!
-//! Sections:
+//! Most sections have a file of their own: `account_settings`,
+//! `profile_settings`, `profile_effects`, `appearance_settings` and
+//! `app::keybinds`. Two are here:
 //!
-//! - **Notifications** — the same three-level picker ("All messages" /
-//!   "Mentions only" / "Nothing") the old screen had, now WIRE-D to the
-//!   `crate::notify` engine: the level is persisted (localStorage) and read on
-//!   every inbound gateway message, and picking a notifying level also requests
-//!   the browser `Notification` permission so browser toasts start working.
-//! - **My Account** — `crate::account_settings`.
-//! - **Appearance** — `crate::appearance_settings`.
-//! - **Keybinds** — `crate::app::keybinds`.
-//!
-//! Privacy & Safety, Voice & Video, and Accessibility are deliberate follow-ups
-//! (out of scope here).
-//!
-//! Idioms are the crate's: plain `StyleRules` via `style_helpers::px`/`col`, a
-//! reactive `if active.get() == n` per tab that lowers to a `when`, the
-//! `view` + `.on_touch` click pattern guarded on `TouchPhase::Ended`,
-//! `text_input(value = …, on_change = …)` for the fields, and `button(label = …,
-//! on_click = …)` for the actions. `Signal` is `Copy`, so `move` closures
-//! capture copies of the same signals and stay `Fn`.
+//! - **Notifications**: which messages say that they are there ("All messages",
+//!   "Mentions only" or "Nothing"). `notify` keeps the choice, and it is read on
+//!   every message that comes in. Picking one of the first two also asks for the
+//!   browser's permission to show notifications.
+//! - **Voice & Video**: the microphone and the speaker, how noise is taken out,
+//!   and what the dialog that shares the screen starts with.
 
 use crate::theme;
 use crate::account_settings::AccountSettings;
@@ -127,9 +116,9 @@ pub(crate) fn settings_card(title: String, children: Vec<Element>) -> Element {
     }
 }
 
-/// The **Notifications** tab: the three-level picker, now wired. Selecting a
-/// notifying level (0 or 1) persists it and requests browser permission;
-/// selecting "Nothing" (2) just persists.
+/// The **Notifications** tab: the three-level picker. Selecting a notifying
+/// level (0 or 1) persists it and requests browser permission; selecting
+/// "Nothing" (2) just persists.
 fn notifications_tab(selected: Signal<u32>) -> Element {
     // On picking a notifying level: persist + request browser permission.
     // Detached: the prompt is the browser's, nothing here reads the answer,
@@ -294,11 +283,11 @@ fn voice_tab() -> Element {
     }
 }
 
-/// The full-screen user-settings screen (the gear's target): the tab bar over
-/// the active panel. The notification level is NOT owned here — it is passed in
-/// as a shared `Signal` (owned by `app_shell`), because the GATEWAY effect reads
-/// that same level on every inbound message; a single source of truth means a
-/// picker change is live for the next message without a re-open.
+/// The full-screen user-settings screen (the gear's target): the sections
+/// beside the open one. The notification level is NOT owned here — it is passed
+/// in as a shared `Signal` (owned by `app_shell`), because the GATEWAY effect
+/// reads that same level on every inbound message; a single source of truth
+/// means a picker change is live for the next message without a re-open.
 #[component]
 pub fn UserSettings(
     notif_mode: Signal<u32>,
@@ -308,8 +297,7 @@ pub fn UserSettings(
     on_close: Option<Rc<dyn Fn()>>,
     on_logout: Option<Rc<dyn Fn()>>,
 ) -> Element {
-    // Profile Effects is a backend capability: an idea-chat build has nothing
-    // to set there, so its sidebar row is hidden.
+    // Not every backend keeps profile effects.
     let effects = crate::backend::capabilities().profile_effects;
     let on_logout = Press::from(move || {
         if let Some(run) = &on_logout {

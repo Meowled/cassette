@@ -1,9 +1,9 @@
 //! Named roles over the idea-chat RPCs: the snapshot and the edits translate
 //! through `perms_map`, the colour pair below, and the `mentionable` flag, which
-//! rides the wire both ways on this branch. A role's position counts UP its
-//! ladder (lower is more senior), so RWND's position (higher first) is the
-//! negated idea-chat one, and reordering sends that negation through
-//! `move_role`. Colours go the other way:
+//! rides the wire both ways. A role's position counts UP its ladder (lower is
+//! more senior), so RWND's position (higher first) is the negated idea-chat
+//! one, and reordering sends that negation through `move_role`. Colours go the
+//! other way:
 //! idea-chat's `Option<u32>` (0xRRGGBB) and RWND's `""`/`#rrggbb` string map
 //! through one conversion pair both ways.
 
