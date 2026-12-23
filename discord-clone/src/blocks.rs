@@ -28,8 +28,8 @@ pub fn load(blocked: Signal<Vec<BlockedUser>>, rev: Signal<u32>) {
     });
 }
 
-/// Block (or, with `block` false, unblock) `user_id`, then reload the list.
-/// `done` runs after the server answered, whatever it said.
+/// Block (or, with `block` false, unblock) `user_id`, then reload the list. A
+/// refusal is said in a toast. `done` runs once it is done.
 pub fn set_blocked(
     user_id: i64,
     block: bool,
@@ -38,11 +38,14 @@ pub fn set_blocked(
     done: impl FnOnce() + 'static,
 ) {
     runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::set_blocked(user_id, block), move |result| {
-        if let Ok(list) = result {
-            blocked.set(list);
-            rev.set(rev.get() + 1);
+        match result {
+            Ok(list) => {
+                blocked.set(list);
+                rev.update(|n| n + 1);
+                done();
+            }
+            Err(why) => crate::toast::failed(why),
         }
-        done();
     });
 }
 

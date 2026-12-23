@@ -280,12 +280,15 @@ fn profile_card(
             })
         }
     } else {
-        let friend: Option<(&str, bool)> = match p.relationship.as_str() {
-            "none" => Some(("Add Friend", true)),
-            "incoming" => Some(("Accept Request", true)),
-            "outgoing" => Some(("Request Sent", false)),
+        let blocked = p.blocked;
+        let friend: Option<(&str, ButtonKind)> = match p.relationship.as_str() {
+            _ if blocked => Some(("Unblock", ButtonKind::Secondary)),
+            "none" => Some(("Add Friend", ButtonKind::Success)),
+            "incoming" => Some(("Accept Request", ButtonKind::Success)),
+            "outgoing" => Some(("Request Sent", ButtonKind::Secondary)),
             _ => None,
         };
+        let waits = !blocked && p.relationship == "outgoing";
         let relationship = p.relationship.clone();
         let friend_name = name.clone();
         ui! {
@@ -294,16 +297,22 @@ fn profile_card(
                     ctx.popup.set(None);
                     (open_dm)(user_id);
                 })
-                if let Some((label_text, enabled)) = friend {
+                if let Some((label_text, kind)) = friend {
                     TextButton(
                         label = label_text,
-                        kind = if enabled { ButtonKind::Success } else { ButtonKind::Secondary },
+                        kind = kind,
                         wide = true,
-                        disabled = !enabled,
+                        disabled = waits,
                         on_press = {
                             let relationship = relationship.clone();
                             let friend_name = friend_name.clone();
-                            move || friend_action(&relationship, user_id, friend_name.clone(), ctx)
+                            move || {
+                                if blocked {
+                                    block_action(false, user_id, ctx, None);
+                                } else {
+                                    friend_action(&relationship, user_id, friend_name.clone(), ctx, None);
+                                }
+                            }
                         },
                     )
                 }
@@ -409,12 +418,13 @@ fn role_chips(user_id: i64, in_server: bool, label: StyleRules) -> Element {
                         // roles into shared state via mentions::load_roles.
                         &crate::app::shell_alive(),
                         crate::backend::assign_role(role_id, user_id, add),
-                        move |result| {
-                            if result.is_ok() {
+                        move |result| match result {
+                            Ok(()) => {
                                 if let Some(sid) = crate::mentions::server_id() {
                                     crate::mentions::load_roles(sid);
                                 }
                             }
+                            Err(why) => crate::toast::failed(why),
                         },
                     );
                 }
@@ -436,9 +446,21 @@ fn role_chips(user_id: i64, in_server: bool, label: StyleRules) -> Element {
     }
 }
 
-/// Send / accept / cancel / remove, then refresh the profile so the card
-/// and menu show the new relationship.
-fn friend_action(relationship: &str, user_id: i64, username: String, ctx: UserPopupCtx) {
+/// The friend entry in the menu of somebody the user stands in `relationship`
+/// to, and what is said once it is done.
+fn friend_entry(relationship: &str, name: &str) -> (&'static str, String) {
+    match relationship {
+        "none" => ("Add Friend", format!("Friend request sent to {name}")),
+        "incoming" => ("Accept Friend Request", format!("{name} is now your friend")),
+        "outgoing" => ("Cancel Friend Request", "Friend request cancelled".to_string()),
+        _ => ("Remove Friend", format!("{name} is no longer your friend")),
+    }
+}
+
+/// Send, accept, cancel or end a friendship, whichever fits `relationship`,
+/// then refresh the profile so the card shows the new one. `said` goes into a
+/// toast once it is done, for a menu that is gone by then. A refusal always does.
+fn friend_action(relationship: &str, user_id: i64, username: String, ctx: UserPopupCtx, said: Option<String>) {
     let relationship = relationship.to_string();
     runtime_core::spawn_then_in(
         // Anchored on the app shell: the follow-up refresh writes the shell's
@@ -452,14 +474,25 @@ fn friend_action(relationship: &str, user_id: i64, username: String, ctx: UserPo
                 _ => crate::backend::remove_friend(user_id).await,
             }
         },
-        // The friends RPC's own result isn't read (the profile card carries
-        // the new relationship); only the profile refresh matters.
-        move |_| ctx.refresh(user_id),
+        move |result| {
+            match (result, said) {
+                (Err(why), _) => crate::toast::failed(why),
+                (Ok(_), Some(said)) => crate::toast::done(said),
+                (Ok(_), None) => {}
+            }
+            ctx.refresh(user_id);
+        },
     );
 }
 
-fn block_action(block: bool, user_id: i64, ctx: UserPopupCtx) {
-    crate::blocks::set_blocked(user_id, block, ctx.blocked, ctx.live_rev, move || ctx.refresh(user_id));
+/// Block or unblock somebody. `said` is for a menu, as in [`friend_action`].
+fn block_action(block: bool, user_id: i64, ctx: UserPopupCtx, said: Option<String>) {
+    crate::blocks::set_blocked(user_id, block, ctx.blocked, ctx.live_rev, move || {
+        if let Some(said) = said {
+            crate::toast::done(said);
+        }
+        ctx.refresh(user_id);
+    });
 }
 
 const MENU_W: f32 = 220.0;
@@ -493,20 +526,20 @@ fn user_menu(
             (dm)(user_id);
         }))));
         items.push(None);
-        let friend_label = match p.relationship.as_str() {
-            "none" => "Add Friend",
-            "incoming" => "Accept Friend Request",
-            "outgoing" => "Cancel Friend Request",
-            _ => "Remove Friend",
-        };
-        let (rel, uname) = (p.relationship.clone(), p.username.clone());
-        items.push(Some((friend_label.to_string(), p.relationship == "friends", Rc::new(move || {
-            friend_action(&rel, user_id, uname.clone(), ctx);
-            close();
-        }))));
+        let shown = crate::auth::shown_name(&p.username);
         let blocked = p.blocked;
-        items.push(Some((if blocked { "Unblock" } else { "Block" }.to_string(), !blocked, Rc::new(move || {
-            block_action(!blocked, user_id, ctx);
+        if !blocked {
+            let (label, said) = friend_entry(&p.relationship, &shown);
+            let (rel, uname) = (p.relationship.clone(), p.username.clone());
+            items.push(Some((label.to_string(), p.relationship == "friends", Rc::new(move || {
+                friend_action(&rel, user_id, uname.clone(), ctx, Some(said.clone()));
+                close();
+            }))));
+        }
+        let (block_label, block_said) =
+            if blocked { ("Unblock", format!("{shown} is no longer blocked")) } else { ("Block", format!("{shown} is blocked")) };
+        items.push(Some((block_label.to_string(), !blocked, Rc::new(move || {
+            block_action(!blocked, user_id, ctx, Some(block_said.clone()));
             close();
         }))));
         // Moderation, for someone holding the permission and acting on a
@@ -515,7 +548,6 @@ fn user_menu(
         let is_member = crate::mentions::username_of(user_id).is_some();
         let server = ctx.server.get().filter(|_| is_member && crate::mentions::my_rank().outranks(crate::mentions::rank_of(user_id)));
         if let Some(server_id) = server {
-            let shown = crate::auth::shown_name(&p.username);
             let allowed = [(Act::Kick, P::KICK_MEMBERS), (Act::TimeOut, P::MODERATE_MEMBERS), (Act::Ban, P::BAN_MEMBERS)]
                 .into_iter()
                 .filter(|&(_, needs)| crate::mentions::can(needs));
