@@ -17,9 +17,11 @@ pub fn presence_status_role(status: &str) -> &'static str {
     }
 }
 
-/// How big the avatar under the dot is: one in a row, or the one of a card.
+/// How big the avatar under the dot is: one in a bar, one in a row, or the one
+/// of a card.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum DotSize {
+    Bar,
     #[default]
     Row,
     Card,
@@ -30,6 +32,7 @@ impl DotSize {
     /// from the corner of the avatar's box.
     fn measures(self) -> (f32, f32, f32) {
         match self {
+            DotSize::Bar => (8.0, 2.0, 0.0),
             DotSize::Row => (10.0, 2.0, 0.0),
             DotSize::Card => (16.0, 4.0, 4.0),
         }

@@ -136,8 +136,12 @@ pub fn signed_out(app: &mut App) {
     }
     // Escape closes dialogs/menus; full-screen overlays close through their
     // Done pill — the DM screen's own, then any other panel's label.
+    // On a phone that pill is over the list of conversations, one step back
+    // from an open one.
     for _ in 0..3 {
-        if app.test_id("dm-done-pill").is_visible() {
+        if app.test_id("dm-mobile-back").is_visible() {
+            app.test_id("dm-mobile-back").click();
+        } else if app.test_id("dm-done-pill").is_visible() {
             app.test_id("dm-done-pill").click();
         } else if app.label("Done").is_visible() {
             app.label("Done").click();

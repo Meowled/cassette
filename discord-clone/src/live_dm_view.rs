@@ -38,7 +38,6 @@ use crate::app::dm_history::DmHistory;
 use crate::app::friend_picker::PickFor;
 use crate::app::member_list::{MembersButton, MembersPlace, People};
 use crate::app::message_box::{BoxPicker, MessageField, PickerButton, PickerPanel};
-use crate::app::user_popups::UserPopupCtx;
 use crate::app::{
     drafts, format_day_label, format_full_when, format_when, local_day_clock, message_row, outbox, pages, row_key,
     same_group, PresenceRole,
@@ -55,13 +54,13 @@ use crate::icon_button::{IconButton, IconButtonSize, Press};
 use crate::message_scroller::{Follow, MessageScroller};
 use crate::missing_messages::MissingMessages;
 use crate::pick_row::PickRow;
-use crate::presence_dot::PresenceDot;
+use crate::presence_dot::{DotSize, PresenceDot};
 use crate::skeleton::{Skeleton, SkeletonKind};
 use crate::typing_indicator::TypingIndicator;
 use crate::unsent_message::UnsentMessage;
 use crate::style_helpers::{col, pct, px, section_label, rounded};
 use crate::styles::{
-    DmName, DmNameButton, HomeRow, HomeRowFill, HomeRowName, HomeRowNameTone, HomeRowTall, HomeRowTexts, MessageArea, MessageAreaNarrow,
+    DirectBar, DmName, DmNameButton, HomeRow, HomeRowFill, HomeRowName, HomeRowNameTone, HomeRowTall, HomeRowTexts, MessageArea, MessageAreaNarrow,
     MessageBox, MessageButtons, MessageLine, PickName, PICK_FACE_PX,
 };
 
@@ -376,8 +375,10 @@ mod tests {
     }
 }
 
-/// The size of a conversation's picture in the list, and where it starts.
+/// The size of a conversation's picture in the list, in the bar over it, and
+/// where it starts.
 const DIRECT_FACE_PX: f32 = 32.0;
+const BAR_FACE_PX: f32 = 24.0;
 const START_FACE_PX: f32 = 80.0;
 
 /// The picture of a conversation: the other person's, or a group's icon.
@@ -397,6 +398,31 @@ fn DirectFace(#[prop(required)] dm: Dm, #[prop(static)] size: f32) -> Element {
             ..rounded(size / 2.0)
         }) {
             icon(icons_lucide::USERS).color(|| theme::live(theme::TEXT_ON_ACCENT)).size(size * 0.56)
+        }
+    }
+}
+
+/// The picture of a conversation with the status of the person it is with, on
+/// something of the colour `ring`.
+#[component]
+fn FaceAndStatus(
+    #[prop(required)] dm: Dm,
+    #[prop(static)] size: f32,
+    #[prop(static)] dot: DotSize,
+    #[prop(required)] presence_role: PresenceRole,
+    #[prop(reactive)] ring: &'static str,
+) -> Element {
+    let person = other_person(&dm).map(|(user_id, _)| user_id);
+    ui! {
+        view(style = StyleRules {
+            position: Some(Position::Relative),
+            flex_shrink: Some(grow(0.0)),
+            ..Default::default()
+        }) {
+            DirectFace(dm = dm, size = size)
+            if let Some(person) = person {
+                PresenceDot(size = dot, role = rx!(presence_role(person)), ring = ring)
+            }
         }
     }
 }
@@ -455,23 +481,16 @@ fn DirectLine(
                 .tall(rx!(if crate::app::mobile::is_phone() { HomeRowTall::Yes } else { HomeRowTall::No })),
             test_id = "live-dm-row",
         ) {
-            view(style = StyleRules {
-                position: Some(Position::Relative),
-                flex_shrink: Some(grow(0.0)),
-                ..Default::default()
-            }) {
-                DirectFace(dm = face, size = DIRECT_FACE_PX)
-                if let Some(person) = person {
-                    PresenceDot(
-                        role = rx!(presence_role(person)),
-                        ring = rx!(match (selected.get(), hovered.get()) {
-                            (true, _) => theme::BG_SELECTED,
-                            (false, true) => theme::BG_HOVER,
-                            (false, false) => theme::BG_SECONDARY,
-                        }),
-                    )
-                }
-            }
+            FaceAndStatus(
+                dm = face,
+                size = DIRECT_FACE_PX,
+                presence_role = presence_role,
+                ring = rx!(match (selected.get(), hovered.get()) {
+                    (true, _) => theme::BG_SELECTED,
+                    (false, true) => theme::BG_HOVER,
+                    (false, false) => theme::BG_SECONDARY,
+                }),
+            )
             view(style = HomeRowTexts()) {
                 text(style = HomeRowName().tone(tone)) {
                     move || {
@@ -789,7 +808,7 @@ fn live_dm_conversation(
         }
         rows
     });
-    let popup = people.popup;
+    let beside = people.clone();
     let is_group = memo(move || open_dm.with(|dm| dm.as_ref().is_some_and(|dm| dm.is_group)));
     ui! {
         view(style = StyleRules {
@@ -808,7 +827,7 @@ fn live_dm_conversation(
                 ..Default::default()
             }) {
                 if active.get().is_some() {
-                    DmHeader(dm = open_dm, friend_picker = friend_picker, members_pref = members_pref, popup = popup, rename = rename.clone())
+                    DmHeader(dm = open_dm, friend_picker = friend_picker, members_pref = members_pref, people = people.clone(), rename = rename.clone())
                     DmMessages(rows = rows, follow = follow.clone(), revealed = revealed, msgs = msgs.clone())
                     TypingIndicator(conversation = active)
                     DmComposer(active = active, dm = open_dm, follow = follow.clone(), picker = message_picker)
@@ -818,7 +837,7 @@ fn live_dm_conversation(
             }
             if is_group.get() && crate::app::members_visible(members_pref) {
                 MembersPlace(pref = members_pref) {
-                    GroupMembers(dm = open_dm, people = people.clone())
+                    GroupMembers(dm = open_dm, people = beside.clone())
                 }
             }
         }
@@ -886,14 +905,14 @@ fn other_person(dm: &Dm) -> Option<(i64, String)> {
 /// Asks for another name for the group conversation with this id, now called so.
 pub(crate) type AskName = Rc<dyn Fn(i64, &str)>;
 
-/// The bar over a conversation: its title, and for a group the member count and
-/// the "add people" and "members" buttons.
+/// The bar over a conversation: its picture and title, and for a group the "add
+/// people" and "members" buttons.
 #[component]
 fn DmHeader(
     #[prop(required)] dm: Memo<Option<Dm>>,
     #[prop(required)] friend_picker: Signal<Option<PickFor>>,
     #[prop(required)] members_pref: Signal<Option<bool>>,
-    #[prop(required)] popup: UserPopupCtx,
+    #[prop(required)] people: People,
     #[prop(required)] rename: AskName,
 ) -> Element {
     let is_group = memo(move || dm.get().is_some_and(|dm| dm.is_group));
@@ -901,25 +920,14 @@ fn DmHeader(
         move || dm.get(),
         move |dm: &Option<Dm>| match dm {
             Some(dm) => {
-                let (dm, rename) = (dm.clone(), rename.clone());
-                ui! { DmTitle(dm = dm, popup = popup, rename = rename) }
+                let (dm, people, rename) = (dm.clone(), people.clone(), rename.clone());
+                ui! { DmTitle(dm = dm, people = people, rename = rename) }
             }
             None => fragment(Vec::new()),
         },
     );
     ui! {
-        view(style = StyleRules {
-            padding_top: Some(px(10.0)),
-            padding_bottom: Some(px(10.0)),
-            padding_left: Some(px(16.0)),
-            padding_right: Some(px(16.0)),
-            border_bottom_width: Some(border_width(1.0)),
-            border_bottom_color: Some(col(theme::BG_TERTIARY)),
-            flex_direction: Some(FlexDirection::Row),
-            align_items: Some(AlignItems::Center),
-            gap: Some(px(12.0)),
-            ..Default::default()
-        }) {
+        view(style = DirectBar()) {
             { crate::app::mobile::back_button("dm-mobile-back", || crate::app::mobile::show(crate::app::mobile::Pane::List)) }
             title
             // The e2ee lock shows only when the backend truly encrypts;
@@ -933,15 +941,12 @@ fn DmHeader(
             if is_group.get() {
                 view(style = StyleRules {
                     flex_direction: Some(FlexDirection::Row),
-                    // A long title gives way, not the count.
+                    // A long title gives way, not the buttons.
                     flex_shrink: Some(grow(0.0)),
                     align_items: Some(AlignItems::Center),
                     gap: Some(px(4.0)),
                     ..Default::default()
                 }) {
-                    text(style = StyleRules { font_size: Some(px(13.0)), color: Some(col(theme::TEXT_MUTED)), ..Default::default() }) {
-                        move || format!("{} members", dm.get().map_or(0, |dm| dm.participants.len()))
-                    }
                     IconButton(
                         test_id = "group-add-people",
                         label = "Add People",
@@ -957,12 +962,26 @@ fn DmHeader(
     }
 }
 
-/// The title of `dm`. A press on a group's asks for another name (`rename`); a
-/// press on a person's opens their card, a right press their menu.
+/// The picture and the title of `dm`. A press on a group's asks for another name
+/// (`rename`); a press on a person's opens their card, a right press their menu.
 #[component]
-fn DmTitle(#[prop(required)] dm: Dm, #[prop(required)] popup: UserPopupCtx, #[prop(required)] rename: AskName) -> Element {
+fn DmTitle(#[prop(required)] dm: Dm, #[prop(required)] people: People, #[prop(required)] rename: AskName) -> Element {
     let (id, name) = (dm.channel_id, dm.name.clone().unwrap_or_default());
     let (is_group, person) = (dm.is_group, other_person(&dm).map(|(user_id, _)| user_id));
+    let popup = people.popup;
+    let hovered = signal(false);
+    let face = {
+        let dm = dm.clone();
+        ui! {
+            FaceAndStatus(
+                dm = dm,
+                size = BAR_FACE_PX,
+                dot = DotSize::Bar,
+                presence_role = people.presence_role,
+                ring = rx!(if hovered.get() { theme::BG_HOVER } else { theme::BG_PRIMARY }),
+            )
+        }
+    };
     let title = ui! {
         text(style = DmName()) {
             move || {
@@ -972,13 +991,12 @@ fn DmTitle(#[prop(required)] dm: Dm, #[prop(required)] popup: UserPopupCtx, #[pr
         }
     };
     if is_group {
-        let hovered = signal(false);
         let pencil = ui! {
             if hovered.get() || crate::app::mobile::is_phone() {
                 icon(icons_lucide::PENCIL).color(|| theme::live(theme::TEXT_MUTED)).size(14.0)
             }
         };
-        return pressable(vec![title, pencil], move || (rename)(id, &name))
+        return pressable(vec![face, title, pencil], move || (rename)(id, &name))
             .with_style(DmNameButton())
             .test_id("group-rename")
             .on_hover(move |over| hovered.set(over))
@@ -987,8 +1005,12 @@ fn DmTitle(#[prop(required)] dm: Dm, #[prop(required)] popup: UserPopupCtx, #[pr
     let Some(user_id) = person else { return title };
     let name: Ref<ViewHandle> = Ref::new();
     ui! {
-        view(style = DmNameButton(), test_id = "dm-title") { title }
+        view(style = DmNameButton(), test_id = "dm-title") {
+            face
+            title
+        }
             .bind(name)
+            .on_hover(move |over| hovered.set(over))
             .a11y_role(Role::Button)
             .focusable(true)
             .on_key_down(on_press_key(move || popup.open_under(user_id, name)))

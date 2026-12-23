@@ -4270,7 +4270,7 @@ stylesheet! {
 
 /// How far the fill of a [`DmNameButton`] reaches past the name.
 const DM_NAME_PAD: f32 = 8.0;
-const DM_NAME_GAP: f32 = 6.0;
+const DM_NAME_GAP: f32 = 8.0;
 
 stylesheet! {
     /// The name over a direct conversation, in one line.
@@ -4288,6 +4288,22 @@ stylesheet! {
 /// The bar over the channels ends where the one over the chat does
 /// (`app::messages`).
 const SERVER_BAR_H: f32 = 49.0;
+
+stylesheet! {
+    /// The bar over a direct conversation, as tall as the one over a channel.
+    pub DirectBar<()> {
+        base(_t) {
+            min_height: SERVER_BAR_H,
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            gap: LINE_GAP,
+            padding_horizontal: ROW_PAD,
+            border_bottom_width: 1.0,
+            border_bottom_color: col(theme::BG_TERTIARY),
+        }
+    }
+}
 
 stylesheet! {
     /// The bar with the open server's name, all of which opens the server's
@@ -4364,8 +4380,8 @@ stylesheet! {
 }
 
 stylesheet! {
-    /// Around the [`DmName`] of a group, which asks for another name when it is
-    /// pressed. The name stays where a person's would be.
+    /// Around the picture and the [`DmName`] of a conversation, which answer a
+    /// press. The picture stays in line with the messages under it.
     pub DmNameButton<()> {
         base(_t) {
             min_width: 0.0,

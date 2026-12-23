@@ -102,7 +102,7 @@ fn lines(mut people: Vec<Person>) -> Vec<Line> {
 pub(crate) struct People {
     /// Moves when a role or who holds it changes. In a group nobody has a role.
     roles: Option<Memo<u64>>,
-    presence_role: PresenceRole,
+    pub(crate) presence_role: PresenceRole,
     pub(crate) popup: UserPopupCtx,
 }
 

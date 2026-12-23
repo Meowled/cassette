@@ -68,8 +68,8 @@ pub(super) fn take_in(s: &ShellState, dm_id: i64, message: LiveDmMsg) {
 }
 
 /// On a desktop it starts after the server rail, which stays on screen: a server
-/// tile switches back, as in Discord. A phone gives it the window, under a bar
-/// with a way back.
+/// tile switches back, as in Discord. A phone gives it the window, with the list
+/// under a bar that has a way back to the servers.
 #[component]
 fn Directs(#[prop(required)] shell: ShellState, #[prop(required)] members_pref: Signal<Option<bool>>) -> Element {
     let ShellState {
@@ -129,7 +129,7 @@ fn Directs(#[prop(required)] shell: ShellState, #[prop(required)] members_pref: 
             overflow: Some(Overflow::Hidden),
             ..Default::default()
         }) {
-            if mobile::is_phone() {
+            if mobile::is_phone() && !mobile::hidden(mobile::Pane::List) {
                 view(style = StyleRules {
                     flex_direction: Some(FlexDirection::Row),
                     align_items: Some(AlignItems::Center),
