@@ -5,7 +5,8 @@
 //! new message, a picture that loads) or the height of the window onto it (the
 //! reply bar, a longer draft, a phone's pane opening). A reader who scrolls up
 //! stays where they are until they come back down, press "Jump to bottom",
-//! send something or open another conversation.
+//! send something or open another conversation. Older messages that go in above
+//! them do not move what they see.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -15,6 +16,7 @@ use runtime_core::{
     Position, Ref, ScrollViewHandle, Signal, StyleRules, Tokenized, ViewHandle,
 };
 
+use crate::app::pages::{self, Pages};
 use crate::jump_to_bottom_button::JumpToBottomButton;
 
 /// How far above its end a list still counts as being there.
@@ -43,6 +45,12 @@ impl Place {
     fn read_up_from(self, before: Place) -> bool {
         self.offset < before.offset && self.list == before.list && self.window == before.window
     }
+
+    /// The offset that shows the same rows once the list is `list` tall
+    /// because it grew at its start.
+    fn below(self, list: f32) -> f32 {
+        (self.offset + list - self.list).max(0.0)
+    }
 }
 
 /// Keeps one [`MessageScroller`] at its newest message. It outlives the scroll
@@ -57,6 +65,8 @@ pub struct Follow {
     place: Rc<Cell<Place>>,
     /// The scroll view was just mounted, so it stands at its top.
     mounted: Rc<Cell<bool>>,
+    /// Older messages were just put in, so the list grows at its start.
+    older: Rc<Cell<bool>>,
 }
 
 impl Follow {
@@ -68,7 +78,23 @@ impl Follow {
             away: signal(false),
             place: Rc::default(),
             mounted: Rc::default(),
+            older: Rc::default(),
         }
+    }
+
+    /// Notice when older messages of the open `conversation` have come, to keep
+    /// the reader's place then. Call it once, where the list is made.
+    pub fn hold_for_older(&self, conversation: Signal<Option<i64>>) {
+        let older = self.older.clone();
+        let before = Cell::new((None, Pages::default()));
+        runtime_core::effect!({
+            let open = conversation.get();
+            let page = open.map(pages::of).unwrap_or_default();
+            let (was_open, was) = before.replace((open, page));
+            if was_open == open && was.here && was.coming && !page.coming && !page.lost {
+                older.set(true);
+            }
+        });
     }
 
     /// Scroll to the newest message and stay there.
@@ -117,14 +143,17 @@ impl Follow {
 
     fn resized(&self) {
         let mounted = self.mounted.replace(false);
+        let older = self.older.replace(false);
         if !self.away.get() {
             self.to_newest();
             return;
         }
-        let now = self.place_at(self.place.get().offset);
-        self.place.set(now);
-        if mounted {
-            self.scroll.with(|s| s.scroll_to(0.0, now.offset));
+        let before = self.place.get();
+        let now = self.place_at(before.offset);
+        let offset = if older { before.below(now.list) } else { before.offset };
+        self.place.set(Place { offset, ..now });
+        if mounted || older {
+            self.scroll.with(|s| s.scroll_to(0.0, offset));
         }
     }
 
@@ -201,6 +230,14 @@ mod tests {
     fn a_reader_who_scrolls_up_moves_the_list_at_the_same_sizes() {
         assert!(Place { offset: 900.0, ..END }.read_up_from(END));
         assert!(!Place { offset: 1300.0, ..END }.read_up_from(END));
+    }
+
+    #[test]
+    fn older_messages_above_the_reader_do_not_move_what_they_see() {
+        let reading = Place { offset: 60.0, ..END };
+        assert_eq!(reading.below(3500.0), 1560.0);
+        // The button above the messages went away with the last of them.
+        assert_eq!(Place { offset: 0.0, ..END }.below(1970.0), 0.0);
     }
 
     #[test]

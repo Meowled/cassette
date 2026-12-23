@@ -1442,14 +1442,17 @@ fn scrolling_back_pulls_earlier_pages_of_a_busy_channel(_app: &mut App) {
     again.app.text("filler 60").assert_visible();
 
     // Reading up to the top of the loaded window mounts the "Load earlier
-    // messages" button (MissingMessages); tapping it pulls one more
-    // history page, so the very first row comes onto the screen.
+    // messages" button (MissingMessages); tapping it pulls one more history
+    // page. What was on the screen stays there, and the very first row is
+    // above it.
     again.app.test_id("msg-scroll").scroll_to(0.0, 0.0);
     again.app.text("Load earlier messages").assert_visible();
     shot(&mut again.app, "chat-scrollback-pill");
     again.app.text("Load earlier messages").click();
-    assert!(eventually(15, || again.app.text("filler 1").count() > 0),
+    assert!(eventually(15, || again.app.test_id("load-earlier").count() == 0),
         "the earlier page never loaded");
+    again.app.text("filler 11").assert_in_viewport();
+    again.app.test_id("msg-scroll").scroll_to(0.0, 0.0);
     again.app.text("filler 1").assert_in_viewport();
     shot(&mut again.app, "chat-scrollback-loaded");
 }

@@ -1150,6 +1150,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // (see `message_scroller`). Another channel opens at its newest message,
     // unless a search result is being opened in it.
     let msg_follow = Follow::new();
+    msg_follow.hold_for_older(active_live_channel);
     jump::install(msg_follow.clone());
     {
         let follow = msg_follow.clone();

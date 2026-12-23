@@ -738,6 +738,7 @@ fn live_dm_conversation(
         live_dms.get().into_iter().find(|dm| dm.channel_id == open)
     });
     let follow = Follow::new();
+    follow.hold_for_older(active);
     {
         let follow = follow.clone();
         runtime_core::effect!({
