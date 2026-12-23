@@ -72,8 +72,8 @@ pub(super) fn resize_handle(width: Signal<f32>, sign: f32, id: &'static str) -> 
 // restores the manual width (we only read it here — we never overwrite it, so
 // a user's dragged choice is never fought).
 //
-// Calling these inside the reactive style closures (`sidebar_style`,
-// `member_panel`'s `panel_style`) is what subscribes the layout to the
+// Calling these inside the reactive style closures (the sidebar's, the
+// member list's) is what subscribes the layout to the
 // viewport: each closure re-runs on a real resize and re-resolves its `width`.
 // Same idiom whiteboard's `chrome.rs` popover uses for a viewport-driven
 // height — no hand-rolled resize detection, just the framework's
@@ -107,12 +107,22 @@ pub(super) fn chat_content_width_for(vw: f32, sidebar: f32, member: f32) -> f32 
     (pane - 2.0 * 16.0).max(320.0)
 }
 
-/// `(rendered sidebar width, rendered member width)` for the current viewport,
-/// then the chat column's content width: `member` counts as 0 while the
-/// member panel is hidden, exactly as the layout collapses it.
+/// The chat column's content width for the current viewport. The member list
+/// takes room from it only while it shows, and stands beside the chat.
 pub(super) fn chat_content_width(sidebar: Signal<f32>, member: Signal<f32>, member_visible: bool) -> f32 {
-    let (sb, mem) = effective_panel_widths(sidebar, member);
-    chat_content_width_for(viewport_size().get().width, sb, if member_visible { mem } else { 0.0 })
+    let list = if member_visible && !mobile::members_overlay() { member_list_width(sidebar, member) } else { 0.0 };
+    chat_content_width_for(viewport_size().get().width, effective_panel_widths(sidebar, member).0, list)
+}
+
+/// How wide the member list is drawn. Where it slides over the chat that is as
+/// wide as it was dragged. Beside the chat it is the first to give way in a
+/// narrow window, but never gets thinner than its handle can make it.
+pub(super) fn member_list_width(sidebar: Signal<f32>, member: Signal<f32>) -> f32 {
+    if mobile::members_overlay() {
+        member.get()
+    } else {
+        effective_panel_widths(sidebar, member).1.max(SIDEBAR_MIN)
+    }
 }
 
 /// `(rendered sidebar width, rendered member width)` for the current viewport.
@@ -166,8 +176,8 @@ pub(super) fn effective_panel_widths_for(vw: f32, sidebar: f32, member: f32) -> 
 /// Thin signal-reading wrapper over [`effective_panel_widths_for`]: reads the
 /// live `viewport_size()` and the user's manual `sidebar_width` /
 /// `member_panel_width` signals, then folds the viewport into the rendered
-/// widths. Called *inside* the reactive style closures (see `sidebar_style`
-/// and `member_panel`'s `panel_style`), which is what subscribes the layout to
+/// widths. Called *inside* the reactive style closures (the sidebar's and the
+/// member list's), which is what subscribes the layout to
 /// the framework's `viewport_size()` signal — every real window resize re-runs
 /// the closure and re-resolves the width (no hand-rolled resize detection).
 pub(super) fn effective_panel_widths(sidebar: Signal<f32>, member: Signal<f32>) -> (f32, f32) {

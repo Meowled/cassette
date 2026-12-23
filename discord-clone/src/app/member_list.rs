@@ -101,7 +101,7 @@ struct List {
 }
 
 pub(super) fn build(s: &ShellState) -> Element {
-    let ShellState { active_live_server, live_members, .. } = s.clone();
+    let ShellState { active_live_server, live_members, member_panel_width, sidebar_width, .. } = s.clone();
     let names = memo(|| {
         crate::mentions::revision();
         crate::mentions::names_version()
@@ -123,8 +123,8 @@ pub(super) fn build(s: &ShellState) -> Element {
         lines(live_members.get().into_iter().map(person).collect())
     });
     ui! {
-        view(style = StyleRules {
-            width: Some(px(260.0)),
+        view(style = move || StyleRules {
+            width: Some(px(member_list_width(sidebar_width, member_panel_width))),
             flex_shrink: Some(grow(0.0)),
             background: Some(col(BG_SIDEBAR)),
             border_left_width: Some(border_width(1.0)),
