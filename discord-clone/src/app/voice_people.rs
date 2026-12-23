@@ -94,9 +94,9 @@ pub(super) fn VoicePeople(
 /// Somebody in the channel: their picture, with a ring while they are heard,
 /// their name, and marks for what they switched off or on.
 ///
-/// A press on somebody who shares opens the large view on their screen, any
-/// other reaches the channel's row. A right click on somebody else opens their
-/// volume while this tab is in the call with them (`here`).
+/// While this tab is in the call with them (`here`), a press on somebody else
+/// who shares opens the large view on their screen, and a right click opens
+/// their volume. Any other press reaches the channel's row.
 #[component]
 fn VoicePerson(
     #[prop(required)] who: CallPerson,
@@ -169,12 +169,15 @@ fn VoicePerson(
             }
         }
         .on_touch(move |ev| {
-            if asks_for_menu(ev) && !me && here.get() {
+            if me || !here.get() {
+                return TouchResponse::IGNORED;
+            }
+            if asks_for_menu(ev) {
                 menu.set(if menu.get() == Some(who.user) { None } else { Some(who.user) });
                 return TouchResponse::CONSUMED;
             }
             // On the way down: the channel's row takes the release, to open the stage.
-            if who.sharing() && ev.phase == TouchPhase::Began && !asks_for_menu(ev) {
+            if who.sharing() && ev.phase == TouchPhase::Began {
                 watch.set(vec![who.user]);
                 viewer_open.set(true);
                 return TouchResponse::CONSUMED;

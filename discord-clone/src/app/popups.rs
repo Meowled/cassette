@@ -111,7 +111,7 @@ fn popups(s: &ShellState) -> Rc<Vec<Entry>> {
 fn dialogs(s: &ShellState) -> Rc<Vec<Entry>> {
     let ShellState {
         cc_open, create_open, dc_open, invite_mode, join_open, live_invite_mode,
-        notif_mode, profile_mode, rc_open, share_dialog_open, shortcuts_mode, ss_open, ..
+        notif_mode, profile_mode, rc_open, share_dialog_open, share_viewer_open, shortcuts_mode, ss_open, ..
     } = s.clone();
     Rc::new(vec![
         // The crop dialog's close also releases its object URL.
@@ -127,6 +127,7 @@ fn dialogs(s: &ShellState) -> Rc<Vec<Entry>> {
         flag(join_open),
         flag(invite_mode),
         flag(share_dialog_open),
+        flag(share_viewer_open),
         flag(live_invite_mode),
         flag(shortcuts_mode),
         flag(profile_mode),

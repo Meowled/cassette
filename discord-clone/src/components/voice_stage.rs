@@ -90,7 +90,8 @@ fn StageGrid(
 }
 
 /// One of `count` people: their `screen` or camera over the whole tile, or their picture on their colour. Their name is in a
-/// corner, and a ring is around the tile while they are heard. A shared screen has buttons that show it large.
+/// corner, and a ring is around the tile while they are heard. Somebody else's screen has buttons that show it large; this tab
+/// has no picture of its own.
 #[component]
 fn StageTile(
     #[prop(required)] who: CallPerson,
@@ -100,6 +101,7 @@ fn StageTile(
     #[prop(required)] viewer_open: Signal<bool>,
     #[prop(required)] watch: Signal<Vec<i64>>,
 ) -> Element {
+    let watchable = screen && !handle.eq_ignore_ascii_case(&crate::auth::current_username());
     let face = crate::avatar_chip::avatar_chip(&handle, theme::ACCENT, FACE_PX);
     let cell_style = move || {
         let cols = crate::share_watch::stage_columns(count.get());
@@ -175,7 +177,7 @@ fn StageTile(
                         ..Default::default()
                     }) { name }
                 }
-                if screen {
+                if watchable {
                     view(style = corner_button(10.0), test_id = "stage-watch") {
                         text(style = button_text()) { "Watch" }
                     }

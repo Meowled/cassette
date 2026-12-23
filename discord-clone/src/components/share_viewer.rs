@@ -89,7 +89,7 @@ fn pill_text() -> StyleRules {
     StyleRules { font_size: Some(px(12.0)), color: Some(col(theme::TEXT_STRONG)), ..Default::default() }
 }
 
-/// The viewer, while it is `open` during a call.
+/// The viewer, while it is `open` during a call. It closes when the call ends.
 #[component]
 pub fn ShareViewer(
     open: Signal<bool>,
@@ -99,6 +99,11 @@ pub fn ShareViewer(
     #[prop(static)] roster: Roster,
 ) -> Element {
     let shown = memo(move || joined.get().filter(|_| open.get()).map(|(_, channel)| i64::from(channel)));
+    runtime_core::effect!({
+        if joined.get().is_none() {
+            open.set(false);
+        }
+    });
     ui! {
         match shown.get() {
             None => {},
@@ -109,8 +114,8 @@ pub fn ShareViewer(
     }
 }
 
-/// The screens shared in `channel`: a chip for each, and the watched ones as large as they fit. None of it is built again while
-/// people talk, or the videos would start over each time.
+/// The screens others share in `channel`: a chip for each, and the watched ones as large as they fit. None of it is built again
+/// while people talk, or the videos would start over each time.
 #[component]
 fn ShareScreens(
     #[prop(static)] channel: i64,
@@ -119,7 +124,10 @@ fn ShareScreens(
     #[prop(required)] open: Signal<bool>,
     #[prop(required)] watch: Signal<Vec<i64>>,
 ) -> Element {
-    let sharers = memo(move || people.with(|all| all.iter().filter(|p| p.screen_share).cloned().collect::<Vec<_>>()));
+    let me = crate::auth::current_username();
+    let sharers = memo(move || {
+        people.with(|all| all.iter().filter(|p| p.screen_share && !p.username.eq_ignore_ascii_case(&me)).cloned().collect::<Vec<_>>())
+    });
     let shown = memo(move || {
         let active: Vec<i64> = sharers.with(|all| all.iter().map(|p| p.user_id).collect());
         crate::share_watch::effective(&watch.get(), &active)
@@ -207,7 +215,7 @@ fn ShareScreens(
                         ..Default::default()
                     }) {
                         text(style = StyleRules { font_size: Some(px(14.0)), color: Some(col(theme::TEXT_FAINT)), ..Default::default() }) {
-                            "Nobody is sharing their screen right now."
+                            "Nobody else is sharing their screen right now."
                         }
                     }
                 }
