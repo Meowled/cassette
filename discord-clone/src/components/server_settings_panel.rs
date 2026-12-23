@@ -1,67 +1,42 @@
-//! `server_settings_panel` — the LIVE server's own settings overlay: rename the
-//! server, upload/remove its icon, add (or re-role) a member
-//! by numeric user id, and transfer ownership to another member by numeric user
-//! id.
+//! `server_settings_panel` — the LIVE server's own settings overlay: its name
+//! and icon (`overview_settings`), its roles, emoji and stickers, adding a
+//! member by numeric user id, and transferring ownership to another member by
+//! numeric user id.
 //!
 //! Full-screen like User Settings (`settings_suite::settings_layout`): the
 //! server's name over an Overview / Roles / Members sidebar on the left, the
-//! selected section on the right, and ✕ / Escape to close. Built once and
-//! collapsed while closed (the overlays' idiom). The `open` /
-//! `busy` / `error` / `servers` / `server_id` / `name` / `icon` /
-//! `new_owner_id` / `add_member_user_id` signals are all
-//! owned by the caller (`app.rs`), which seeds `name`/`icon` from the active
-//! live server on open. `server_id` is read at submit time (`None` outside
-//! live mode = a no-op), so the panel is inert outside live mode — the same
-//! shape the channel-management modals use.
+//! selected section on the right, and ✕ / Escape to close. `server_id` is read
+//! at submit time (`None` outside live mode = a no-op), so the panel is inert
+//! outside live mode.
 //!
 //! Permission model: the sidebar lists only the sections the user's
 //! permissions allow (Overview: Manage Server; Roles: Manage Roles; Members:
 //! Create Invite, with the owner-only transfer). The backend enforces every
-//! check; on a rejection
-//! the backend's own message is shown verbatim in the red `error` line. After
-//! any successful op the caller's `servers` list (and thus the rail's live
-//! section) is re-fetched via `crate::servers::list_servers`, so the renamed
-//! name / new icon appear without a reload; after a successful add the roster
-//! (`members`) is re-fetched via `crate::backend::list_members`, so the new
-//! member's row appears.
+//! check; on a rejection the backend's own message is shown verbatim in the red
+//! `error` line. After a successful transfer the caller's `servers` list is
+//! re-fetched; after that or a successful add the roster (`members`) is
+//! re-fetched via `crate::backend::list_members`, so the new member's row
+//! appears.
 //!
-//! Idioms (verified against `delete_channel_modal.rs`): one `switch` keyed on
-//! `busy`; each section's button label flips to its busy verb; `Signal` is
-//! `Copy`, so every `move` closure captures a copy and stays `Fn`; the
-//! section buttons are built *inside* the render closure (a pre-built
+//! The section buttons are built *inside* the render closure (a pre-built
 //! `Element` moved into an `Fn` render closure is gone after the first
 //! rebuild, E0507). The owner gate is a build-time lookup of the signed-in
 //! user's own row in `live_members` (`role == "owner"`).
 use crate::theme;
 use runtime_core::{
     component, memo, rx, signal, ui, AlignItems, Element, FlexDirection, FontWeight,
-    JustifyContent, ObjectFit, Overflow, Position, Signal, StyleRules, TouchResponse,
+    Overflow, Position, Signal, StyleRules, TouchResponse,
 };
-use file_picker::{FilePicker, MediaKind, PickOutcome, PickRequest};
 
+use crate::overview_settings::OverviewPage;
 use crate::roles_settings::RolesPage;
 use crate::settings_suite::{nav_id, open_section, NavRow};
-use crate::style_helpers::{col, pct, px, section_label, rounded};
+use crate::style_helpers::{col, pct, px, section_label};
 use std::rc::Rc;
-
-// Discord dark palette (kept local so the component is self-contained).
 
 /// The sidebar's sections, in order (the `section` signal's index).
 const SECTIONS: [&str; 5] = ["Overview", "Roles", "Manage Members", "Emoji", "Stickers"];
 
-/// A text input bound two-way to `value`, carrying a `test_id` for the robot
-/// suite (the `controls::text_field` shape plus the id).
-fn text_field_id(value: Signal<String>, test_id: &'static str, placeholder: &str, style: StyleRules) -> Element {
-    ui! {
-        text_input(
-            value = value,
-            on_change = move |v: String| value.set(v),
-            placeholder = placeholder.to_string(),
-            test_id = test_id,
-            style = style,
-        )
-    }
-}
 const SECTION_OVERVIEW: usize = 0;
 const SECTION_ROLES: usize = 1;
 const SECTION_EMOJI: usize = 3;
@@ -85,21 +60,17 @@ pub(crate) fn any_section() -> bool {
 }
 
 /// The LIVE server-settings panel. `open` gates the overlay; `server_id` is
-/// the target (read at submit time, `None` = no-op); `name`/`icon`/
-/// `new_owner_id` are the three inputs (seeded by the caller on open);
-/// `busy` is true while an RPC is in flight; `error` holds the backend's
-/// rejection message; `servers` is the caller's live server list, re-fetched
-/// on any successful op so the rail's name/icon refresh; `members` is the
-/// active live server's roster, used to gate the owner-only
-/// transfer-ownership section and re-fetched after a successful add so the
-/// new member's row appears; `add_member_user_id` is the add-member
+/// the target (read at submit time, `None` = no-op); `new_owner_id` is the
+/// transfer section's input; `busy` is true while an RPC is in flight; `error`
+/// holds the backend's rejection message; `servers` is the caller's live server
+/// list; `members` is the active live server's roster, used to gate the
+/// owner-only transfer-ownership section and re-fetched after a successful add
+/// so the new member's row appears; `add_member_user_id` is the add-member
 /// section's input (a numeric user id).
 #[component]
 pub fn ServerSettingsPanel(
     open: Signal<bool>,
     server_id: Signal<Option<i64>>,
-    name: Signal<String>,
-    icon: Signal<String>,
     new_owner_id: Signal<String>,
     busy: Signal<bool>,
     error: Signal<String>,
@@ -109,8 +80,6 @@ pub fn ServerSettingsPanel(
 ) -> Element {
     let close = open;
     let sid = server_id;
-    let nm = name;
-    let ic = icon;
     let owner = new_owner_id;
     let b = busy;
     let e = error;
@@ -137,127 +106,7 @@ pub fn ServerSettingsPanel(
     // render-closure `.on_touch` can call it and the `async move` block gets its
     // own copies — the exact shape of `delete_channel_modal.rs`'s `on_delete`.
     // No client-side permission check: the backend decides and its message is
-    // surfaced verbatim in `error`; on success the caller's `servers` list is
-    // re-fetched (and the name/icon inputs are nudged to the new values).
-    let do_rename = move || {
-        let Some(sid0) = sid.get() else {
-            return;
-        };
-        let new_name = nm.get();
-        e.set(String::new());
-        b.set(true);
-        let b2 = b;
-        let e2 = e;
-        let srv2 = srv;
-        let nm2 = nm;
-        let ic2 = ic;
-        // Shell state: the RPCs happen in the future and every signal write
-        // lands in the callback, anchored on the app shell so a torn-down
-        // scope drops the writes instead of touching freed slots.
-        runtime_core::spawn_then_in(
-            &crate::app::shell_alive(),
-            async move {
-                let renamed = crate::backend::rename_server(sid0, new_name).await;
-                let list = match renamed {
-                    Ok(_) => crate::backend::list_servers().await.ok(),
-                    Err(_) => None,
-                };
-                (renamed, list)
-            },
-            move |(renamed, list)| {
-                match renamed {
-                    Ok(r) => {
-                        if let Some(list) = list {
-                            srv2.set(list);
-                        }
-                        nm2.set(r.name.clone());
-                        ic2.set(r.icon_url.clone().unwrap_or_default());
-                    }
-                    Err(msg) => e2.set(msg),
-                }
-                b2.set(false);
-            },
-        );
-    };
-    // Upload: pick one image (the avatar flow's picker + encode, against the
-    // same 256 KB cap the backend applies to icons) and save it. `ic` holds the
-    // stored `/media/…` path the preview shows. Remove clears it. A dismissed
-    // picker is not an error.
-    // What the icon handler's future returns so its callback can do every
-    // signal write: an abort (silent, or with a message to show) or the
-    // saved icon plus the refreshed server list.
-    struct IconOutcome {
-        skipped: bool,
-        err: Option<String>,
-        icon_url: Option<String>,
-        servers: Option<Vec<crate::servers::ServerSummary>>,
-    }
-    let icon_abort = move |err: Option<String>| IconOutcome {
-        skipped: true, err, icon_url: None, servers: None
-    };
-    let do_icon = move |upload: bool| {
-        let Some(sid0) = sid.get() else {
-            return;
-        };
-        if b.get() {
-            return;
-        }
-        e.set(String::new());
-        b.set(true);
-        let b2 = b;
-        let e2 = e;
-        let srv2 = srv;
-        let ic2 = ic;
-        // Shell state: the picker, the read and the RPCs happen in the
-        // future and every signal write lands in the callback, anchored on
-        // the app shell so a torn-down scope drops the writes.
-        runtime_core::spawn_then_in(
-            &crate::app::shell_alive(),
-            async move {
-                let icon_opt = if upload {
-                    let picked = match FilePicker::new().pick(PickRequest::media(MediaKind::Images)).await {
-                        Ok(PickOutcome::Picked(files)) => files,
-                        Ok(_) => return icon_abort(None),
-                        Err(err) => return icon_abort(Some(format!("file picker: {err}"))),
-                    };
-                    let Some(file) = picked.get(0) else {
-                        return icon_abort(None)
-                    };
-                    let encoded = match file.read_all().await {
-                        Ok(bytes) => crate::profile_settings::validate_and_encode_small_image(file.mime(), &bytes, "icon"),
-                        Err(err) => Err(format!("could not read the file: {err}")),
-                    };
-                    match encoded {
-                        Ok(url) => Some(url),
-                        Err(msg) => return icon_abort(Some(msg)),
-                    }
-                } else {
-                    None
-                };
-                match crate::backend::set_server_icon(sid0, icon_opt).await {
-                    Ok(r) => {
-                        let servers = if let Ok(list) = crate::backend::list_servers().await { Some(list) } else { None };
-                        IconOutcome { skipped: false, err: None, icon_url: Some(r.icon_url.clone().unwrap_or_default()), servers }
-                    }
-                    Err(msg) => IconOutcome { skipped: false, err: Some(msg), icon_url: None, servers: None },
-                }
-            },
-            move |outcome: IconOutcome| {
-                if let Some(msg) = outcome.err {
-                    e2.set(msg);
-                }
-                if !outcome.skipped {
-                    if let Some(list) = outcome.servers {
-                        srv2.set(list);
-                    }
-                    if let Some(url) = outcome.icon_url {
-                        ic2.set(url);
-                    }
-                }
-                b2.set(false);
-            },
-        );
-    };
+    // surfaced verbatim in `error`.
     let do_transfer = move || {
         let Some(sid0) = sid.get() else {
             return;
@@ -373,8 +222,8 @@ pub fn ServerSettingsPanel(
     // flight; the error key re-runs the closure when the backend's message
     // lands. The buttons are built *inside* the render closure (a pre-built
     // `Element` moved into an `Fn` render closure is gone after the first
-    // rebuild, E0507). `do_rename`/`do_icon`/`do_transfer` capture only
-    // `Copy` signals, so they're `Copy` + `Fn` and can be invoked here.
+    // rebuild, E0507). `do_add_member`/`do_transfer` capture only `Copy`
+    // signals, so they're `Copy` + `Fn` and can be invoked here.
     // Also rebuilt on open and on a server switch, so the owner check and the
     // roles section see the current server.
     let body = {
@@ -393,55 +242,8 @@ pub fn ServerSettingsPanel(
                 .get()
                 .iter()
                 .any(|m| m.user_id == self_id && m.role == "owner");
-            let rename_label = if *busy { "Renaming…" } else { "Save name" };
-            let icon_label = if *busy { "Saving…" } else { "Upload icon" };
             let transfer_label = if *busy { "Transferring…" } else { "Transfer" };
             let add_label = if *busy { "Adding…" } else { "Add member" };
-            let rename_btn = ui! {
-                button(label = rename_label.to_string(), on_click = do_rename, test_id = "server-rename-save", style = crate::styles::ButtonBox().kind(crate::styles::ButtonBoxKind::Primary))
-            };
-            let icon_save_click = move || do_icon(true);
-            let icon_remove_click = move || do_icon(false);
-            let icon_btn = ui! {
-                button(label = icon_label.to_string(), on_click = icon_save_click, test_id = "server-icon-save", style = crate::styles::ButtonBox().kind(crate::styles::ButtonBoxKind::Primary))
-            };
-            let icon_remove_btn = ui! {
-                button(label = "Remove".to_string(), on_click = icon_remove_click, test_id = "server-icon-remove", style = crate::styles::ButtonBox().kind(crate::styles::ButtonBoxKind::Destructive))
-            };
-            // The current icon (or the server's initial), keyed on `ic` so it
-            // follows the caller's seed when the panel opens and every save.
-            let icon_render =
-                move |url: &String| -> Element {
-                    let tile = StyleRules {
-                        width: Some(px(64.0)),
-                        height: Some(px(64.0)),
-                        align_items: Some(AlignItems::Center),
-                        justify_content: Some(JustifyContent::Center),
-                        background: Some(col(theme::BG_TERTIARY)),
-                        object_fit: Some(ObjectFit::Cover),
-                        ..rounded(20.0)
-                    };
-                    if url.is_empty() {
-                        let initial = nm.get().chars().next().unwrap_or('?').to_string();
-                        ui! {
-                            view(style = tile) {
-                                text(style = StyleRules {
-                                    font_size: Some(px(24.0)),
-                                    font_weight: Some(FontWeight::Bold),
-                                    color: Some(col(theme::TEXT_STRONG)),
-                                    ..Default::default()
-                                }) { initial }
-                            }
-                        }
-                    } else {
-                        ui! { image(src = crate::auth::media_url(url.clone()), alt = "Server icon".to_string(), style = tile) }
-                    }
-                };
-            let icon_preview = ui! {
-                match ic.get() {
-                    url => {{ (icon_render)(&url) }},
-                }
-            };
             let transfer_btn = ui! {
                 button(label = transfer_label.to_string(), on_click = do_transfer, test_id = "server-transfer-confirm", style = crate::styles::ButtonBox().kind(crate::styles::ButtonBoxKind::Primary))
             };
@@ -458,23 +260,6 @@ pub fn ServerSettingsPanel(
                 align_items: Some(AlignItems::Center),
                 gap: Some(px(8.0)),
                 ..Default::default()
-            };
-            let name_row = ui! {
-                view(style = row_col()) {
-                    text(style = label_style.clone()) { "Server name".to_string() }
-                    { text_field_id(nm, "server-rename-input", "New server name", input_style.clone()) }
-                    rename_btn
-                }
-            };
-            let icon_row = ui! {
-                view(style = row_col()) {
-                    text(style = label_style.clone()) { "Server icon".to_string() }
-                    view(style = row_row()) {
-                        { icon_preview }
-                        icon_btn
-                        icon_remove_btn
-                    }
-                }
             };
             let transfer_row = ui! {
                 view(style = row_col()) {
@@ -540,8 +325,9 @@ pub fn ServerSettingsPanel(
                 }
             };
             let roles_page = sid.get().map(|server| ui! { RolesPage(server = server) });
+            let overview = sid.get().map(|server| ui! { OverviewPage(server = server, servers = srv) });
             let sections: Vec<Element> = match *tab {
-                SECTION_OVERVIEW => vec![name_row, icon_row],
+                SECTION_OVERVIEW => overview.into_iter().collect(),
                 SECTION_ROLES => roles_page.into_iter().collect(),
                 SECTION_EMOJI => vec![crate::emoji_settings::emoji_section(sid.get())],
                 SECTION_STICKERS => vec![crate::sticker_settings::StickerSection(sid.get())],

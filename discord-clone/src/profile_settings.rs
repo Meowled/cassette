@@ -1,59 +1,29 @@
 //! `profile_settings` — the Profile page of the settings: the display name and
 //! "About me" (stored with `set_profile` from the bar that shows up once one
-//! of them was changed), and the avatar: "Change Avatar" opens the
-//! `file-picker` SDK's native file-open UI, on the web lets the user position
-//! the picture in the circle (`avatar_crop`), and stores it with `set_avatar`.
-//! Beside the fields stands the card that others see (`ProfilePreview`).
+//! of them was changed), and the avatar (`PicturePart`), stored with
+//! `set_avatar`. Beside the fields stands the card that others see
+//! (`ProfilePreview`).
 //!
 //! Also the encoding of picked files, which the message box and the server's
 //! icon share.
+
+use std::rc::Rc;
 
 use crate::backend::ABOUT_MAX;
 use crate::dialog::{DialogField, DialogPart};
 use crate::form::Form;
 use crate::icon_button::Press;
+use crate::picture_part::PicturePart;
 use crate::profile_preview::ProfilePreview;
 use crate::settings_suite::settings_card;
 use crate::style_helpers::{px, text_field_style};
-use crate::styles::{FormButtons, LengthNote, LengthNoteTone, ProfileColumns, ProfileForm, SettingsNote, SettingsPage};
-use crate::text_button::{ButtonKind, TextButton};
+use crate::styles::{LengthNote, LengthNoteTone, ProfileColumns, ProfileForm, SettingsPage};
 use crate::unsaved_bar::UnsavedBar;
 use runtime_core::accessibility::AccessibilityProps;
 use runtime_core::{component, memo, rx, signal, ui, untrack, Element, IntoElement, Signal, StyleRules};
 
-// The file-picker SDK: "Change Avatar" presents the platform's native
-// file-open UI. Imperative API only — no scene handler — so it needs NO
-// `register_scene_extensions` entry (unlike the markdown SDK).
-use file_picker::{FilePicker, PickRequest, PickOutcome, MediaKind};
-
 const ABOUT_ROWS: u32 = 5;
 const ABOUT_PAD: f32 = 8.0;
-
-/// A picture the user picked: on the web to be positioned first, which also
-/// shrinks it under the cap, elsewhere ready to be stored.
-#[cfg(target_arch = "wasm32")]
-type Picture = crate::avatar_crop::Picked;
-#[cfg(not(target_arch = "wasm32"))]
-type Picture = String;
-
-/// Let the user pick a picture. `None` when they closed the file dialog.
-async fn pick_picture() -> Result<Option<Picture>, String> {
-    let picked = FilePicker::new().pick(PickRequest::media(MediaKind::Images)).await;
-    let PickOutcome::Picked(files) = picked.map_err(|e| format!("file picker: {e}"))? else { return Ok(None) };
-    let Some(file) = files.first() else { return Ok(None) };
-    let bytes = file.read_all().await.map_err(|e| format!("could not read the file: {e}"))?;
-    #[cfg(target_arch = "wasm32")]
-    let picture = {
-        let mime = accepted_mime(file.mime(), &bytes).ok_or("Pick a PNG, JPEG, WebP or GIF picture.")?;
-        if bytes.len() > crate::avatar_crop::MAX_SOURCE_BYTES {
-            return Err("That picture is over 20 MB.".to_string());
-        }
-        crate::avatar_crop::load(bytes, mime).await?
-    };
-    #[cfg(not(target_arch = "wasm32"))]
-    let picture = validate_and_encode(file.mime(), &bytes)?;
-    Ok(Some(picture))
-}
 
 /// Make `picture`, a `data:` URL, the account's avatar, or take the avatar off.
 fn save_avatar(form: Form, picture: Option<String>) {
@@ -156,20 +126,17 @@ pub(crate) fn accepted_mime(mime: &str, bytes: &[u8]) -> Option<&'static str> {
     None
 }
 
-/// Validate picked bytes + reported MIME (type AND size against the backend's
-/// cap) and encode into the data URL the backend stores. `Err` carries the
-/// message shown inline on the screen.
-fn validate_and_encode(mime: &str, bytes: &[u8]) -> Result<String, String> {
-    validate_and_encode_small_image(mime, bytes, "avatar")
-}
+/// Why a file is refused that is no picture of the accepted kinds.
+pub(crate) const WRONG_KIND: &str = "Pick a PNG, JPEG, WebP or GIF picture.";
 
-/// The avatar-cap validate + encode, with `what` naming the image in the
-/// too-large message. Server icons share the avatar cap on the backend.
-pub(crate) fn validate_and_encode_small_image(mime: &str, bytes: &[u8], what: &str) -> Result<String, String> {
-    let kind = accepted_mime(mime, bytes).ok_or("Not a PNG/JPEG/WebP/GIF image — pick an image file")?;
+/// Encode a picture, checked against the backend's kinds and its cap for
+/// avatars and server icons, into the data URL that is stored. `Err` says why
+/// not.
+pub(crate) fn encode_small_image(mime: &str, bytes: &[u8]) -> Result<String, String> {
+    let kind = accepted_mime(mime, bytes).ok_or(WRONG_KIND)?;
     let url = format!("data:{};base64,{}", kind, b64_encode(bytes));
     if url.len() > AVATAR_URL_MAX_BYTES {
-        return Err(format!("{what} too large (max 256 KB)"));
+        return Err("That picture is over 256 KB.".to_string());
     }
     Ok(url)
 }
@@ -249,7 +216,7 @@ pub fn human_size(bytes: u64) -> String {
     }
 }
 
-/// The same validate + encode as [`validate_and_encode`] but against the
+/// The same validate + encode as [`encode_small_image`] but against the
 /// message-attachment cap (avatars are capped far tighter). Reuses the
 /// shared `b64_encode` and `accepted_mime` rather than duplicating them.
 pub fn validate_and_encode_attachment(mime: &str, bytes: &[u8]) -> Result<String, String> {
@@ -266,7 +233,6 @@ pub fn validate_and_encode_attachment(mime: &str, bytes: &[u8]) -> Result<String
 runtime_vocabulary::robot_only! {
     use runtime_vocabulary::robot_fn::{RobotArg, RobotCall, RobotFunction, RobotReply, register as robot_register};
     use runtime_shared::__serde_json as robot_json;
-    use std::rc::Rc;
 }
 
 /// The display name and "About me" that a profile has, as the fields show them:
@@ -331,7 +297,7 @@ pub fn ProfileSettings() -> Element {
         crate::auth::avatar_for(&crate::mentions::my_username()).is_some()
     });
     let avatar = Form::new();
-    let saving = avatar.busy;
+    let store: Rc<dyn Fn(Option<String>)> = Rc::new(move |picture| save_avatar(avatar, picture));
 
     // Register the robot test hook so an MCP E2E can call `avatar.upload
     // {mime, data_b64}`, which stores a picture without the native file dialog.
@@ -339,23 +305,6 @@ pub fn ProfileSettings() -> Element {
     // hook is a no-op outside robot builds.
     runtime_vocabulary::robot_only! {
         register_avatar_upload_hook(avatar);
-    };
-
-    let page = runtime_core::ScopeAlive::current();
-    let change = move || {
-        if saving.get() {
-            return;
-        }
-        avatar.error.set(String::new());
-        // Nothing comes of the picture when the page was closed meanwhile.
-        runtime_core::spawn_then_in(&page, pick_picture(), move |picked| match picked {
-            #[cfg(target_arch = "wasm32")]
-            Ok(Some(picture)) => crate::avatar_crop::open(picture, move |url| save_avatar(avatar, Some(url))),
-            #[cfg(not(target_arch = "wasm32"))]
-            Ok(Some(url)) => save_avatar(avatar, Some(url)),
-            Ok(None) => {}
-            Err(why) => avatar.error.set(why),
-        });
     };
 
     let name_part = ui! {
@@ -369,28 +318,14 @@ pub fn ProfileSettings() -> Element {
         )
     };
     let avatar_part = ui! {
-        DialogPart(label = "Avatar", error = avatar.error) {
-            view(style = FormButtons()) {
-                TextButton(
-                    test_id = "profile-change-avatar",
-                    label = rx!(if saving.get() { "Saving…" } else { "Change Avatar" }.to_string()),
-                    disabled = saving,
-                    on_press = change,
-                )
-                if has_avatar.get() {
-                    TextButton(
-                        test_id = "profile-remove-avatar",
-                        label = "Remove Avatar",
-                        kind = ButtonKind::Link,
-                        disabled = saving,
-                        on_press = move || save_avatar(avatar, None),
-                    )
-                }
-            }
-            text(style = SettingsNote()) {
-                "PNG, JPEG, WebP or GIF, up to 20 MB. You can position it in the circle after picking."
-            }
-        }
+        PicturePart(
+            label = "Avatar",
+            change = ("profile-change-avatar", "Change Avatar"),
+            remove = ("profile-remove-avatar", "Remove Avatar"),
+            there = has_avatar,
+            form = avatar,
+            save = store,
+        )
     };
     let about_field = runtime_vocabulary::builders::text_area()
         .value(about)
@@ -442,7 +377,7 @@ fn register_avatar_upload_hook(form: Form) {
         move |args: &robot_json::Value| -> Result<RobotReply, String> {
             let mime = args.get("mime").and_then(|v| v.as_str()).ok_or("avatar.upload: 'mime' must be a string")?;
             let data_b64 = args.get("data_b64").and_then(|v| v.as_str()).ok_or("avatar.upload: 'data_b64' must be a string")?;
-            let url = validate_and_encode(mime, &b64_decode(data_b64)?)?;
+            let url = encode_small_image(mime, &b64_decode(data_b64)?)?;
             if form.busy.is_alive() && form.busy.get() {
                 return Err("an avatar upload is already in flight".to_string());
             }
@@ -471,7 +406,7 @@ mod tests {
     // Encode/validate half of the upload path — the functions the picker
     // callback (and the robot hook) run. The picker dialog itself is OS UI,
     // exercised per the file-picker SDK tests.
-    use super::{b64_encode, b64_decode, validate_and_encode, accepted_mime, AVATAR_URL_MAX_BYTES, validate_and_encode_file, ATTACHMENT_FILE_MAX_BYTES, human_size};
+    use super::{b64_encode, b64_decode, encode_small_image, accepted_mime, AVATAR_URL_MAX_BYTES, validate_and_encode_file, ATTACHMENT_FILE_MAX_BYTES, human_size};
 
     #[test]
     fn b64_encode_matches_reference_vectors() {
@@ -502,13 +437,13 @@ mod tests {
 
     #[test]
     fn regression_size_cap_enforced_before_rpc() {
-        // Just under the cap: accepted; over: rejected with the backend message.
+        // Just under the cap: accepted; over: refused.
         let room = AVATAR_URL_MAX_BYTES - "data:image/png;base64,".len();
         let fits = "A".repeat(room / 4 * 3);
-        assert!(validate_and_encode("image/png", fits.as_bytes()).is_ok());
+        assert!(encode_small_image("image/png", fits.as_bytes()).is_ok());
         let big = fits + "AAAA";
-        let res = validate_and_encode("image/png", big.as_bytes());
-        assert!(res.unwrap_err() == "avatar too large (max 256 KB)");
+        let res = encode_small_image("image/png", big.as_bytes());
+        assert!(res.unwrap_err() == "That picture is over 256 KB.");
     }
 
     #[test]

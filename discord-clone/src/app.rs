@@ -835,19 +835,15 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let invite_expiry: Signal<usize> = signal(0);
     let invite_created: Signal<Option<discord_server::invites::Invite>> = signal(None);
     let invite_err: Signal<String> = signal(String::new());
-    // --- Live Server Settings (rename / icon / add member / transfer) --------
+    // --- Live Server Settings ------------------------------------------------
     // LIVE mode only: the gear in the live sidebar's header opens this full-screen
     // overlay. `server_id` is `active_live_server` (read at submit time, `None`
     // outside live mode = a no-op, the same inert-outside-live idiom as the
-    // channel-management modals above). `name`/`icon`/`new_owner_id` are the
-    // inputs, seeded from the active live server on open; `add_member_user_id`
-    // seeds the add-member section; `busy`/`error` are the RPC state;
-    // `servers` is re-fetched by the panel on any successful op so the rail's
-    // live section shows the new name/icon. The panel shows only the sections
-    // the user's permissions allow; the backend enforces them.
+    // channel-management modals above). `new_owner_id` and `add_member_user_id`
+    // are the inputs of the members section; `busy`/`error` are the RPC state.
+    // The panel shows only the sections the user's permissions allow; the
+    // backend enforces them.
     let ss_open: Signal<bool> = signal(false);
-    let ss_name: Signal<String> = signal(String::new());
-    let ss_icon: Signal<String> = signal(String::new());
     let ss_owner: Signal<String> = signal(String::new());
     // Add-member section input: the numeric user id. Seeded on open, below,
     // like `ss_owner`.
@@ -1012,8 +1008,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         ss_add_user_id: ss_add_user_id.clone(),
         ss_busy: ss_busy.clone(),
         ss_err: ss_err.clone(),
-        ss_icon: ss_icon.clone(),
-        ss_name: ss_name.clone(),
         ss_open: ss_open.clone(),
         ss_owner: ss_owner.clone(),
         user_status: user_status.clone(),

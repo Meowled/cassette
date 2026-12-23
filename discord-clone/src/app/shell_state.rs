@@ -113,8 +113,6 @@ pub(super) struct ShellState {
     pub(super) ss_add_user_id: Signal<String>,
     pub(super) ss_busy: Signal<bool>,
     pub(super) ss_err: Signal<String>,
-    pub(super) ss_icon: Signal<String>,
-    pub(super) ss_name: Signal<String>,
     pub(super) ss_open: Signal<bool>,
     pub(super) ss_owner: Signal<String>,
     pub(super) user_status: Signal<Status>,

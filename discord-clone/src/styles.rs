@@ -2428,6 +2428,30 @@ stylesheet! {
 }
 
 stylesheet! {
+    /// A picture of a form beside what changes it.
+    pub PictureRow<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: DIALOG_PAD,
+        }
+    }
+}
+
+stylesheet! {
+    pub PictureTools<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            flex_basis: 0.0,
+            min_width: 0.0,
+            gap: DIALOG_GAP,
+        }
+    }
+}
+
+stylesheet! {
     pub FormNote<()> {
         base(_t) {
             flex_grow: 1.0,

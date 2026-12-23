@@ -149,14 +149,14 @@ fn custom_emoji_names() -> Result<Vec<String>, String> {
 }
 
 /// Upload a server icon for the active live server the way the settings
-/// panel's Upload icon button does, minus the native file picker (which no
+/// panel's Change Icon button does, minus the native file picker (which no
 /// in-page robot can tap): `mime` + base64 `data_b64` bytes run through the
 /// same validate → encode → `set_server_icon` path.
 #[runtime_core::robot_fn(name = "cassette.upload_server_icon")]
 async fn upload_server_icon(mime: String, data_b64: String) -> Result<String, String> {
     let sid = crate::mentions::server_id().ok_or_else(|| "no active live server".to_string())?;
     let bytes = crate::profile_settings::b64_decode(&data_b64)?;
-    let url = crate::profile_settings::validate_and_encode_small_image(&mime, &bytes, "icon")?;
+    let url = crate::profile_settings::encode_small_image(&mime, &bytes)?;
     match crate::backend::set_server_icon(sid, Some(url)).await {
         Ok(res) => Ok(res.icon_url.clone().unwrap_or_default()),
         Err(e) => Err(e),

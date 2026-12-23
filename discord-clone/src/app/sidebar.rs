@@ -107,7 +107,7 @@ fn no_server(s: &ShellState) -> Element {
 /// An open server: its name with its menu, the phone's search field, and the
 /// channels, which scroll.
 fn server_column(s: &ShellState, server: i64) -> Element {
-    let ShellState { active_live_server, invite_created, invite_err, invite_expiry, invite_mode, live_channels, live_mentioned, live_mention_rev, live_servers, live_unread, live_unread_rev, server_menu_open, ss_add_user_id, ss_busy, ss_err, ss_icon, ss_name, ss_open, ss_owner, .. } = s.clone();
+    let ShellState { active_live_server, invite_created, invite_err, invite_expiry, invite_mode, live_channels, live_mentioned, live_mention_rev, live_servers, live_unread, live_unread_rev, server_menu_open, ss_add_user_id, ss_busy, ss_err, ss_open, ss_owner, .. } = s.clone();
     let header_style = StyleRules {
         position: Some(Position::Relative),
         padding_top: Some(px(14.0)),
@@ -156,10 +156,6 @@ fn server_column(s: &ShellState, server: i64) -> Element {
             invite_mode.set(true);
         }),
         Rc::new(move || {
-            if let Some(s) = live_servers.get().into_iter().find(|s| s.id == server) {
-                ss_name.set(s.name.clone());
-                ss_icon.set(s.icon_url.clone().unwrap_or_default());
-            }
             ss_owner.set(String::new());
             ss_add_user_id.set(String::new());
             ss_busy.set(false);

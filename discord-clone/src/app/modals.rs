@@ -25,7 +25,7 @@ pub(super) struct ModalsParts {
 }
 
 pub(super) fn build(s: &ShellState) -> ModalsParts {
-    let ShellState { active_live_channel, active_live_server, cc_busy, cc_err, cc_kind, cc_name, cc_open, create_busy, create_error, create_name, create_open, gateway, invite_created, invite_err, invite_expiry, invite_mode, join_busy, join_code, join_error, join_open, join_result, live_channels, live_members, live_servers, live_unread, live_unread_rev, rc_busy, rc_cid, rc_err, rc_is_category, rc_name, rc_open, ss_add_user_id, ss_busy, ss_err, ss_icon, ss_name, ss_open, ss_owner, share_viewer_open, share_watch, joined_voice, live_voice_rev, live_voice_roster, ..} = s.clone();
+    let ShellState { active_live_channel, active_live_server, cc_busy, cc_err, cc_kind, cc_name, cc_open, create_busy, create_error, create_name, create_open, gateway, invite_created, invite_err, invite_expiry, invite_mode, join_busy, join_code, join_error, join_open, join_result, live_channels, live_members, live_servers, live_unread, live_unread_rev, rc_busy, rc_cid, rc_err, rc_is_category, rc_name, rc_open, ss_add_user_id, ss_busy, ss_err, ss_open, ss_owner, share_viewer_open, share_watch, joined_voice, live_voice_rev, live_voice_roster, ..} = s.clone();
     // A successful redeem auto-enters the joined server: select it, clear
     // stale channel/moderation state, and pull its channels + roster + unread
     // counts (the enter-live pattern the rail's tile handler and Create modal
@@ -268,8 +268,6 @@ pub(super) fn build(s: &ShellState) -> ModalsParts {
                 ServerSettingsPanel(
                     open = ss_open,
                     server_id = active_live_server,
-                    name = ss_name,
-                    icon = ss_icon,
                     new_owner_id = ss_owner,
                     busy = ss_busy,
                     error = ss_err,
