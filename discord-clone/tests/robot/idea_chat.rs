@@ -2521,6 +2521,14 @@ fn a_group_dm_seeded_by_the_chat_server_shows_in_the_dm_list(_app: &mut App) {
     browser_a.app.text("2 Members").assert_visible();
     shot(&mut browser_a.app, "chat-group-dm");
 
+    // A press on its title asks for another name, which the list says too.
+    let renamed = fresh_name("Crew ");
+    browser_a.app.test_id("group-rename").click();
+    browser_a.app.test_id("rename-channel-name-input").fill(&renamed);
+    browser_a.app.test_id("rename-channel-rename").click();
+    assert!(eventually(20, || browser_a.app.text(&renamed).count() == 2 && browser_a.app.text(&grp).count() == 0),
+        "the list and the title do not both say the group's new name");
+
     // The friend can be picked for another group; Escape closes the dialog.
     browser_a.app.test_id("new-group-dm").click();
     browser_a.app.text("Select Friends").assert_visible();
@@ -2530,9 +2538,9 @@ fn a_group_dm_seeded_by_the_chat_server_shows_in_the_dm_list(_app: &mut App) {
 
     // The group channel is stored on the chat database with both members
     // (the participants ride the channel_members rows).
-    assert_eq!(db_row(&format!("select kind from channels where name = {}", q(&grp))), "group",
-        "the group DM is not stored as a group channel");
-    assert_eq!(db_row(&format!("select count(cm.user_id) from channel_members cm join channels c on c.id = cm.channel_id where c.name = {}", q(&grp))), "2",
+    assert_eq!(db_row(&format!("select kind from channels where name = {}", q(&renamed))), "group",
+        "the group DM is not stored as a group channel, under its new name");
+    assert_eq!(db_row(&format!("select count(cm.user_id) from channel_members cm join channels c on c.id = cm.channel_id where c.name = {}", q(&renamed))), "2",
         "the stored group does not hold both members");
 }
 
@@ -3083,10 +3091,9 @@ fn a_voice_channel_can_be_joined_and_left_from_the_sidebar(_app: &mut App) {
 
 #[robot_test(suites = idea_chat)]
 fn another_members_channel_changes_show_in_the_sidebar_without_reload(_app: &mut App) {
-    // A makes a text channel and then deletes it; B's sidebar follows each step with no reload. The delete goes through the
-    // server verb, because hovering a sidebar row to reach its gear is refused while the create frames still cover it.
-    // (Renaming a text channel is not tested here: the gear rename is rejected by the server for text channels, and a rename
-    // belongs to the space's settings.)
+    // A makes a text channel, renames it and then deletes it; B's sidebar follows each step with no reload. The delete goes
+    // through the server verb, because hovering a sidebar row to reach its gear is refused while the create frames still
+    // cover it.
     let (a, _b) = crew();
     let (mut browser_a, mut browser_b) = duo();
     let server = fresh_name("Sidebar Hq ");
@@ -3100,12 +3107,27 @@ fn another_members_channel_changes_show_in_the_sidebar_without_reload(_app: &mut
     assert!(eventually(20, || browser_b.app.text(&side).count() > 0),
         "B's sidebar never showed the channel A created");
 
-    // 2. Delete: B's row goes away.
+    // 2. Rename, from the channel's own menu. (Back in #general first: the new channel's name stands over its messages
+    // too while it is open.)
+    browser_a.app.text("general").click();
+    browser_a.app.set_timeout(WAIT);
+    let renamed = fresh_name("renamed");
+    browser_a.app.text(&side).hover_native();
+    browser_a.app.test_id("live-channel-gear").click();
+    browser_a.app.text("Rename").click();
+    browser_a.app.test_id("rename-channel-name-input").fill(&renamed);
+    browser_a.app.test_id("rename-channel-rename").click();
+    for app in [&mut browser_a.app, &mut browser_b.app] {
+        assert!(eventually(20, || app.text(&renamed).count() > 0 && app.text(&side).count() == 0),
+            "a sidebar does not say the channel's new name");
+    }
+
+    // 3. Delete: B's row goes away.
     let channel = db_row(&format!(
-        "select c.id from channels c join spaces s on s.id = c.space_id where s.name = {} and c.name = {}", q(&server), q(&side)));
-    assert!(!channel.is_empty(), "the created channel is not in the database");
+        "select c.id from channels c join spaces s on s.id = c.space_id where s.name = {} and c.name = {}", q(&server), q(&renamed)));
+    assert!(!channel.is_empty(), "the renamed channel is not in the database");
     chat_srv("delete_channel".to_string(), vec![json!(channel)], &a.session);
-    assert!(eventually(20, || browser_b.app.text(&side).count() == 0),
+    assert!(eventually(20, || browser_b.app.text(&renamed).count() == 0),
         "B's sidebar still shows the channel A deleted");
     shot(&mut browser_b.app, "chat-sidebar-followed");
 }

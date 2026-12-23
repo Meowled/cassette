@@ -102,7 +102,7 @@ fn empty_note() -> StyleRules {
 fn Row(#[prop(required)] shell: ShellState, #[prop(static)] server: i64, #[prop(required)] line: Line) -> Element {
     let Line { id, name, kind } = line;
     match kind {
-        Kind::Category => ui! { Category(shell = shell, id = id, name = name) },
+        Kind::Category => ui! { Category(shell = shell, server = server, id = id, name = name) },
         Kind::Text { private } => ui! { TextChannel(shell = shell, server = server, id = id, name = name, private = private) },
         Kind::Voice => ui! { VoiceLine(shell = shell, server = server, id = id, name = name) },
     }
@@ -111,7 +111,12 @@ fn Row(#[prop(required)] shell: ShellState, #[prop(static)] server: i64, #[prop(
 /// A category's line. A press shows or hides its channels. Whoever may change
 /// it gets a menu, by the button at its end or a right press.
 #[component]
-fn Category(#[prop(required)] shell: ShellState, #[prop(static)] id: i64, #[prop(static)] name: String) -> Element {
+fn Category(
+    #[prop(required)] shell: ShellState,
+    #[prop(static)] server: i64,
+    #[prop(static)] id: i64,
+    #[prop(static)] name: String,
+) -> Element {
     let ShellState { live_collapsed, live_chan_menu: menu, .. } = shell.clone();
     let shut = memo(move || live_collapsed.with(|all| all.contains(&id)));
     // What the server asks of whoever renames or deletes a category.
@@ -132,7 +137,7 @@ fn Category(#[prop(required)] shell: ShellState, #[prop(static)] id: i64, #[prop
         move || {
             let (rename, delete) = ((shell.clone(), name.clone()), (shell.clone(), name.clone()));
             vec![
-                ("Rename", false, Rc::new(move || rename.0.ask_rename(id, &rename.1, true)) as Rc<dyn Fn()>),
+                ("Rename", false, Rc::new(move || rename.0.ask_rename(Renamed::Category { server, id }, &rename.1)) as Rc<dyn Fn()>),
                 ("Delete", true, Rc::new(move || delete.0.ask_delete(id, &delete.1, true))),
             ]
         }
@@ -326,7 +331,7 @@ fn ChannelLine(
     });
     let entries = {
         let name = name.clone();
-        move || channel_menu(&shell, id, &name)
+        move || channel_menu(&shell, server, id, &name)
     };
     let key = on_press.clone();
     ui! {
@@ -374,7 +379,7 @@ fn ChannelLine(
 
 /// What the menu of the channel `id` offers right now, to somebody who may do
 /// what this user may.
-fn channel_menu(s: &ShellState, id: i64, name: &str) -> Vec<MenuEntry> {
+fn channel_menu(s: &ShellState, server: i64, id: i64, name: &str) -> Vec<MenuEntry> {
     let mut entries: Vec<MenuEntry> = Vec::new();
     let ShellState { live_unread, live_unread_rev, live_mentioned, live_mention_rev, .. } = s.clone();
     if !super::unread::channels_to_mark(&live_unread.borrow(), &[id]).is_empty() {
@@ -405,12 +410,12 @@ fn channel_menu(s: &ShellState, id: i64, name: &str) -> Vec<MenuEntry> {
     entries.push(("Notification Settings", false, named(notifications)));
     if crate::mentions::can_in(id, Permissions::MANAGE_CHANNELS) {
         entries.push(("Permissions", false, named(crate::channel_permissions::open_for)));
-        let asks = |ask: fn(&ShellState, i64, &str, bool)| {
-            let (shell, name) = (s.clone(), name.to_string());
-            Rc::new(move || ask(&shell, id, &name, false)) as Rc<dyn Fn()>
-        };
-        entries.push(("Rename", false, asks(ShellState::ask_rename)));
-        entries.push(("Delete", true, asks(ShellState::ask_delete)));
+    }
+    // What the server asks of whoever renames or deletes a channel.
+    if crate::mentions::can(Permissions::MANAGE_SERVER) {
+        let (rename, delete) = ((s.clone(), name.to_string()), (s.clone(), name.to_string()));
+        entries.push(("Rename", false, Rc::new(move || rename.0.ask_rename(Renamed::Channel { server, id }, &rename.1))));
+        entries.push(("Delete", true, Rc::new(move || delete.0.ask_delete(id, &delete.1, false))));
     }
     entries
 }

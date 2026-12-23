@@ -1,4 +1,4 @@
-//! The dialog that renames a channel or a category.
+//! The dialog that renames a channel, a category or a group conversation.
 //!
 //! Its signals belong to the caller, which puts the present name in the field
 //! when it opens the dialog. What the server says against a name shows under
@@ -10,46 +10,55 @@ use crate::dialog::{Dialog, DialogField};
 use crate::icon_button::Press;
 use crate::text_button::{ButtonKind, TextButton};
 
-/// `channel_id` is the channel, or with `is_category` the category.
-/// `channels` is refreshed when the server took the name.
+/// What gets another name.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Renamed {
+    Channel { server: i64, id: i64 },
+    Category { server: i64, id: i64 },
+    Group { id: i64 },
+}
+
+/// `channels` is refreshed when the server took the name of a channel or a
+/// category. A group's comes back as a `DmChanged` frame.
 #[component]
 pub fn RenameChannelModal(
     open: Signal<bool>,
-    server_id: Signal<Option<i64>>,
-    channel_id: Signal<Option<i64>>,
-    is_category: Signal<bool>,
+    what: Signal<Option<Renamed>>,
     name: Signal<String>,
     busy: Signal<bool>,
     error: Signal<String>,
     channels: Signal<Vec<crate::servers::ChannelSummary>>,
 ) -> Element {
-    let (title, label) = if is_category.peek() {
-        ("Rename Category", "Category name")
-    } else {
-        ("Rename Channel", "Channel name")
+    let (title, label) = match what.peek() {
+        Some(Renamed::Category { .. }) => ("Rename Category", "Category name"),
+        Some(Renamed::Group { .. }) => ("Rename Group", "Group name"),
+        _ => ("Rename Channel", "Channel name"),
     };
     let close = move || open.set(false);
     let rename = Press::from(move || {
         let typed = name.get().trim().to_string();
-        let (Some(server), Some(channel)) = (server_id.get(), channel_id.get()) else { return };
+        let Some(what) = what.get() else { return };
         if typed.is_empty() || busy.get() {
             return;
         }
-        let is_category = is_category.get();
         busy.set(true);
         error.set(String::new());
         // Anchored on the app shell, where the dialog's signals live.
         runtime_core::spawn_then_in(
             &crate::app::shell_alive(),
             async move {
-                let done = if is_category {
-                    crate::backend::rename_category(server, channel, typed).await
-                } else {
-                    crate::backend::rename_channel(server, channel, typed).await.map(|_| ())
+                let (server, done) = match what {
+                    Renamed::Channel { server, id } => {
+                        (Some(server), crate::backend::rename_channel(server, id, typed).await.map(|_| ()))
+                    }
+                    Renamed::Category { server, id } => {
+                        (Some(server), crate::backend::rename_category(server, id, typed).await)
+                    }
+                    Renamed::Group { id } => (None, crate::backend::rename_group_dm(id, typed).await.map(|_| ())),
                 };
-                let list = match done {
-                    Ok(()) => crate::backend::list_channels(server).await.ok(),
-                    Err(_) => None,
+                let list = match (&done, server) {
+                    (Ok(()), Some(server)) => crate::backend::list_channels(server).await.ok(),
+                    _ => None,
                 };
                 (done, list)
             },

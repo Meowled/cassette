@@ -92,26 +92,29 @@ impl ServersApi for IdeaChatBackend {
         }
     }
 
-    // `rename_channel(channel, name)` answers the fresh channel.
+    // `update_channel(channel, name, topic, category, view, post)` states all
+    // of a space's channel, so what stays is restated from the state. (The
+    // wire's `rename_channel` is for threads and group conversations.)
     async fn rename_channel(
-        _server_id: i64,
+        server_id: i64,
         channel_id: i64,
         new_name: String,
     ) -> Result<ChannelResult, ServerError> {
-        let mut args = Vec::new();
-        args.push(client::arg(live::wire_of(channel_id)));
-        args.push(client::arg(&new_name));
-        match client::call_as::<Channel>("rename_channel", args).await {
-            Err(e) => Err(e),
-            Ok(channel) => Ok(ChannelResult {
-                channel_id: live::see(channel.id),
-                server_id: match channel.space {
-                    Some(space) => live::see(space),
-                    None => _server_id,
-                },
-                name: Some(channel.name),
-            }),
-        }
+        let id = live::wire_of(channel_id);
+        let world = live::snapshot();
+        let Some(now) = world.channels.get(&id) else {
+            return Err(ServerError::failed("that channel is not on this server"));
+        };
+        let args = vec![
+            client::arg(id),
+            client::arg(&new_name),
+            client::arg(&now.topic),
+            client::arg(now.category),
+            client::arg(now.view),
+            client::arg(now.post),
+        ];
+        let fresh = client::call_as::<Channel>("update_channel", args).await?;
+        Ok(ChannelResult { channel_id, server_id, name: Some(fresh.name) })
     }
 
     // `delete_channel(channel)` answers unit; the `ChannelRemoved` event

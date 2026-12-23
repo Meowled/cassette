@@ -28,10 +28,9 @@ use std::rc::Rc;
 use runtime_core::accessibility::Role;
 use runtime_core::primitives::portal::ElementSide;
 use runtime_core::{
-    AlignItems, Element, FlexDirection, FontWeight, JustifyContent, KeyEvent,
-    KeyOutcome, Memo, Overflow, Position, Ref, Signal, StyleRules, TextAreaHandle, Tokenized,
-    TouchEvent, TouchPhase, TouchResponse, component, fragment, icon, memo,
-    rx, signal, switch, ui,
+    AlignItems, Element, FlexDirection, IntoElement, JustifyContent, Memo, Overflow, Position, Ref, Signal,
+    StyleRules, TextAreaHandle, Tokenized, TouchEvent, TouchPhase, TouchResponse, component, fragment, icon, memo,
+    pressable, rx, signal, switch, ui,
 };
 
 use crate::app::completions::{CompletionList, Completions, Names};
@@ -55,7 +54,7 @@ use crate::typing_indicator::TypingIndicator;
 use crate::unsent_message::UnsentMessage;
 use crate::style_helpers::{col, pct, px, section_label, rounded};
 use crate::styles::{
-    HomeRow, HomeRowFill, HomeRowName, HomeRowNameTone, HomeRowTall, HomeRowTexts, MessageArea, MessageAreaNarrow,
+    DmName, DmNameButton, HomeRow, HomeRowFill, HomeRowName, HomeRowNameTone, HomeRowTall, HomeRowTexts, MessageArea, MessageAreaNarrow,
     MessageBox, MessageButtons, MessageLine, PickName, PICK_FACE_PX,
 };
 
@@ -675,6 +674,7 @@ fn live_dm_conversation(
     friend_picker: Signal<Option<PickFor>>,
     members_open: Signal<bool>,
     blocked: Signal<Vec<crate::blocks::BlockedUser>>,
+    rename: AskName,
 ) -> Element {
     let open_dm = memo(move || {
         let open = active.get()?;
@@ -735,7 +735,7 @@ fn live_dm_conversation(
                 ..Default::default()
             }) {
                 if active.get().is_some() {
-                    DmHeader(dm = open_dm, friend_picker = friend_picker, members_open = members_open)
+                    DmHeader(dm = open_dm, friend_picker = friend_picker, members_open = members_open, rename = rename.clone())
                     DmMessages(rows = rows, pages = pages, follow = follow.clone(), revealed = revealed, msgs = msgs.clone())
                     TypingIndicator(conversation = active)
                     DmComposer(active = active, dm = open_dm, follow = follow.clone(), picker = message_picker)
@@ -783,6 +783,9 @@ fn other_person(dm: &Dm) -> Option<(i64, String)> {
     dm.participants.iter().find(|p| !dm.is_group && p.user_id != me).map(|p| (p.user_id, p.username.clone()))
 }
 
+/// Asks for another name for the group conversation with this id, now called so.
+pub(crate) type AskName = Rc<dyn Fn(i64, &str)>;
+
 /// The bar over a conversation: its title, and for a group the member count and
 /// the "add people" and "members" buttons.
 #[component]
@@ -790,14 +793,15 @@ fn DmHeader(
     #[prop(required)] dm: Memo<Option<Dm>>,
     #[prop(required)] friend_picker: Signal<Option<PickFor>>,
     #[prop(required)] members_open: Signal<bool>,
+    #[prop(required)] rename: AskName,
 ) -> Element {
     let is_group = memo(move || dm.get().is_some_and(|dm| dm.is_group));
     let title = switch(
         move || dm.get(),
-        |dm: &Option<Dm>| match dm {
+        move |dm: &Option<Dm>| match dm {
             Some(dm) => {
-                let dm = dm.clone();
-                ui! { DmTitle(dm = dm) }
+                let (dm, rename) = (dm.clone(), rename.clone());
+                ui! { DmTitle(dm = dm, rename = rename) }
             }
             None => fragment(Vec::new()),
         },
@@ -828,6 +832,8 @@ fn DmHeader(
             if is_group.get() {
                 view(style = StyleRules {
                     flex_direction: Some(FlexDirection::Row),
+                    // A long title gives way, not the count.
+                    flex_shrink: Some(grow(0.0)),
                     align_items: Some(AlignItems::Center),
                     gap: Some(px(4.0)),
                     ..Default::default()
@@ -859,79 +865,41 @@ fn DmHeader(
     }
 }
 
-/// The title of `dm`. A press on a group's name edits it; a right-click on a
-/// person's opens their menu.
+/// The title of `dm`. A press on a group's asks for another name (`rename`); a
+/// right press on a person's opens their menu.
 #[component]
-fn DmTitle(#[prop(required)] dm: Dm) -> Element {
-    let renaming = signal(false);
-    let name = signal(dm.name.clone().unwrap_or_default());
-    let alive = runtime_core::ScopeAlive::current();
-    let person = other_person(&dm).map(|(user_id, _)| user_id);
-    let cid = dm.channel_id;
+fn DmTitle(#[prop(required)] dm: Dm, #[prop(required)] rename: AskName) -> Element {
+    let (id, name) = (dm.channel_id, dm.name.clone().unwrap_or_default());
+    let (is_group, person) = (dm.is_group, other_person(&dm).map(|(user_id, _)| user_id));
+    let title = ui! {
+        text(style = DmName()) {
+            move || {
+                crate::mentions::people_revision();
+                crate::group_dm::dm_title(&dm)
+            }
+        }
+    };
+    if is_group {
+        let hovered = signal(false);
+        let pencil = ui! {
+            if hovered.get() || crate::app::mobile::is_phone() {
+                icon(icons_lucide::PENCIL).color(|| theme::live(theme::TEXT_MUTED)).size(14.0)
+            }
+        };
+        return pressable(vec![title, pencil], move || (rename)(id, &name))
+            .with_style(DmNameButton())
+            .test_id("group-rename")
+            .on_hover(move |over| hovered.set(over))
+            .into_element();
+    }
     ui! {
-        if renaming.get() {{
-            let alive = alive.clone();
-            let save = move |ev: &KeyEvent| match ev.key.as_str() {
-                "Enter" => {
-                    runtime_core::spawn_then_in(&alive, crate::backend::rename_group_dm(cid, name.get()), move |result| {
-                        match result {
-                            Ok(_) => renaming.set(false),
-                            Err(e) => crate::toast::failed(e),
-                        }
-                    });
-                    KeyOutcome::PreventDefault
-                }
-                "Escape" => {
-                    renaming.set(false);
-                    KeyOutcome::PreventDefault
-                }
-                _ => KeyOutcome::Default,
-            };
-            ui! {
-                text_input(
-                    value = name,
-                    on_change = move |v: String| name.set(v),
-                    placeholder = "Group name (Enter to save, Esc to cancel)",
-                    style = StyleRules {
-                        width: Some(px(320.0)),
-                        padding_left: Some(px(8.0)),
-                        font_size: Some(px(15.0)),
-                        color: Some(col(theme::TEXT_STRONG)),
-                        ..crate::style_helpers::text_field_style()
-                    },
-                )
-                .on_key_down(save)
+        view(style = StyleRules { min_width: Some(px(0.0)), ..Default::default() }) { title }
+        .on_touch(move |ev| {
+            if let Some(user_id) = person.filter(|_| is_user_menu_press(ev)) {
+                crate::mentions::open_user_menu(user_id, ev.window_position.x, ev.window_position.y);
             }
-        }} else {{
-            let (shown, current) = (dm.clone(), dm.name.clone().unwrap_or_default());
-            let is_group = dm.is_group;
-            ui! {
-                view(style = StyleRules { min_width: Some(px(0.0)), ..Default::default() }) {
-                    text(style = StyleRules {
-                        font_size: Some(px(15.0)),
-                        font_weight: Some(FontWeight::SemiBold),
-                        color: Some(col(theme::TEXT_STRONG)),
-                        min_width: Some(px(0.0)),
-                        ..Default::default()
-                    }) {
-                        move || {
-                            crate::mentions::people_revision();
-                            crate::group_dm::dm_title(&shown)
-                        }
-                    }
-                }
-                .on_touch(move |ev| {
-                    if is_group && ev.phase == TouchPhase::Ended {
-                        name.set(current.clone());
-                        renaming.set(true);
-                    }
-                    if let Some(user_id) = person.filter(|_| is_user_menu_press(ev)) {
-                        crate::mentions::open_user_menu(user_id, ev.window_position.x, ev.window_position.y);
-                    }
-                    TouchResponse::CONSUMED
-                })
-            }
-        }}
+            TouchResponse::CONSUMED
+        })
     }
 }
 
@@ -1076,6 +1044,7 @@ pub fn live_dm_screen(
     blocked: Signal<Vec<crate::blocks::BlockedUser>>,
     profile_entry: Rc<dyn Fn() -> Element>,
     loaded: Signal<bool>,
+    rename: AskName,
 ) -> Element {
     // Main area: the selected DM conversation, or — while the Friends panel
     // is open (from the "Friends" entry at the top of the list column until a
@@ -1098,6 +1067,7 @@ pub fn live_dm_screen(
                     friend_picker,
                     members_open,
                     blocked,
+                    rename.clone(),
                 )
             }
         }

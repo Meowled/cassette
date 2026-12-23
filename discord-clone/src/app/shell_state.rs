@@ -96,14 +96,10 @@ pub(super) struct ShellState {
     // for the tile badges.
     pub(super) unread_channel_server: Rc<RefCell<HashMap<i64, i64>>>,
     pub(super) rc_busy: Signal<bool>,
-    pub(super) rc_cid: Signal<Option<i64>>,
-    /// Whether the row `rc_cid` names is a category, captured when the Rename
-    /// dialog is armed: the channel list can refetch and briefly drop the row,
-    /// and the modal must not then send the channel verb for a category id.
-    pub(super) rc_is_category: Signal<bool>,
     pub(super) rc_err: Signal<String>,
     pub(super) rc_name: Signal<String>,
     pub(super) rc_open: Signal<bool>,
+    pub(super) rc_what: Signal<Option<Renamed>>,
     pub(super) reaction_rev: Signal<u32>,
     pub(super) reactions: Rc<RefCell<ReactionMap>>,
     pub(super) reply_ctx: Signal<Option<(String, String)>>,
@@ -266,11 +262,9 @@ impl ShellState {
         self.cc_open.set(true);
     }
 
-    /// Open the dialog that renames the channel `id`, or with `category` the
-    /// category.
-    pub(super) fn ask_rename(&self, id: i64, name: &str, category: bool) {
-        self.rc_cid.set(Some(id));
-        self.rc_is_category.set(category);
+    /// Open the dialog that gives `what`, now called `name`, another name.
+    pub(super) fn ask_rename(&self, what: Renamed, name: &str) {
+        self.rc_what.set(Some(what));
         self.rc_name.set(name.to_string());
         self.rc_busy.set(false);
         self.rc_err.set(String::new());

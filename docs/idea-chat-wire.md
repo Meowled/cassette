@@ -200,7 +200,7 @@ field for it); "adapt" = a call exists but shape or semantics differ.
 | `server_settings::set_server_icon` | `set_space_icon` | clean |
 | `server_settings::transfer_server_ownership` | `transfer_space` | clean |
 | `server_settings::create_channel` | `create_channel` | clean |
-| `server_settings::rename_channel` | `rename_channel` | clean |
+| `server_settings::rename_channel` | `update_channel` (`rename_channel` refuses a space's channel) | clean |
 | `server_settings::delete_channel` | `delete_channel` | clean |
 | (no RWND equivalent) | `order_channels`, `create_thread`, `set_archived`, `create_category`/`rename_category`/`delete_category` | idea-chat-only (threads, archives, categories in `Channel` model) |
 | `server_settings::add_member` | `join_space(code)` (needs invite) or none direct | **adapt** |
@@ -217,7 +217,7 @@ field for it); "adapt" = a call exists but shape or semantics differ.
 | `dms::send_dm_message` | `send(channel,body,…)` (a DM is a channel) | clean |
 | `dms::list_dm_messages` | `history(channel, Window)` | clean (paging via `Latest/Before/After/Around`, not `limit+offset`) |
 | `dms::create_group_dm` | `create_group(with,name)` | clean |
-| `dms::add_group_dm_member`/`remove_group_dm_member`/`rename_group_dm` | `add_to_group`/`leave_group`/`update_channel` | clean |
+| `dms::add_group_dm_member`/`remove_group_dm_member`/`rename_group_dm` | `add_to_group`/`leave_group`/`rename_channel` | clean |
 | `dms::list_dms` | snapshot (DM channels appear as channels) | **adapt** |
 | `friends::send_friend_request` | `add_friend(handle)` (mutual→friends; request state in `Relation`) | **adapt** |
 | `friends::accept_friend_request` | `accept_friend(other)` | clean |

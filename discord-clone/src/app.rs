@@ -72,7 +72,7 @@ use crate::style_helpers::{borderless_input, col, pct, px, rounded, section_labe
 use crate::join_modal::JoinServerModal;
 use crate::create_server_modal::CreateServerModal;
 use crate::create_channel_modal::CreateChannelModal;
-use crate::rename_channel_modal::RenameChannelModal;
+use crate::rename_channel_modal::{RenameChannelModal, Renamed};
 use crate::typing_indicator::TypingIndicator;
 use crate::invite_link_display::InviteLinkDisplay;
 use crate::invite_expiry_selector::InviteExpirySelector;
@@ -821,8 +821,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let cc_busy: Signal<bool> = signal(false);
     let cc_err: Signal<String> = signal(String::new());
     let rc_open: Signal<bool> = signal(false);
-    let rc_cid: Signal<Option<i64>> = signal(None);
-    let rc_is_category: Signal<bool> = signal(false);
+    let rc_what: Signal<Option<Renamed>> = signal(None);
     let rc_name: Signal<String> = signal(String::new());
     let rc_busy: Signal<bool> = signal(false);
     let rc_err: Signal<String> = signal(String::new());
@@ -985,11 +984,10 @@ fn app_shell(authed: Signal<bool>) -> Element {
         rail_unread: rail_unread.clone(),
         unread_channel_server: unread_channel_server.clone(),
         rc_busy: rc_busy.clone(),
-        rc_cid: rc_cid.clone(),
-        rc_is_category: rc_is_category.clone(),
         rc_err: rc_err.clone(),
         rc_name: rc_name.clone(),
         rc_open: rc_open.clone(),
+        rc_what,
         reaction_rev: reaction_rev.clone(),
         reactions: reactions.clone(),
         reply_ctx: reply_ctx.clone(),

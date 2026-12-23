@@ -7,7 +7,6 @@ use crate::backend::idea_chat::{client, emoji, live};
 use chat_model::live::State;
 use chat_model::{Channel, ChannelKind, Id, Message};
 use discord_server::dms::{DmParticipant};
-use serde_json::Value;
 
 impl DmsApi for IdeaChatBackend {
     // No list RPC: DM channels appear in the snapshot with no space.
@@ -74,27 +73,10 @@ impl DmsApi for IdeaChatBackend {
         }
     }
 
-    // `update_channel(channel, name, topic, category, view, post)` answers the
-    // fresh channel; only the name is the rename's, the rest is restated
-    // unchanged from the state.
+    // `rename_channel(channel, name)` answers the fresh channel.
     async fn rename_group_dm(dm_id: i64, name: String) -> Result<Dm, ServerError> {
-        let world = live::snapshot();
-        let channel = live::wire_of(dm_id);
-        let (topic, view, post) = match world.channels.get(&channel) {
-            None => ("".to_string(), 0, 0),
-            Some(found) => (found.topic.clone(), found.view, found.post),
-        };
-        let mut args = Vec::new();
-        args.push(client::arg(channel));
-        args.push(client::arg(&name));
-        args.push(client::arg(&topic));
-        args.push(Value::Null);
-        args.push(client::arg(view));
-        args.push(client::arg(post));
-        match client::call_as::<Channel>("update_channel", args).await {
-            Err(e) => Err(e),
-            Ok(fresh) => Ok(dm_of(fresh)),
-        }
+        let args = vec![client::arg(live::wire_of(dm_id)), client::arg(&name)];
+        client::call_as::<Channel>("rename_channel", args).await.map(dm_of)
     }
 }
 

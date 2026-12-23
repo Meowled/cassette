@@ -37,7 +37,7 @@ on this server" sentence · **missing** = idea-chat has no route/frame for it
 | create_server | `create_space` | |
 | list_channels | — **state** | `State.channels` filtered by `Channel.space`, in position order |
 | create_channel | `create_channel` | RWND's `private` flag dropped: visibility here is by role (`view`/`post`) |
-| rename_channel | `rename_channel` | |
+| rename_channel | `update_channel` | a space's channel: category/topic/view/post restated unchanged; needs `ManageSpaceSettings`, as `delete_channel` does |
 | delete_channel | `delete_channel` | |
 | rename_server | `rename_space` | |
 | set_server_icon | `set_space_icon` | upload triplet |
@@ -71,7 +71,7 @@ on this server" sentence · **missing** = idea-chat has no route/frame for it
 | create_group_dm | `create_group` | |
 | add_group_dm_member | `add_to_group` | |
 | remove_group_dm_member | `leave_group` | only the caller's own removal — no verb drops an arbitrary member from someone else's group |
-| rename_group_dm | `update_channel` | name; topic/view/post restated unchanged |
+| rename_group_dm | `rename_channel` | any member may; the verb takes threads and group conversations only |
 | (idea-chat-only) | `close_conversation` | |
 
 ## Members / presence / roster — MembersApi + EventStreamApi

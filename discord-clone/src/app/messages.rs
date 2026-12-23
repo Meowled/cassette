@@ -161,12 +161,11 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                     }
                 },
             Some(live_id) => {
-                let title = live_channels
-                    .get()
-                    .iter()
-                    .find(|c| c.id == live_id)
-                    .map(|c| c.name.clone())
-                    .unwrap_or_default();
+                let title = memo(move || {
+                    live_channels
+                        .with(|all| all.iter().find(|c| c.id == live_id).map(|c| c.name.clone()))
+                        .unwrap_or_default()
+                });
                 // The live header early-returns here (before the mock server
                 // lookup at the bottom of this `switch` render, which would
                 // `unwrap()` a non-mock id and panic in live mode).
@@ -191,7 +190,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                             view(style = StyleRules { flex_direction: Some(FlexDirection::Column), flex_grow: Some(grow(1.0)), min_width: Some(px(0.0)), ..Default::default() }, test_id = "phone-channel-title") {
                                 view(style = StyleRules { flex_direction: Some(FlexDirection::Row), align_items: Some(AlignItems::Center), gap: Some(px(4.0)), ..Default::default() }) {
                                     text(style = hash_style.clone()) { "#".to_string() }
-                                    text(style = StyleRules { max_lines: Some(1u32), ..title_style.clone() }) { title.clone() }
+                                    text(style = StyleRules { max_lines: Some(1u32), ..title_style.clone() }) { move || title.get() }
                                 }
                                 view(style = StyleRules { flex_direction: Some(FlexDirection::Row), align_items: Some(AlignItems::Center), gap: Some(px(5.0)), ..Default::default() }) {
                                     view(style = StyleRules { width: Some(px(8.0)), height: Some(px(8.0)), background: Some(col(theme::SUCCESS)), ..rounded(4.0) }) {}
@@ -223,7 +222,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                     view(style = header_style) {
                         { mobile::back_button("mobile-back", || mobile::show(mobile::Pane::List)) }
                         text(style = hash_style) { "#".to_string() }
-                        text(style = title_style) { title }
+                        text(style = title_style) { move || title.get() }
                         // The e2ee lock shows only when the backend truly
                         // encrypts; IdeaChat stores plaintext, so it stays off.
                         if crate::backend::capabilities().e2ee {

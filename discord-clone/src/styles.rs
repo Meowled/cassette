@@ -3963,6 +3963,47 @@ stylesheet! {
     }
 }
 
+/// How far the fill of a [`DmNameButton`] reaches past the name.
+const DM_NAME_PAD: f32 = 8.0;
+const DM_NAME_GAP: f32 = 6.0;
+
+stylesheet! {
+    /// The name over a direct conversation, in one line.
+    pub DmName<()> {
+        base(_t) {
+            min_width: 0.0,
+            max_lines: 1u32,
+            font_size: LINE_NAME_PX,
+            font_weight: FontWeight::SemiBold,
+            color: col(theme::TEXT_STRONG),
+        }
+    }
+}
+
+stylesheet! {
+    /// Around the [`DmName`] of a group, which asks for another name when it is
+    /// pressed. The name stays where a person's would be.
+    pub DmNameButton<()> {
+        base(_t) {
+            min_width: 0.0,
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: DM_NAME_GAP,
+            margin_left: -DM_NAME_PAD,
+            padding_horizontal: DM_NAME_PAD,
+            padding_vertical: 4.0,
+            border_radius: 4.0,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        state hovered(_t) { background: col(theme::BG_HOVER) }
+        state pressed(_t) { background: col(theme::BG_SELECTED) }
+        transitions {
+            background: 120ms EaseOut,
+        }
+    }
+}
+
 const ENTRY_GAP: f32 = 12.0;
 
 stylesheet! {

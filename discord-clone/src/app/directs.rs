@@ -50,6 +50,7 @@ fn Directs(#[prop(required)] shell: ShellState, #[prop(required)] members_open: 
     });
     let panel_shell = shell.clone();
     let profile = Rc::new(move || user_panel(&panel_shell));
+    let names = shell.clone();
     let screen = crate::live_dm_view::live_dm_screen(
         live_dms,
         live_dm_active,
@@ -68,6 +69,7 @@ fn Directs(#[prop(required)] shell: ShellState, #[prop(required)] members_open: 
         blocked_users,
         profile,
         loaded,
+        Rc::new(move |id, name| names.ask_rename(Renamed::Group { id }, name)),
     );
     ui! {
         view(style = move || StyleRules {
