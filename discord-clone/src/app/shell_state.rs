@@ -71,6 +71,9 @@ pub(super) struct ShellState {
     /// The first state of the session is here: an empty list means that there is
     /// nothing, not that nothing has come yet.
     pub(super) loaded: Signal<bool>,
+    /// The state that is here also has the open server, which it lacks for a
+    /// moment after the user joined or made it.
+    pub(super) arrived: Memo<bool>,
     pub(super) member_panel_width: Signal<f32>,
     pub(super) muted: Signal<bool>,
     pub(super) notif_level: Signal<u32>,
@@ -133,14 +136,10 @@ pub(super) struct ShellState {
     pub(super) members_pref: Signal<Option<bool>>,
 }
 
-/// Enter live mode on server `sid`: select it, clear the channel state left
-/// over from a previously live server, then pull its channels
-/// (selecting `land_on`, or the first text channel when that is `None`),
-/// roster and unread counts in one spawn anchored on the app shell, so every
-/// write lands in the callback rather than across an await. Shared by the
-/// rail's tile handler, the Create modal, the Join modal and `open_channel`;
-/// `unread_buf` picks the unread map the caller displays (`live_unread` for the
-/// panes, `rail_unread` for the rail).
+/// Open server `sid` at its channel `land_on`, or at its first text channel. Its channels, roster and unread counts come
+/// from the state the server sent. One that was joined or made a moment ago is not in there yet: `start::server_changed`
+/// opens its first channel once it is. `unread_buf` picks the unread map the caller displays (`live_unread` for the panes,
+/// `rail_unread` for the rail).
 pub(super) fn enter_live_server(
     s: ShellState,
     sid: i64,
@@ -152,19 +151,10 @@ pub(super) fn enter_live_server(
     s.active_live_server.set(Some(sid));
     s.active_live_channel.set(None);
     s.live_members.set(Vec::new());
-
-    let gw = s.gateway;
-    let live_ch = s.live_channels;
-    let live_ch_sel = s.active_live_channel;
-    let lmem = s.live_members;
-    let buf = unread_buf;
-    let rev = s.live_unread_rev;
-    let owner = s.unread_channel_server;
-    let dm_mode = s.live_dm_mode;
     runtime_core::spawn_then_in(
         &crate::app::shell_alive(),
         async move {
-            let channels = crate::backend::list_channels(sid).await.ok();
+            let channels = crate::backend::list_channels(sid).await.unwrap_or_default();
             let members = crate::backend::list_members(sid).await.ok();
             let counts = crate::backend::unread_counts(sid).await.ok();
             (channels, members, counts)
@@ -175,38 +165,12 @@ pub(super) fn enter_live_server(
             // this buffer to offer the "N new messages" bar, so the buffer
             // must already hold the counts at that point.
             if let Some(counts) = counts {
-                super::unread::told(&buf, rev, None, counts);
+                super::unread::told(&unread_buf, s.live_unread_rev, None, counts);
             }
-            if let Some(channels) = channels {
-                // Record which server these channels belong to, so the rail
-                // can sum the per-channel unread map into per-server tallies
-                // for its tile badges.
-                {
-                    let mut own = owner.borrow_mut();
-                    for c in channels.iter() {
-                        own.insert(c.id, sid);
-                    }
-                }
-                let first = channels
-                    .iter()
-                    .find(|c| c.kind == "text")
-                    .map(|c| c.id);
-                let asked = land_on.filter(|id| channels.iter().any(|c| c.id == *id));
-                live_ch.set(channels);
-                if let Some(id) = asked.or(first) {
-                    live_ch_sel.set(Some(id));
-                    // Persist the landing spot so a refresh re-enters here, unless a direct conversation is in front of it.
-                    if !dm_mode.get() {
-                        crate::auth::save_last_view_channel(sid, id);
-                    }
-                    // Auto-selecting does not populate the channel's messages
-                    // on its own, so request History like a manual row tap.
-                    gw.request_history(id, None);
-                }
-            }
+            super::start::told_channels(&s, sid, channels, land_on);
             if let Some(members) = members {
                 crate::mentions::members_loaded(sid, &members);
-                lmem.set(members);
+                s.live_members.set(members);
             }
         },
     );
@@ -281,8 +245,7 @@ impl ShellState {
     /// Ask before the channel `id`, or with `category` the category, is
     /// deleted.
     pub(super) fn ask_delete(&self, id: i64, name: &str, category: bool) {
-        let (open_server, channels) = (self.active_live_server, self.live_channels);
-        let Some(server) = open_server.get() else { return };
+        let Some(server) = self.active_live_server.get() else { return };
         let (title, text) = if category {
             ("Delete Category", format!("Delete {name}? The channels in it stay, and move to the top of the list."))
         } else {
@@ -295,17 +258,7 @@ impl ShellState {
                 crate::backend::delete_channel(server, id).await.map(|_| ())
             }
         };
-        crate::confirm::ask(Question::new(title, "Deleting…", text, delete).then(move || {
-            // The gateway reads the channels again too, but it passes over an
-            // empty list: this may have been the last one.
-            let read = crate::backend::list_channels(server);
-            runtime_core::spawn_then_in(&crate::app::shell_alive(), read, move |list| match list {
-                Ok(list) if open_server.get() == Some(server) => channels.set(list),
-                _ => {}
-            });
-            // What may be done in the channels is known by channel.
-            crate::mentions::reload_perms(server);
-        }));
+        crate::confirm::ask(Question::new(title, "Deleting…", text, delete));
     }
 
     /// See [`PresenceRole`].

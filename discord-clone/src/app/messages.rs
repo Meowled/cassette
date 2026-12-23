@@ -50,7 +50,7 @@ pub(super) fn note_unread_on_open(channel_id: i64, count: i64) {
 }
 
 pub(super) fn build(s: &ShellState) -> MessagesParts {
-    let ShellState { active_live_channel, active_live_server, blocked_users, gateway, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_messages, live_servers, live_presence_rev, live_revision, loaded, member_panel_width, members_pref, picker, pin_counts, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, arrived, blocked_users, gateway, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_messages, live_servers, live_presence_rev, live_revision, member_panel_width, members_pref, picker, pin_counts, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, .. } = s.clone();
     // --- main view -------------------------------------------------------
     let header_style = StyleRules {
         // At least as tall as the sidebar's header; the phone's two-line title
@@ -135,7 +135,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                             color: Some(col(TEXT_MUTED)),
                             ..hash_style
                         }) { "#".to_string() }
-                        if loaded.get() {
+                        if arrived.get() {
                             text(style = title_style.clone()) { "No channel selected".to_string() }
                         } else {
                             Skeleton(kind = SkeletonKind::Title)
@@ -421,7 +421,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
         col_w,
     };
     let feed = memo(move || match active_live_channel.get() {
-        None if !loaded.get() => Feed::Coming,
+        None if !arrived.get() => Feed::Coming,
         None => Feed::NoChannel,
         Some(_) if !rows.get().is_empty() => Feed::Rows,
         Some(_) => Feed::Coming,

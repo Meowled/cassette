@@ -37,9 +37,15 @@ impl ServersApi for IdeaChatBackend {
     }
 
     // Channels come from the snapshot, filtered to this space, in position
-    // order; idea-chat has no per-space channel RPC.
+    // order; idea-chat has no per-space channel RPC. A space that was joined or
+    // made a moment ago is not in the snapshot yet, which is not the same as a
+    // space without channels.
     async fn list_channels(server_id: i64) -> Result<Vec<ChannelSummary>, ServerError> {
-        Ok(channels_of(live::snapshot(), live::wire_of(server_id)))
+        let (world, space) = (live::snapshot(), live::wire_of(server_id));
+        if !world.spaces.contains_key(&space) {
+            return Err(ServerError::failed("that space is not on this server"));
+        }
+        Ok(channels_of(world, space))
     }
 
     // `create_channel(space, kind, name, category)`: RWND's channel kind is

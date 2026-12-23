@@ -25,7 +25,7 @@ pub(super) struct ModalsParts {
 }
 
 pub(super) fn build(s: &ShellState) -> ModalsParts {
-    let ShellState { active_live_channel, active_live_server, cc_busy, cc_err, cc_kind, cc_name, cc_open, create_busy, create_error, create_name, create_open, gateway, invite_to, join_busy, join_code, join_error, join_open, join_result, live_channels, live_members, live_servers, live_unread, live_unread_rev, rc_busy, rc_err, rc_name, rc_open, rc_what, ss_open, share_viewer_open, share_watch, joined_voice, live_voice_rev, live_voice_roster, ..} = s.clone();
+    let ShellState { active_live_server, cc_busy, cc_err, cc_kind, cc_name, cc_open, create_busy, create_error, create_name, create_open, invite_to, join_busy, join_code, join_error, join_open, join_result, live_channels, live_members, live_servers, rc_busy, rc_err, rc_name, rc_open, rc_what, ss_open, share_viewer_open, share_watch, joined_voice, live_voice_rev, live_voice_roster, ..} = s.clone();
     // A successful redeem auto-enters the joined server: select it, clear
     // stale channel/moderation state, and pull its channels + roster + unread
     // counts (the enter-live pattern the rail's tile handler and Create modal
@@ -51,130 +51,22 @@ pub(super) fn build(s: &ShellState) -> ModalsParts {
         }
     };
 
-    // --- "Create a Server" modal ------------------------------------------
-    // Trigger is the rail's green PLUS circle ("Add a Server"). `on_create`
-    // mints a REAL backend server via the
-    // `crate::servers::create_server` RPC (the backend seeds the owner's
-    // membership row plus a default `#general` text channel, so the fresh
-    // server is immediately usable), then re-fetches `live_servers` so the new
-    // server appears in the rail's live section (the same refresh the Join
-    // modal uses) and auto-enters it (selects it + pulls its channels, the
-    // enter-live pattern below). `Signal` is `Copy`, so the captured `set`
-    // stays `Fn`.
+    // The new server opens at its first channel.
     let create_on_create: Rc<dyn Fn(String)> = Rc::new({
-        let live_servers = live_servers.clone();
-        let active_live_server = active_live_server.clone();
-        let active_live_channel = active_live_channel.clone();
-        let live_channels = live_channels.clone();
-        let live_members = live_members.clone();
-        let live_unread = live_unread.clone();
-        let live_unread_rev = live_unread_rev.clone();
-        let create_open = create_open;
-        let create_error = create_error;
-        let create_busy = create_busy;
+        let shell = s.clone();
         move |name: String| {
-            let name_owned = name.clone();
-            // Clone the `Rc` in the `Fn` body (not inside the `async move`):
-            // the `async move` block would otherwise try to move the captured
-            // `Rc` out of the `Fn` closure (E0507) — the enter-live handler
-            // uses the same `let unread_buf = unread_buf.clone()` idiom.
-            let buf = live_unread.clone();
-            let c_err = create_error;
-            let c_busy = create_busy;
-            c_err.set(String::new());
-            c_busy.set(true);
-            runtime_core::spawn_then_in(
-                // Anchored on the app shell: the create modal's busy/error and
-                // the rail/pane signals live there, and this handler rebuilds
-                // the modal it sits in. Create and every follow-up fetch run in
-                // the future; the callback does the signal writes in order.
-                &crate::app::shell_alive(),
-                async move {
-                    let created = crate::backend::create_server(name_owned).await;
-                    match &created {
-                        Ok(summary) => {
-                            let sid = summary.id;
-                            (created,
-                                Some(crate::backend::list_servers().await),
-                                Some(crate::backend::list_channels(sid).await),
-                                Some(crate::backend::list_members(sid).await),
-                                Some(crate::backend::unread_counts(sid).await))
-                        }
-                        Err(_) => (created, None, None, None, None)
+            let shell = shell.clone();
+            // Anchored on the app shell, where the dialog's signals live.
+            runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::create_server(name), move |made| {
+                match made {
+                    Ok(server) => {
+                        create_open.set(false);
+                        enter_live_server(shell.clone(), server.id, shell.live_unread.clone(), None);
                     }
-                },
-                move |created_and| {
-                    let (created, server_list, channel_list, member_list, count_list) = created_and;
-                    match created {
-                        Ok(summary) => {
-                            // The backend persisted the server + default
-                            // channel; re-fetch the live server list (the same
-                            // RPC the rail's live section uses) so the new
-                            // server appears without a reload.
-                            if let Some(Ok(list)) = server_list {
-                                live_servers.set(list);
-                            }
-                            // Auto-enter the new server, mirroring the enter-
-                            // live handler: select it, reset any stale channel/
-                            // moderation state, and pull its channels + roster
-                            // + unread counts.
-                            active_live_server.set(Some(summary.id));
-                            active_live_channel.set(None);
-                            live_members.set(Vec::new());
-                            if let Some(Ok(channels)) = channel_list {
-                                // Auto-select the first text channel (same as
-                                // the enter-live tile handler): the main panes
-                                // key on `active_live_channel`, so a freshly
-                                // created server would otherwise sit on a
-                                // stale / mock main pane until a channel row
-                                // is tapped.
-                                let first = channels
-                                    .iter()
-                                    .find(|c| c.kind == "text")
-                                    .map(|c| c.id);
-                                live_channels.set(channels);
-                                if let Some(id) = first {
-                                    active_live_channel.set(Some(id));
-                                    // Persist the landing spot for this account
-                                    // so a refresh re-enters the just-created
-                                    // server's first channel.
-                                    crate::auth::save_last_view_channel(summary.id, id);
-                                    // Auto-selecting doesn't fetch history on
-                                    // its own, so send it explicitly or the
-                                    // fresh server sits on an empty pane until
-                                    // a channel row is manually re-tapped.
-                                    gateway.request_history(id, None);
-                                }
-                            }
-                            if let Some(Ok(members)) = Some(member_list).flatten() {
-                                crate::mentions::members_loaded(summary.id, &members);
-                                live_members.set(members);
-                            }
-                            if let Some(Ok(counts)) = count_list {
-                                unread::told(&buf, live_unread_rev, None, counts);
-                            }
-                            // Success: the server exists and we're auto-entering
-                            // it, so close the modal. (On the error path below
-                            // the modal stays open so the inline message is
-                            // visible and the name field can be corrected and
-                            // resubmitted.)
-                            create_open.set(false);
-                        }
-                        Err(msg) => {
-                            // Surface the backend's own rejection inline in the
-                            // modal (e.g. an empty name -> "server name must not
-                            // be empty"). The modal stays open; the name field
-                            // is still editable so the user can correct it and
-                            // hit Create again. We do NOT close here — closing
-                            // on failure would hide the very message we just
-                            // set.
-                            eprintln!("create_server failed: {msg}");
-                            c_err.set(msg);
-                        }
-                    }
-                    c_busy.set(false);
-                },
-            );
+                    Err(why) => create_error.set(why),
+                }
+                create_busy.set(false);
+            });
         }
     });
     // The create modal's secondary "Have an invite already? Join a Server"

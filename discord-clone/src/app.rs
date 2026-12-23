@@ -928,6 +928,10 @@ fn app_shell(authed: Signal<bool>) -> Element {
         live_unread: live_unread.clone(),
         live_unread_rev: live_unread_rev.clone(),
         loaded,
+        arrived: memo(move || {
+            let known = |open: i64| live_servers.with(|all| all.iter().any(|server| server.id == open));
+            loaded.get() && active_live_server.get().is_none_or(known)
+        }),
         member_panel_width: member_panel_width.clone(),
         muted: muted.clone(),
         notif_level: notif_level.clone(),

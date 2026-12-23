@@ -114,7 +114,7 @@ impl People {
 }
 
 pub(super) fn build(s: &ShellState) -> Element {
-    let ShellState { active_live_server, live_members, loaded, member_panel_width, sidebar_width, .. } = s.clone();
+    let ShellState { active_live_server, arrived, live_members, member_panel_width, sidebar_width, .. } = s.clone();
     let roles = memo(|| {
         crate::mentions::revision();
         crate::mentions::names_version()
@@ -148,9 +148,9 @@ pub(super) fn build(s: &ShellState) -> Element {
         }) {
             // Another server's list starts at its top.
             { switch(
-                move || (loaded.get(), active_live_server.get()),
-                move |(loaded, _): &(bool, Option<i64>)| {
-                    if !loaded {
+                move || (arrived.get(), active_live_server.get()),
+                move |(arrived, _): &(bool, Option<i64>)| {
+                    if !arrived {
                         return ui! { Skeleton(kind = SkeletonKind::Members) };
                     }
                     let people = people.clone();

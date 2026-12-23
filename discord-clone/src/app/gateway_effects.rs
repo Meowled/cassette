@@ -5,7 +5,7 @@ use super::shell_state::{open_channel, open_direct};
 use super::*;
 
 pub(super) fn build(s: &ShellState) -> Element {
-    let ShellState { active_live_channel, active_live_server, friends_snap, gateway, live_attachments, live_channels, live_delete_confirm, live_dm_active, live_dm_messages, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_unread, live_unread_rev, unread_channel_server, notif_level, on_screen, reaction_rev, reactions, user_status, authed, user_popup, blocked_users, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, friends_snap, gateway, live_attachments, live_delete_confirm, live_dm_active, live_dm_messages, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_unread, live_unread_rev, unread_channel_server, notif_level, on_screen, reaction_rev, reactions, user_status, authed, user_popup, blocked_users, .. } = s.clone();
     let popup_ctx = user_popups::UserPopupCtx::of(s);
     // The rail shows connection state itself (see `rail.rs`: a red/yellow dot
     // only while Closed/Error/Connecting, nothing while connected), so no
@@ -554,73 +554,13 @@ pub(super) fn build(s: &ShellState) -> Element {
                         },
                     );
                 }
-                // Roles and overwrites decide which channels this user can
-                // see; refetch them, and leave a channel that just vanished.
-                if active_live_server.get() == Some(*server_id) {
-                    let sid = *server_id;
-                    runtime_core::spawn_then_in(
-                        &crate::app::shell_alive(),
-                        crate::backend::list_channels(sid),
-                        move |channels| {
-                            if let Ok(channels) = channels {
-                                if let Some(open) = active_live_channel.get() {
-                                    if !channels.iter().any(|c| c.id == open) {
-                                        active_live_channel.set(channels.iter().find(|c| c.kind == "text").map(|c| c.id));
-                                    }
-                                }
-                                live_channels.set(channels);
-                            }
-                        },
-                    );
-                }
+                // Roles and overwrites decide which channels this user can see.
+                start::read_channels(&shell, *server_id);
             }
-            // A server was renamed, its icon set/cleared, or the user is no
-            // longer in it: the server list is read again so the rail and
-            // sidebar show that live (the frame names the server only for
-            // filtering; the whole list is the source of truth).
+            // A server was renamed, its icon set/cleared, a channel of it was
+            // made, changed or deleted, or the user joined or left it.
             if let Some(discord_server::server_settings::WsServerMsg::ServerSettingsChanged { server_id, .. }) = frame {
-                let to = shell.clone();
-                runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::list_servers(), move |servers| {
-                    if let Ok(servers) = servers {
-                        start::told_servers(&to, servers);
-                    }
-                });
-                // Every server gets this frame when the connection opens, so
-                // the rail knows at once where something waits, also what came
-                // while the connection was down.
-                let (sid, map, owners) = (*server_id, unread_live.clone(), unread_owner.clone());
-                runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::unread_counts(sid), move |counts| {
-                    if let Ok(counts) = counts {
-                        owners.borrow_mut().extend(counts.iter().map(|c| (c.channel_id, sid)));
-                        unread::told(&map, unread_live_rev, on_screen.get(), counts);
-                    }
-                });
-                // Another member made or removed a channel: the open server re-reads its channel list. An empty answer
-                // is a snapshot that has not arrived yet, not "no channels", so it changes nothing; if the channel on
-                // screen is gone from a real list, move to the first text channel.
-                if active_live_server.get() == Some(*server_id) {
-                    let sid_perms = *server_id;
-                    runtime_core::spawn_then_in(
-                        &crate::app::shell_alive(),
-                        crate::backend::list_channels(*server_id),
-                        move |channels| {
-                            if let Ok(channels) = channels {
-                                if channels.is_empty() {
-                                    return;
-                                }
-                                // The channel list changed, so the per-channel permission snapshot is stale too: without
-                                // this a channel another member just made opens with a "no permission to send" cover.
-                                crate::mentions::reload_perms(sid_perms);
-                                if let Some(open) = active_live_channel.get() {
-                                    if !channels.iter().any(|c| c.id == open) {
-                                        active_live_channel.set(channels.iter().find(|c| c.kind == "text").map(|c| c.id));
-                                    }
-                                }
-                                live_channels.set(channels);
-                            }
-                        },
-                    );
-                }
+                start::server_changed(&shell, *server_id);
             }
             if let Some(discord_server::server_settings::WsServerMsg::ProfileChanged { user_id, .. }) = frame {
                 // Their open card shows the change too.

@@ -15,7 +15,7 @@ pub(super) struct ComposerParts {
 }
 
 pub(super) fn build(s: &ShellState) -> ComposerParts {
-    let ShellState { active_live_channel, attach_busy, attach_error, attach_next_key, composer, live_channels, loaded, message_picker, pending_attachment, reply_ctx, reply_target, .. } = s.clone();
+    let ShellState { active_live_channel, arrived, attach_busy, attach_error, attach_next_key, composer, live_channels, message_picker, pending_attachment, reply_ctx, reply_target, .. } = s.clone();
     // What the message box holds.
     let in_box = move || drafts::Draft {
         text: composer.get(),
@@ -260,7 +260,7 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
                         .on_touch(|_| TouchResponse::CONSUMED)
                     }
                 }
-            } else if !loaded.get() {
+            } else if !arrived.get() {
                 view(style = MessageBox()) {
                     view(style = MessageLine()) {}
                 }

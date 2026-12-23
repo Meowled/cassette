@@ -276,11 +276,10 @@ pub fn create_server(app: &mut App, name: &str) {
     app.text("Add a Server").assert_visible();
     app.test_id("create-server-name-input").fill(&name);
     app.test_id("create-server-create").click();
-    app.text("general").assert_visible();
     app.text("lounge").assert_visible();
     app.set_timeout(WAIT);
-    app.text("general").click();
-    app.set_timeout(WAIT);
+    // Its #general opens by itself.
+    app.test_id("composer").assert_visible();
 }
 
 /// The chat database id (uuid) of the run's server named `name`.
@@ -337,11 +336,8 @@ pub fn join_by_code(app: &mut App, code: &str) {
     app.text("Joined!").assert_visible();
     app.test_id("join-server-done").click();
     app.set_timeout(WAIT);
-    // Joining lands on the server with no channel selected (A's create_server picks #general; B has to as well),
-    // and without a channel there is no composer to send from.
-    app.text("general").assert_visible();
-    app.text("general").click();
-    app.set_timeout(WAIT);
+    // Its #general opens by itself.
+    app.test_id("composer").assert_visible();
 }
 
 /// Send one message through the composer and wait for the server's copy of
