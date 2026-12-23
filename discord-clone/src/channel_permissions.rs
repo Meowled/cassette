@@ -7,12 +7,13 @@ use std::cell::Cell;
 
 use discord_server::permissions::{Overwrite, Permissions, Rank, Target};
 use runtime_core::{
-    signal, ui, AlignItems, Element, FlexDirection, FlexWrap, FontWeight,
-    JustifyContent, Overflow, Position, Signal, StyleRules, Tokenized, TouchPhase, TouchResponse,
+    signal, switch, ui, AlignItems, Element, FlexDirection, FlexWrap, FontWeight, JustifyContent, Signal, StyleRules,
+    Tokenized, TouchPhase, TouchResponse,
 };
 
-use crate::icon_button::{IconButton, IconButtonSize};
-use crate::style_helpers::{col, pct, px, rounded};
+use crate::dialog::{Dialog, DialogPart, DialogSize};
+use crate::style_helpers::{col, px, rounded};
+use crate::styles::{DialogError, DialogList};
 use crate::theme;
 
 /// The dialog's state, shared by [`open_for`] and [`dialog`].
@@ -163,19 +164,6 @@ fn small(color: &'static str) -> StyleRules {
     StyleRules { font_size: Some(px(12.0)), color: Some(col(color)), ..Default::default() }
 }
 
-fn heading(label: &str) -> Element {
-    let label = label.to_string();
-    ui! {
-        text(style = StyleRules {
-            font_size: Some(px(12.0)),
-            font_weight: Some(FontWeight::Bold),
-            color: Some(col(theme::TEXT_MUTED)),
-            margin_top: Some(px(8.0)),
-            ..Default::default()
-        }) { label }
-    }
-}
-
 /// A row in the "who can access" list: the name and an × that removes the
 /// target from the allowed set.
 fn access_row(channel_id: i64, list: &[Overwrite], t: Target) -> Element {
@@ -312,213 +300,148 @@ fn flag_row(channel_id: i64, target: Target, flag: Permissions, name: &str, abou
     }
 }
 
-/// The dialog, built once by `app_shell`; collapsed while closed.
-pub(crate) fn dialog() -> Element {
-    let s = state();
-    let render =
-        move |key: &(Option<(i64, String)>, Vec<Overwrite>, Target, bool, String)| -> Element {
-            let (open, list, selected, adding, error) = key;
-            let Some((cid, name)) = open.clone() else {
-                return ui! { view {} };
-            };
-            let (selected, adding) = (*selected, *adding);
-            let (_, everyone_deny) = find(list, Target::Everyone);
-            let private = everyone_deny.contains(Permissions::VIEW_CHANNEL);
+/// What the dialog edits, for channel `cid`: who gets in, and what the
+/// `selected` target may do there. `adding` lists who else can be let in.
+fn editor(cid: i64, list: &[Overwrite], selected: Target, adding: bool) -> Element {
+    let (_, everyone_deny) = find(list, Target::Everyone);
+    let private = everyone_deny.contains(Permissions::VIEW_CHANNEL);
 
-            // Private switch.
-            let private_row = ui! {
-                view(style = StyleRules {
-                    flex_direction: Some(FlexDirection::Row),
-                    align_items: Some(AlignItems::Center),
-                    gap: Some(px(12.0)),
-                    ..Default::default()
-                }) {
-                    view(style = StyleRules {
-                        flex_direction: Some(FlexDirection::Column),
-                        flex_grow: Some(Tokenized::Literal(1.0)),
-                        flex_shrink: Some(Tokenized::Literal(1.0)),
-                        ..Default::default()
-                    }) {
-                        text(style = StyleRules {
-                            font_size: Some(px(15.0)),
-                            font_weight: Some(FontWeight::SemiBold),
-                            color: Some(col(theme::TEXT_STRONG)),
-                            ..Default::default()
-                        }) { "Private channel".to_string() }
-                        text(style = small(theme::TEXT_MUTED)) {
-                            "Only the roles and members you choose can see it.".to_string()
-                        }
-                    }
-                    { crate::controls::toggle(private, true, move || set_private(cid, !private)) }
-                }
-            };
-
-            // Who can access: roles and members let in by name.
-            let access: Vec<Target> = list
-                .iter()
-                .filter(|o| o.target != Target::Everyone && o.allow.contains(Permissions::VIEW_CHANNEL))
-                .map(|o| o.target)
-                .collect();
-            let access_el = if private {
-                let picker: Vec<Element> = if adding {
-                    let roles = crate::mentions::roles().roles.into_iter().map(|r| Target::Role(r.id));
-                    let members = crate::mentions::member_ids().into_iter().map(Target::Member);
-                    roles
-                        .chain(members)
-                        .filter(|t| !access.contains(t))
-                        .map(|t| {
-                            let (a, d) = find(list, t);
-                            chip(format!("+ {}", target_name(t)), false, move || {
-                                state().adding.set(false);
-                                save(cid, t, a.union(Permissions::VIEW_CHANNEL), d.minus(Permissions::VIEW_CHANNEL));
-                            })
-                        })
-                        .collect()
-                } else {
-                    vec![chip("Add role or member".to_string(), false, move || state().adding.set(true))]
-                };
-                ui! {
-                    view(style = StyleRules { flex_direction: Some(FlexDirection::Column), ..Default::default() }) {
-                        { heading("WHO CAN ACCESS THIS CHANNEL") }
-                        for t in access.iter(), key = target_name(*t) {
-                            { access_row(cid, list, *t) }
-                        }
-                        view(style = StyleRules {
-                            flex_direction: Some(FlexDirection::Row),
-                            flex_wrap: Some(FlexWrap::Wrap),
-                            gap: Some(px(6.0)),
-                            margin_top: Some(px(4.0)),
-                            ..Default::default()
-                        }) { picker }
-                    }
-                }
-            } else {
-                ui! { view {} }
-            };
-
-            // Whose permissions to edit: @everyone, then everyone with an
-            // overwrite, then every other role.
-            let mut targets = vec![Target::Everyone];
-            for o in list {
-                if !targets.contains(&o.target) {
-                    targets.push(o.target);
-                }
-            }
-            for r in crate::mentions::roles().roles {
-                if !targets.contains(&Target::Role(r.id)) {
-                    targets.push(Target::Role(r.id));
-                }
-            }
-            let target_chips: Vec<Element> = targets
-                .iter()
-                .map(|&t| chip(target_name(t), t == selected, move || state().selected.set(t)))
-                .collect();
-            let (allow, deny) = find(list, selected);
-            let flag_rows: Vec<Element> = Permissions::FLAGS
-                .iter()
-                .filter(|(flag, ..)| Permissions::CHANNEL_SCOPED.contains(*flag))
-                .map(|(flag, name, about)| flag_row(cid, selected, *flag, name, about, allow, deny))
-                .collect();
-
-            let close = s.open;
-            let title = format!("#{name}");
-            let error = error.clone();
-            ui! {
-                view(style = StyleRules {
-                    flex_direction: Some(FlexDirection::Column),
-                    gap: Some(px(10.0)),
-                    padding_top: Some(px(20.0)),
-                    padding_bottom: Some(px(20.0)),
-                    padding_left: Some(px(20.0)),
-                    padding_right: Some(px(20.0)),
-                    ..Default::default()
-                }) {
-                    view(style = StyleRules {
-                        flex_direction: Some(FlexDirection::Row),
-                        align_items: Some(AlignItems::Center),
-                        ..Default::default()
-                    }) {
-                        view(style = StyleRules {
-                            flex_direction: Some(FlexDirection::Column),
-                            flex_grow: Some(Tokenized::Literal(1.0)),
-                            ..Default::default()
-                        }) {
-                            text(style = StyleRules {
-                                font_size: Some(px(20.0)),
-                                font_weight: Some(FontWeight::SemiBold),
-                                color: Some(col(theme::TEXT_STRONG)),
-                                ..Default::default()
-                            }) { "Channel Permissions".to_string() }
-                            text(style = small(theme::TEXT_MUTED)) { title }
-                        }
-                        IconButton(
-                            test_id = "channel-permissions-close",
-                            label = "Close",
-                            glyph = icons_lucide::X,
-                            size = IconButtonSize::Large,
-                            on_press = move || close.set(None),
-                        )
-                    }
-                    { private_row }
-                    { access_el }
-                    { heading("PERMISSIONS") }
-                    view(style = StyleRules {
-                        flex_direction: Some(FlexDirection::Row),
-                        flex_wrap: Some(FlexWrap::Wrap),
-                        gap: Some(px(6.0)),
-                        ..Default::default()
-                    }) { target_chips }
-                    view(style = StyleRules { flex_direction: Some(FlexDirection::Column), ..Default::default() }) { flag_rows }
-                    text(style = small(theme::DANGER)) { error }
-                }
-            }
-        };
-
-    let body = ui! {
-        match (s.open.get(), s.overwrites.get(), s.selected.get(), s.adding.get(), s.error.get()) {
-            key => {{ (render)(&key) }},
-        }
-    };
-
-    let open = s.open;
-    let card = ui! {
+    // Private switch.
+    let private_row = ui! {
         view(style = StyleRules {
-            max_height: Some(pct(85.0)),
-            overflow: Some(Overflow::Hidden),
-            ..crate::style_helpers::modal_card(crate::app::mobile::fit_width(520.0))
+            flex_direction: Some(FlexDirection::Row),
+            align_items: Some(AlignItems::Center),
+            gap: Some(px(12.0)),
+            ..Default::default()
         }) {
-            scroll_view(style = StyleRules {
+            view(style = StyleRules {
+                flex_direction: Some(FlexDirection::Column),
                 flex_grow: Some(Tokenized::Literal(1.0)),
+                flex_shrink: Some(Tokenized::Literal(1.0)),
                 ..Default::default()
             }) {
-                { body }
+                text(style = StyleRules {
+                    font_size: Some(px(15.0)),
+                    font_weight: Some(FontWeight::SemiBold),
+                    color: Some(col(theme::TEXT_STRONG)),
+                    ..Default::default()
+                }) { "Private channel".to_string() }
+                text(style = small(theme::TEXT_MUTED)) {
+                    "Only the roles and members you choose can see it.".to_string()
+                }
             }
+            { crate::controls::toggle(private, true, move || set_private(cid, !private)) }
         }
-        .on_touch(|_| TouchResponse::CONSUMED)
     };
-    ui! {
-        view(style = move || {
-            let shown = open.get().is_some();
-            StyleRules {
-                position: Some(Position::Absolute),
-                left: Some(px(0.0)),
-                top: Some(px(0.0)),
-                width: Some(if shown { pct(100.0) } else { px(0.0) }),
-                height: Some(if shown { pct(100.0) } else { px(0.0) }),
-                background: Some(col(theme::OVERLAY)),
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
-                overflow: Some(Overflow::Hidden),
-                ..Default::default()
+
+    // Who can access: roles and members let in by name.
+    let access: Vec<Target> = list
+        .iter()
+        .filter(|o| o.target != Target::Everyone && o.allow.contains(Permissions::VIEW_CHANNEL))
+        .map(|o| o.target)
+        .collect();
+    let access_el = if private {
+        let picker: Vec<Element> = if adding {
+            let roles = crate::mentions::roles().roles.into_iter().map(|r| Target::Role(r.id));
+            let members = crate::mentions::member_ids().into_iter().map(Target::Member);
+            roles
+                .chain(members)
+                .filter(|t| !access.contains(t))
+                .map(|t| {
+                    let (a, d) = find(list, t);
+                    chip(format!("+ {}", target_name(t)), false, move || {
+                        state().adding.set(false);
+                        save(cid, t, a.union(Permissions::VIEW_CHANNEL), d.minus(Permissions::VIEW_CHANNEL));
+                    })
+                })
+                .collect()
+        } else {
+            vec![chip("Add role or member".to_string(), false, move || state().adding.set(true))]
+        };
+        ui! {
+            DialogPart(label = "Who can access this channel") {
+                for t in access.iter(), key = target_name(*t) {
+                    { access_row(cid, list, *t) }
+                }
+                view(style = StyleRules {
+                    flex_direction: Some(FlexDirection::Row),
+                    flex_wrap: Some(FlexWrap::Wrap),
+                    gap: Some(px(6.0)),
+                    ..Default::default()
+                }) { picker }
             }
-        }) {
-            { card }
         }
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
-                open.set(None);
+    } else {
+        ui! { view {} }
+    };
+
+    // Whose permissions to edit: @everyone, then everyone with an
+    // overwrite, then every other role.
+    let mut targets = vec![Target::Everyone];
+    for o in list {
+        if !targets.contains(&o.target) {
+            targets.push(o.target);
+        }
+    }
+    for r in crate::mentions::roles().roles {
+        if !targets.contains(&Target::Role(r.id)) {
+            targets.push(Target::Role(r.id));
+        }
+    }
+    let target_chips: Vec<Element> = targets
+        .iter()
+        .map(|&t| chip(target_name(t), t == selected, move || state().selected.set(t)))
+        .collect();
+    let (allow, deny) = find(list, selected);
+    let flag_rows: Vec<Element> = Permissions::FLAGS
+        .iter()
+        .filter(|(flag, ..)| Permissions::CHANNEL_SCOPED.contains(*flag))
+        .map(|(flag, name, about)| flag_row(cid, selected, *flag, name, about, allow, deny))
+        .collect();
+
+    ui! {
+        view(style = DialogList()) {
+            { private_row }
+            { access_el }
+            DialogPart(label = "Permissions") {
+                view(style = StyleRules {
+                    flex_direction: Some(FlexDirection::Row),
+                    flex_wrap: Some(FlexWrap::Wrap),
+                    gap: Some(px(6.0)),
+                    ..Default::default()
+                }) { target_chips }
             }
-            TouchResponse::CONSUMED
-        })
+            view(style = StyleRules { flex_direction: Some(FlexDirection::Column), ..Default::default() }) { flag_rows }
+        }
+    }
+}
+
+/// The dialog, in the page while it is open for a channel.
+pub(crate) fn dialog() -> Element {
+    let State { open, overwrites, selected, adding, error } = state();
+    ui! {
+        match open.get() {
+            None => {},
+            Some((cid, name)) => {{
+                let (cid, place) = (*cid, format!("#{name}"));
+                ui! {
+                    Dialog(
+                        test_id = "channel-permissions",
+                        title = "Channel Permissions",
+                        about = place,
+                        size = DialogSize::Wide,
+                        on_close = move || open.set(None),
+                    ) {
+                        if !error.get().is_empty() {
+                            text(style = DialogError()) { move || error.get() }
+                        }
+                        switch(
+                            move || (overwrites.get(), selected.get(), adding.get()),
+                            move |(list, selected, adding)| editor(cid, list, *selected, *adding),
+                        )
+                    }
+                }
+            }},
+        }
     }
 }

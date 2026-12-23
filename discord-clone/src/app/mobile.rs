@@ -180,14 +180,13 @@ pub(crate) fn back_button(id: &'static str, on_back: fn()) -> Element {
 /// Android's Back button and back gesture: back inside the app, not out of it.
 /// Closes what is on top — the shared popup/dialog list Escape closes (the one
 /// list in `popups::entries`, so Back never closes a smaller set), then the
-/// share layers and screens Back-only handles (the share dialog and viewer, the
-/// phone's header search, the DM screen), and on a phone goes from a chat back
-/// to the list; only with none of that open does Back leave the app. No-op off
-/// Android.
+/// screens Back-only handles (the share viewer, the phone's header search, the
+/// DM screen), and on a phone goes from a chat back to the list; only with none
+/// of that open does Back leave the app. No-op off Android.
 pub(super) fn install_back(s: &ShellState) {
     use runtime_shared::system_back::{add_handler, BackOutcome};
     let entries = popups::entries(s);
-    let (share_dialog, share_viewer) = (s.share_dialog_open, s.share_viewer_open);
+    let share_viewer = s.share_viewer_open;
     let (settings, dms) = (s.notif_mode, s.live_dm_mode);
     let guard = add_handler(move || {
         // User Settings on a phone with a section open: Back goes back to the
@@ -208,13 +207,9 @@ pub(super) fn install_back(s: &ShellState) {
             (entry.close)();
             return BackOutcome::Consume;
         }
-        // The share layers Back closes but the shared list (and Escape) do not.
+        // The share viewer, which Back closes but the shared list (and Escape) does not.
         if share_viewer.get() {
             share_viewer.set(false);
-            return BackOutcome::Consume;
-        }
-        if share_dialog.get() {
-            share_dialog.set(false);
             return BackOutcome::Consume;
         }
         if search_open() {

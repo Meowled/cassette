@@ -1,6 +1,7 @@
 //! `app_shell` section, split out of `app.rs`. Reads the shared state
 //! through `ShellState`; returns the elements the final layout places.
 
+use crate::text_button::{ButtonKind, ButtonSize, TextButton};
 use crate::theme;
 use super::*;
 
@@ -126,28 +127,7 @@ pub(super) fn build(s: &ShellState) -> OverlaysParts {
                 color: Some(col(TEXT)),
                 ..Default::default()
             }) { "Keyboard Shortcuts".to_string() }
-            view(style = StyleRules {
-                height: Some(px(26.0)),
-                padding_left: Some(px(12.0)),
-                padding_right: Some(px(12.0)),
-                background: Some(col(BG_SIDEBAR)),
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
-                ..rounded(6.0)
-            }) {
-                text(style = StyleRules {
-                    color: Some(col(TEXT)),
-                    font_size: Some(px(12.0)),
-                    font_weight: Some(FontWeight::SemiBold),
-                    ..Default::default()
-                }) { "Done".to_string() }
-            }
-            .on_touch(move |ev| {
-                if ev.phase == TouchPhase::Ended {
-                    shortcuts_close.set(false);
-                }
-                TouchResponse::CONSUMED
-            })
+            TextButton(label = "Done", kind = ButtonKind::Secondary, size = ButtonSize::Small, on_press = move || shortcuts_close.set(false))
         }
     };
     let shortcuts_open_chk = shortcuts_mode.clone();
@@ -239,28 +219,7 @@ pub(super) fn build(s: &ShellState) -> OverlaysParts {
                 color: Some(col(TEXT)),
                 ..Default::default()
             }) { "Direct Messages".to_string() }
-            view(style = StyleRules {
-                height: Some(px(26.0)),
-                padding_left: Some(px(12.0)),
-                padding_right: Some(px(12.0)),
-                background: Some(col(BG_SIDEBAR)),
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
-                ..rounded(6.0)
-            }, test_id = "dm-done-pill") {
-                text(style = StyleRules {
-                    color: Some(col(TEXT)),
-                    font_size: Some(px(12.0)),
-                    font_weight: Some(FontWeight::SemiBold),
-                    ..Default::default()
-                }) { "Done".to_string() }
-            }
-            .on_touch(move |ev| {
-                if ev.phase == TouchPhase::Ended {
-                    live_dm_close.set(false);
-                }
-                TouchResponse::CONSUMED
-            })
+            TextButton(test_id = "dm-done-pill", label = "Done", kind = ButtonKind::Secondary, size = ButtonSize::Small, on_press = move || live_dm_close.set(false))
         }
     };
     let live_dm_open_chk = live_dm_mode.clone();
@@ -326,28 +285,7 @@ pub(super) fn build(s: &ShellState) -> OverlaysParts {
                 color: Some(col(TEXT)),
                 ..Default::default()
             }) { "Invite People".to_string() }
-            view(style = StyleRules {
-                height: Some(px(26.0)),
-                padding_left: Some(px(12.0)),
-                padding_right: Some(px(12.0)),
-                background: Some(col(BG_SIDEBAR)),
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
-                ..rounded(6.0)
-            }, test_id = "invite-done") {
-                text(style = StyleRules {
-                    color: Some(col(TEXT)),
-                    font_size: Some(px(12.0)),
-                    font_weight: Some(FontWeight::SemiBold),
-                    ..Default::default()
-                }) { "Done".to_string() }
-            }
-            .on_touch(move |ev| {
-                if ev.phase == TouchPhase::Ended {
-                    live_invite_close.set(false);
-                }
-                TouchResponse::CONSUMED
-            })
+            TextButton(test_id = "invite-done", label = "Done", kind = ButtonKind::Secondary, size = ButtonSize::Small, on_press = move || live_invite_close.set(false))
         }
     };
     let live_invite_open_chk = live_invite_mode.clone();

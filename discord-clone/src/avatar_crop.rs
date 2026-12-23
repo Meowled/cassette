@@ -9,12 +9,14 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use runtime_core::{
-    pan, signal, ui, AlignItems, Cursor, Element, FlexDirection, FontWeight, JustifyContent, Overflow,
+    pan, signal, ui, AlignItems, Cursor, Element, FlexDirection, JustifyContent, Overflow,
     PanEvent, PanRecognizer, PointerEvents, Position, Signal, StyleRules, TouchEvent, TouchPhase, TouchResponse,
 };
 
 use crate::controls::{button_view, ButtonKind};
-use crate::style_helpers::{col, pct, px, rounded};
+use crate::dialog::{Dialog, DialogSize};
+use crate::style_helpers::{col, px, rounded};
+use crate::styles::{CropStage, DialogError};
 use crate::theme;
 
 /// The circle's size on screen.
@@ -406,89 +408,40 @@ fn zoom_row(st: State, p: Picked) -> Element {
     }
 }
 
+/// The dialog, in the page while there is a picture to position.
 pub(crate) fn dialog() -> Element {
     let st = state();
-    let open = st.open;
-    let error = st.error;
-    let body = ui! {
+    let (open, error) = (st.open, st.error);
+    ui! {
         match open.get() {
-            // No crop picked yet: the macro's out-of-flow placeholder.
             None => {},
-            // Open: the crop dialog for the picked picture.
             Some(p) => {{
-                let p = p.clone();
                 let circle = frame(st, p.clone());
-                let slider = zoom_row(st, p);
+                let slider = zoom_row(st, p.clone());
+                let actions = vec![
+                    button_view("Cancel", ButtonKind::Secondary, close),
+                    button_view("Apply", ButtonKind::Primary, apply),
+                ];
                 ui! {
-                view(style = StyleRules {
-                    flex_direction: Some(FlexDirection::Column),
-                    align_items: Some(AlignItems::Center),
-                    gap: Some(px(14.0)),
-                    padding_top: Some(px(20.0)),
-                    padding_bottom: Some(px(16.0)),
-                    padding_left: Some(px(20.0)),
-                    padding_right: Some(px(20.0)),
-                    ..Default::default()
-                }) {
-                    text(style = StyleRules {
-                        font_size: Some(px(18.0)),
-                        font_weight: Some(FontWeight::SemiBold),
-                        color: Some(col(theme::TEXT_STRONG)),
-                        ..Default::default()
-                    }) { "Position your picture".to_string() }
-                    text(style = StyleRules { font_size: Some(px(13.0)), color: Some(col(theme::TEXT_MUTED)), ..Default::default() }) {
-                        "Drag to move it. Scroll or use the slider to zoom.".to_string()
-                    }
-                    { circle }
-                    { slider }
-                    text(style = StyleRules { font_size: Some(px(12.0)), color: Some(col(theme::DANGER)), ..Default::default() }) {
-                        move || error.get()
-                    }
-                    view(style = StyleRules {
-                        margin_top: Some(px(8.0)),
-                        ..crate::style_helpers::footer_strip()
-                    }) {
-                        { button_view("Cancel", ButtonKind::Secondary, close) }
-                        { button_view("Apply", ButtonKind::Primary, apply) }
+                    Dialog(
+                        test_id = "avatar-crop",
+                        title = "Position your picture",
+                        about = "Drag to move it. Scroll or use the slider to zoom.",
+                        size = DialogSize::Narrow,
+                        on_close = close,
+                        actions = actions,
+                    ) {
+                        view(style = CropStage()) {
+                            circle
+                            slider
+                            if !error.get().is_empty() {
+                                text(style = DialogError()) { move || error.get() }
+                            }
+                        }
                     }
                 }
-                }}
-            },
+            }},
         }
-    };
-    let card = ui! {
-        view(style = StyleRules {
-            overflow: Some(Overflow::Hidden),
-            ..crate::style_helpers::modal_card(crate::app::mobile::fit_width(360.0))
-        }) {
-            { body }
-        }
-        .on_touch(|_| TouchResponse::CONSUMED)
-    };
-    ui! {
-        view(style = move || {
-            let shown = open.get().is_some();
-            StyleRules {
-                position: Some(Position::Absolute),
-                left: Some(px(0.0)),
-                top: Some(px(0.0)),
-                width: Some(if shown { pct(100.0) } else { px(0.0) }),
-                height: Some(if shown { pct(100.0) } else { px(0.0) }),
-                background: Some(col(theme::OVERLAY)),
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
-                overflow: Some(Overflow::Hidden),
-                ..Default::default()
-            }
-        }) {
-            { card }
-        }
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
-                close();
-            }
-            TouchResponse::CONSUMED
-        })
     }
 }
 

@@ -118,6 +118,10 @@ mod message_action_bar;
 mod count_badge;
 #[path = "components/text_button.rs"]
 mod text_button;
+#[path = "components/dialog.rs"]
+mod dialog;
+#[path = "components/choice.rs"]
+mod choice;
 #[path = "components/avatar_chip.rs"]
 mod avatar_chip;
 #[path = "components/link_embed_preview.rs"]

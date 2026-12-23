@@ -7,7 +7,7 @@
 use runtime_core::stylesheet;
 use runtime_core::{
     AlignItems, Color, Cursor, FlexDirection, FlexWrap, FontWeight, JustifyContent, Length, ObjectFit, Overflow,
-    PointerEvents, Position, Shadow, Tokenized, Transform, UserSelect,
+    PointerEvents, Position, Shadow, TextTransform, Tokenized, Transform, UserSelect,
 };
 
 use crate::style_helpers::col;
@@ -1240,6 +1240,378 @@ stylesheet! {
             #[default]
             none(_t) {}
             under(_t) { underline: true }
+        }
+    }
+}
+
+/// The space between a dialog's edge and what is in it, and between its parts.
+const DIALOG_PAD: f32 = 16.0;
+/// The least space between a dialog and the window's edge.
+const DIALOG_EDGE: f32 = 12.0;
+/// The room the close button takes at the end of a dialog's title.
+const DIALOG_CLOSE_W: f32 = 52.0;
+const DIALOG_TITLE_PX: f32 = 20.0;
+const DIALOG_TEXT_PX: f32 = 15.0;
+const DIALOG_ABOUT_PX: f32 = 14.0;
+const DIALOG_ERROR_PX: f32 = 13.0;
+const DIALOG_LABEL_PX: f32 = 12.0;
+const DIALOG_GAP: f32 = 8.0;
+/// The icon in front of what is typed into a dialog's field.
+pub const FIELD_ICON_PX: f32 = 18.0;
+/// Where the text of a field with an icon starts.
+pub const FIELD_ICON_ROOM: f32 = 34.0;
+/// The height of the shared text field (`style_helpers::text_field_style`).
+const FIELD_H: f32 = 34.0;
+
+stylesheet! {
+    /// The dimmed window behind a dialog. It is drawn see-through: opening
+    /// the dialog fades it in.
+    pub DialogLayer<()> {
+        base(_t) {
+            position: Position::Absolute,
+            left: 0.0,
+            top: 0.0,
+            width: Length::pct(100.0),
+            height: Length::pct(100.0),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            padding: DIALOG_EDGE,
+            overflow: Overflow::Hidden,
+            background: col(theme::OVERLAY),
+            opacity: 0.0,
+        }
+    }
+}
+
+stylesheet! {
+    /// A dialog's card.
+    pub DialogCard<()> {
+        base(_t) {
+            position: Position::Relative,
+            flex_direction: FlexDirection::Column,
+            width: 440.0,
+            max_width: Length::pct(100.0),
+            max_height: Length::pct(100.0),
+            border_radius: 8.0,
+            overflow: Overflow::Hidden,
+            background: col(theme::BG_PRIMARY),
+            shadow: Shadow { x: 0.0, y: 8.0, blur: 16.0, color: col(theme::SHADOW) },
+        }
+        variant size {
+            #[default]
+            regular(_t) {}
+            narrow(_t) { width: 360.0 }
+            wide(_t) { width: 520.0 }
+        }
+    }
+}
+
+stylesheet! {
+    /// The title and the line under it.
+    pub DialogHead<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            flex_shrink: 0.0,
+            gap: 4.0,
+            padding_top: DIALOG_PAD,
+            padding_left: DIALOG_PAD,
+            padding_right: DIALOG_CLOSE_W,
+        }
+    }
+}
+
+stylesheet! {
+    pub DialogTitle<()> {
+        base(_t) {
+            font_size: DIALOG_TITLE_PX,
+            font_weight: FontWeight::Bold,
+            color: col(theme::TEXT_STRONG),
+        }
+    }
+}
+
+stylesheet! {
+    pub DialogAbout<()> {
+        base(_t) {
+            font_size: DIALOG_ABOUT_PX,
+            color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
+stylesheet! {
+    /// What is between the title and the buttons. It scrolls in a window that
+    /// is too low for the card, so the buttons stay in reach.
+    pub DialogScroll<()> {
+        base(_t) {
+            flex_shrink: 1.0,
+            min_height: 0.0,
+        }
+    }
+}
+
+stylesheet! {
+    pub DialogBody<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            flex_shrink: 0.0,
+            gap: DIALOG_PAD,
+            padding: DIALOG_PAD,
+        }
+    }
+}
+
+stylesheet! {
+    /// Parts of a dialog that are drawn together.
+    pub DialogList<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            gap: DIALOG_PAD,
+        }
+    }
+}
+
+stylesheet! {
+    /// Options under each other.
+    pub OptionList<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+        }
+    }
+}
+
+stylesheet! {
+    /// The strip of buttons along a dialog's lower edge, the main one last.
+    pub DialogFoot<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::FlexEnd,
+            flex_shrink: 0.0,
+            gap: DIALOG_GAP,
+            padding: DIALOG_PAD,
+            background: col(theme::BG_SECONDARY),
+        }
+    }
+}
+
+stylesheet! {
+    /// A sentence in a dialog.
+    pub DialogText<()> {
+        base(_t) {
+            font_size: DIALOG_TEXT_PX,
+            color: col(theme::TEXT_NORMAL),
+        }
+    }
+}
+
+stylesheet! {
+    /// Why the server said no.
+    pub DialogError<()> {
+        base(_t) {
+            font_size: DIALOG_ERROR_PX,
+            color: col(theme::DANGER),
+        }
+    }
+}
+
+stylesheet! {
+    /// A part of a dialog under its name: a field, or a set of choices.
+    pub DialogPartBox<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            gap: DIALOG_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    pub DialogLabel<()> {
+        base(_t) {
+            font_size: DIALOG_LABEL_PX,
+            font_weight: FontWeight::Bold,
+            text_transform: TextTransform::Uppercase,
+            color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
+stylesheet! {
+    /// A picture in its circle over the slider that zooms it.
+    pub CropStage<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            gap: DIALOG_PAD,
+        }
+    }
+}
+
+stylesheet! {
+    /// A setting in a dialog: what it does, and its switch at the end.
+    pub DialogRow<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: DIALOG_PAD,
+        }
+    }
+}
+
+stylesheet! {
+    /// A remark with a link behind it.
+    pub DialogAside<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
+            align_items: AlignItems::Center,
+        }
+    }
+}
+
+stylesheet! {
+    /// Holds a field and the icon drawn over its start.
+    pub FieldWithIcon<()> {
+        base(_t) {
+            position: Position::Relative,
+            flex_direction: FlexDirection::Column,
+        }
+    }
+}
+
+stylesheet! {
+    pub FieldIcon<()> {
+        base(_t) {
+            position: Position::Absolute,
+            left: 10.0,
+            top: 0.0,
+            height: FIELD_H,
+            justify_content: JustifyContent::Center,
+            pointer_events: PointerEvents::None,
+        }
+    }
+}
+
+const CHOICE_PAD_X: f32 = 14.0;
+const CHOICE_PAD_Y: f32 = 10.0;
+const CHOICE_PX: f32 = 14.0;
+const CHOICE_NAME_PX: f32 = 15.0;
+const CHOICE_ABOUT_PX: f32 = 12.0;
+
+stylesheet! {
+    /// Options side by side.
+    pub ChoiceRow<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
+            gap: DIALOG_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    /// A short option.
+    pub ChipBox<()> {
+        base(_t) {
+            height: 34.0,
+            padding_horizontal: CHOICE_PAD_X,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            border_radius: 6.0,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+            background: col(theme::BG_SECONDARY),
+        }
+        variant fill {
+            #[default]
+            rest(_t) {}
+            lit(_t) { background: col(theme::BG_SELECTED) }
+            chosen(_t) { background: col(theme::ACCENT) }
+        }
+        transitions {
+            background: 120ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    pub ChipLabel<()> {
+        base(_t) {
+            font_size: CHOICE_PX,
+            font_weight: FontWeight::SemiBold,
+            color: col(theme::TEXT_NORMAL),
+        }
+        variant tone {
+            #[default]
+            rest(_t) {}
+            chosen(_t) { color: col(theme::TEXT_ON_ACCENT) }
+        }
+    }
+}
+
+stylesheet! {
+    /// An option that also says what it is for.
+    pub ChoiceBox<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: 12.0,
+            padding_horizontal: CHOICE_PAD_X,
+            padding_vertical: CHOICE_PAD_Y,
+            border_radius: 6.0,
+            border_width: 1.0,
+            border_color: col("transparent"),
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+            background: col(theme::BG_SECONDARY),
+        }
+        variant fill {
+            #[default]
+            rest(_t) {}
+            lit(_t) { background: col(theme::BG_HOVER) }
+            chosen(_t) {
+                background: col(theme::BG_SELECTED),
+                border_color: col(theme::ACCENT),
+            }
+        }
+        transitions {
+            background: 120ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    pub ChoiceText<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            min_width: 0.0,
+            gap: 2.0,
+        }
+    }
+}
+
+stylesheet! {
+    pub ChoiceName<()> {
+        base(_t) {
+            font_size: CHOICE_NAME_PX,
+            font_weight: FontWeight::SemiBold,
+            color: col(theme::TEXT_NORMAL),
+        }
+        variant tone {
+            #[default]
+            rest(_t) {}
+            chosen(_t) { color: col(theme::TEXT_STRONG) }
+        }
+    }
+}
+
+stylesheet! {
+    pub ChoiceAbout<()> {
+        base(_t) {
+            font_size: CHOICE_ABOUT_PX,
+            color: col(theme::TEXT_MUTED),
         }
     }
 }

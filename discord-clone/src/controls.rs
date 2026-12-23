@@ -1,8 +1,8 @@
 //! Small shared controls: a text button, a text field and an on/off switch.
 
 use runtime_core::{
-    rx, ui, AlignItems, Element, FlexDirection, JustifyContent, Position, Signal, StyleRules, Tokenized, TouchPhase,
-    TouchResponse,
+    rx, ui, AlignItems, Element, FlexDirection, JustifyContent, KeyEvent, KeyOutcome, Position, Signal, StyleRules,
+    Tokenized, TouchPhase, TouchResponse,
 };
 
 use crate::icon_button::{IconButton, IconButtonSize};
@@ -55,6 +55,19 @@ pub fn text_field(value: Signal<String>, placeholder: &str, style: StyleRules) -
             placeholder = placeholder,
             style = style,
         )
+    }
+}
+
+/// For a one-line field's `on_key_down`: Enter on its own runs `act`. An Enter
+/// that takes a word from an input method belongs to that word.
+pub fn on_enter(act: impl Fn() + 'static) -> impl Fn(&KeyEvent) -> KeyOutcome + 'static {
+    move |ev| {
+        if ev.key == "Enter" && !(ev.shift || ev.ctrl || ev.alt || ev.meta || ev.composing) {
+            act();
+            KeyOutcome::PreventDefault
+        } else {
+            KeyOutcome::Default
+        }
     }
 }
 

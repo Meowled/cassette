@@ -176,8 +176,7 @@ pub(super) fn build(s: &ShellState) -> RailParts {
         let add_hovered = signal(false);
         ui! {
             // Add a Server: reset the per-open state (name, inline error,
-            // busy) and open the create modal — the same reset-on-open
-            // `create_server_modal`'s docs describe.
+            // busy) and open the create modal.
             RailTile(
                 test_id = "rail-create-server",
                 label = "Add a Server",

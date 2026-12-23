@@ -3,11 +3,14 @@
 //! settings panels. Split out of `rail.rs`; reads the shared dialog state
 //! through `ShellState`.
 //!
-//! Each dialog is returned as itself, not inside an extra `view`: a dialog is a full-screen absolute layer sized
-//! 100% of its parent, and on Android a percentage resolves against the direct parent (a browser uses the positioned
-//! ancestor), so inside a zero-size wrapper it came out 0x0 there and never showed.
+//! Each dialog is in the page only while it is open (see `crate::dialog`), and is returned as itself, not inside an extra
+//! `view`: a dialog is a full-screen absolute layer sized 100% of its parent, and on Android a percentage resolves against
+//! the direct parent (a browser uses the positioned ancestor), so inside a zero-size wrapper it came out 0x0 there and
+//! never showed.
 
+use super::share_dialog::ShareDialog;
 use super::*;
+use crate::icon_button::Press;
 
 pub(super) struct ModalsParts {
     pub(super) join_el: Element,
@@ -23,9 +26,6 @@ pub(super) struct ModalsParts {
 
 pub(super) fn build(s: &ShellState) -> ModalsParts {
     let ShellState { active_live_channel, active_live_server, cc_busy, cc_err, cc_kind, cc_name, cc_open, create_busy, create_error, create_name, create_open, dc_busy, dc_cid, dc_err, dc_is_category, dc_name, dc_open, gateway, invite_created, invite_err, invite_expiry, invite_mode, join_busy, join_code, join_error, join_open, join_result, live_channels, live_kick_confirm, live_member_error, live_members, live_servers, live_unread, live_unread_rev, rc_busy, rc_cid, rc_err, rc_is_category, rc_name, rc_open, ss_add_user_id, ss_busy, ss_err, ss_icon, ss_name, ss_open, ss_owner, share_viewer_open, share_watch, joined_voice, live_voice_rev, live_voice_roster, ..} = s.clone();
-    // The `#[component]` `name = expr` call form is only parsed inside `ui!`,
-    // so the modal is wrapped in a `view` (the wrapper is a positioned
-    // ancestor for the full-screen overlay, like the Profile/notif regions).
     // A successful redeem auto-enters the joined server: select it, clear
     // stale channel/moderation state, and pull its channels + roster + unread
     // counts (the enter-live pattern the rail's tile handler and Create modal
@@ -38,15 +38,17 @@ pub(super) fn build(s: &ShellState) -> ModalsParts {
         move |sid: i64| { enter_live_server(shell.clone(), sid, shell.live_unread.clone(), None); }
     });
     let join_el = ui! {
-        JoinServerModal(
-            open = join_open,
-            code = join_code,
-            result = join_result,
-            error = join_error,
-            busy = join_busy,
-            servers = live_servers,
-            on_enter = Some(join_enter),
-        )
+        if join_open.get() {
+            JoinServerModal(
+                open = join_open,
+                code = join_code,
+                result = join_result,
+                error = join_error,
+                busy = join_busy,
+                servers = live_servers,
+                on_enter = Some(join_enter.clone()),
+            )
+        }
     };
 
     // --- "Create a Server" modal ------------------------------------------
@@ -182,67 +184,77 @@ pub(super) fn build(s: &ShellState) -> ModalsParts {
     // The create modal's secondary "Have an invite already? Join a Server"
     // link hands the Join flow to this caller: per-open resets (code, result,
     // error, busy) then open the join overlay.
-    let create_on_join: Rc<dyn Fn()> = Rc::new({
-        let join_code = join_code.clone();
-        let join_result = join_result.clone();
-        let join_error = join_error.clone();
-        let join_busy = join_busy.clone();
-        let join_open = join_open.clone();
-        move || {
-            join_code.set(String::new());
-            join_result.set(None);
-            join_error.set(String::new());
-            join_busy.set(false);
-            join_open.set(true);
-        }
+    let create_on_join = Press::from(move || {
+        join_code.set(String::new());
+        join_result.set(None);
+        join_error.set(String::new());
+        join_busy.set(false);
+        join_open.set(true);
     });
-    let create_modal_el: Element =
-        create_server_modal(create_open, create_name, create_error, create_busy, create_on_create, create_on_join);
-    let create_el = create_modal_el;
+    let create_el = ui! {
+        if create_open.get() {
+            CreateServerModal(
+                open = create_open,
+                name = create_name,
+                error = create_error,
+                busy = create_busy,
+                on_create = Some(create_on_create.clone()),
+                on_join = create_on_join.clone(),
+            )
+        }
+    };
 
     let cc_el = ui! {
-        CreateChannelModal(
-            open = cc_open,
-            server_id = active_live_server,
-            name = cc_name,
-            kind = cc_kind,
-            busy = cc_busy,
-            error = cc_err,
-            channels = live_channels,
-        )
+        if cc_open.get() {
+            CreateChannelModal(
+                open = cc_open,
+                server_id = active_live_server,
+                name = cc_name,
+                kind = cc_kind,
+                busy = cc_busy,
+                error = cc_err,
+                channels = live_channels,
+            )
+        }
     };
     let rc_el = ui! {
-        RenameChannelModal(
-            open = rc_open,
-            server_id = active_live_server,
-            channel_id = rc_cid,
-            is_category = rc_is_category,
-            name = rc_name,
-            busy = rc_busy,
-            error = rc_err,
-            channels = live_channels,
-        )
+        if rc_open.get() {
+            RenameChannelModal(
+                open = rc_open,
+                server_id = active_live_server,
+                channel_id = rc_cid,
+                is_category = rc_is_category,
+                name = rc_name,
+                busy = rc_busy,
+                error = rc_err,
+                channels = live_channels,
+            )
+        }
     };
     let dc_el = ui! {
-        DeleteChannelModal(
-            open = dc_open,
-            server_id = active_live_server,
-            channel_id = dc_cid,
-            is_category = dc_is_category,
-            channel_name = dc_name,
-            busy = dc_busy,
-            error = dc_err,
-            channels = live_channels,
-        )
+        if dc_open.get() {
+            DeleteChannelModal(
+                open = dc_open,
+                server_id = active_live_server,
+                channel_id = dc_cid,
+                is_category = dc_is_category,
+                channel_name = dc_name,
+                busy = dc_busy,
+                error = dc_err,
+                channels = live_channels,
+            )
+        }
     };
     let invite_el = ui! {
-        InviteModal(
-            open = invite_mode,
-            server_id = active_live_server,
-            expiry = invite_expiry,
-            created = invite_created,
-            created_err = invite_err,
-        )
+        if invite_mode.get() {
+            InviteModal(
+                open = invite_mode,
+                server_id = active_live_server,
+                expiry = invite_expiry,
+                created = invite_created,
+                created_err = invite_err,
+            )
+        }
     };
     let viewer_el = ui! {
         ShareViewer(
@@ -254,10 +266,20 @@ pub(super) fn build(s: &ShellState) -> ModalsParts {
         )
     };
     // Resolution and frame rate, asked before a screen share starts.
-    let dialog_el = super::share_dialog::share_dialog(
-        s.share_dialog_open.clone(), s.joined_voice.clone(), s.muted.clone(), s.deafened.clone(), s.camera.clone(),
-        s.screen_share.clone(), s.voice_error.clone(),
-    );
+    let ShellState { share_dialog_open, muted, deafened, camera, screen_share, voice_error, .. } = s.clone();
+    let dialog_el = ui! {
+        if share_dialog_open.get() {
+            ShareDialog(
+                open = share_dialog_open,
+                joined = joined_voice,
+                muted = muted,
+                deafened = deafened,
+                camera = camera,
+                screen_share = screen_share,
+                err = voice_error,
+            )
+        }
+    };
     // Built when it opens and dropped when it closes (see `overlays::build`'s user settings): built once at a cold start
     // with a saved session, Android showed it blank.
     let ss_el = switch(
