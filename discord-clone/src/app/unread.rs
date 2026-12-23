@@ -2,7 +2,7 @@
 //! conversations share: which channels still carry unread messages or mentions,
 //! and the one place that clears them.
 //! Read is what has been on the screen (`ShellState::on_screen`): a channel
-//! that is open behind another page goes on collecting.
+//! that is open behind another page, or in a hidden tab, goes on collecting.
 //!
 //! The counts live in `ShellState` (`live_unread`: channel id to
 //! `(unread count, mention count)` — the sidebar's red pill reads its mention

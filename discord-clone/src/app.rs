@@ -809,9 +809,11 @@ fn app_shell(authed: Signal<bool>) -> Element {
 
     let stage_shown = memo(move || crate::voice_stage::open_channel(voice_stage.get(), joined_voice.get()));
 
+    let page_shows = runtime_core::app_visible();
     // Everything the section builders below read, gathered once.
     let on_screen = memo(move || {
-        let covered = notif_mode.get()
+        let covered = !page_shows.get()
+            || notif_mode.get()
             || profile_mode.get()
             || ss_open.get()
             || share_viewer_open.get()

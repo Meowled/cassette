@@ -79,7 +79,8 @@ pub(super) struct ShellState {
     pub(super) notif_mode: Signal<bool>,
     pub(super) on_dm_message: Rc<dyn Fn(i64)>,
     /// The conversation in front of the user: the open channel or the open
-    /// direct conversation, `None` while another screen covers it.
+    /// direct conversation, `None` while another screen covers it or the app is
+    /// not on the screen, as in a tab behind another.
     pub(super) on_screen: Memo<Option<i64>>,
     pub(super) pending_attachment: Signal<Vec<StagedFile>>,
     pub(super) picker: Signal<Option<MessageKey>>,
