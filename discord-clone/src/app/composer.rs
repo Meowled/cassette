@@ -202,9 +202,8 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
                         on_sticker = Some(on_sticker.clone()),
                     )
                     view(style = MessageLine()) {
-                        // Left out without Attach Files (once permissions have
-                        // loaded).
-                        if !crate::mentions::perms_known() || crate::mentions::can_here(discord_server::permissions::Permissions::ATTACH_FILES) {
+                        // Left out without Attach Files.
+                        if !crate::mentions::denied_here(discord_server::permissions::Permissions::ATTACH_FILES) {
                             view(style = MessageButtons()) {
                                 IconButton(
                                     test_id = "composer-attach",
@@ -237,10 +236,9 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
                         }
                     }
                     // When the open channel lacks Send Messages, a muted line
-                    // covers the box (once permissions have loaded). Reactive so
-                    // a denial that lands while the composer is open — and a
-                    // channel switch — re-evaluates it.
-                    if crate::mentions::perms_known() && !crate::mentions::can_here(discord_server::permissions::Permissions::SEND_MESSAGES) {
+                    // covers the box. Reactive so a denial that lands while the
+                    // composer is open — and a channel switch — re-evaluates it.
+                    if crate::mentions::denied_here(discord_server::permissions::Permissions::SEND_MESSAGES) {
                         view(style = StyleRules {
                             position: Some(Position::Absolute),
                             left: Some(px(0.0)),

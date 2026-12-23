@@ -286,6 +286,23 @@ pub fn can_here(perm: Permissions) -> bool {
     channel.is_some_and(|id| can_in(id, perm))
 }
 
+/// Whether the signed-in user is known to lack `perm` in the open channel. That
+/// is not known before the permissions have loaded, nor for a channel that was
+/// made since.
+pub fn denied_here(perm: Permissions) -> bool {
+    let channel = with(|c| c.channel).and_then(|ch| ch.get());
+    channel.is_some_and(|id| denied_in(id, perm))
+}
+
+fn denied_in(channel_id: i64, perm: Permissions) -> bool {
+    track_perms();
+    with(|c| {
+        c.perms.as_ref().is_some_and(|p| {
+            p.channels.iter().any(|(id, have)| *id == channel_id && !have.contains(perm))
+        })
+    })
+}
+
 /// The signed-in user's standing in the active server.
 pub fn my_rank() -> Rank {
     track_perms();
@@ -595,6 +612,16 @@ mod tests {
             assert!(!can_in(99, Permissions::SEND_MESSAGES), "a channel not in the list");
             assert!(!can_in(99, Permissions::NONE), "an unknown channel grants nothing");
         });
+    }
+
+    #[test]
+    fn a_channel_not_in_the_list_neither_grants_nor_denies() {
+        with_ctx(|| {
+            assert!(!denied_in(42, Permissions::SEND_MESSAGES));
+            assert!(denied_in(42, Permissions::BAN_MEMBERS));
+            assert!(!denied_in(99, Permissions::SEND_MESSAGES));
+        });
+        assert!(!denied_in(42, Permissions::SEND_MESSAGES), "nor does anything before the permissions load");
     }
 
     #[test]
