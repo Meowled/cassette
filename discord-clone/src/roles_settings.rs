@@ -1,17 +1,15 @@
 //! The "Roles" page of the server's settings: a line that makes a role, and
 //! the roles from the highest down with @everyone under them. A press on one
-//! opens what can be changed about it. Whoever has Manage Roles changes the
-//! roles below their own; everybody else reads them. Members are given their
-//! roles from their profile card.
+//! opens what can be changed about it, which is little for a role that is not
+//! below the user's own. Members are given their roles from their profile card.
 
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use discord_server::server_roles::{CustomRole, RolesSnapshot};
 use icons_lucide::{ARROW_DOWN, ARROW_UP, CHEVRON_DOWN, CHEVRON_RIGHT, TRASH_2};
 use runtime_core::accessibility::{AccessibilityTraits, Role};
 use runtime_core::{
-    component, icon, memo, pressable, rx, signal, ui, Color, Element, IntoElement, Memo, Signal, StyleRules, Tokenized,
+    component, icon, memo, pressable, rx, signal, ui, untrack, Element, IntoElement, Memo, Signal, StyleRules,
 };
 
 use crate::backend::Permissions;
@@ -20,8 +18,9 @@ use crate::confirm::Question;
 use crate::controls::on_enter;
 use crate::dialog::DialogPart;
 use crate::icon_button::{IconButton, Press};
-use crate::mentions::reaches;
-use crate::style_helpers::{col, px, rounded, text_field_style};
+use crate::mentions::{can, reaches};
+use crate::role_chip::tint;
+use crate::style_helpers::{px, rounded, text_field_style};
 use crate::styles::{
     ChoiceAbout, ChoiceRow, DialogList, RoleBox, RoleCard, RoleGap, RoleHead, RoleHeadFill, RoleNote, RoleNoteTone,
     RoleOpener, RoleTools, RolesBox, RolesList,
@@ -95,11 +94,26 @@ impl Draft {
         })
     }
 
-    /// As the server hands it back once it is saved: a role with Administrator
-    /// has every permission, and a name has no space around it.
-    fn saved(&self) -> Draft {
-        let permissions = if self.has(Permissions::ADMINISTRATOR) { Permissions::ALL } else { self.permissions };
-        Draft { name: self.name.trim().to_string(), permissions, ..self.clone() }
+    /// As the server stores it: a name has no space around it.
+    fn trimmed(&self) -> Draft {
+        Draft { name: self.name.trim().to_string(), ..self.clone() }
+    }
+
+    /// This draft of `before` once that became `now`: what was changed here
+    /// stays, and the rest follows.
+    fn onto(&self, before: &Draft, now: &Draft) -> Draft {
+        fn pick<T: Clone + PartialEq>(mine: &T, before: &T, now: &T) -> T {
+            if mine == before { now.clone() } else { mine.clone() }
+        }
+        let given = self.permissions.minus(before.permissions);
+        let taken = before.permissions.minus(self.permissions);
+        Draft {
+            name: pick(&self.name, &before.name, &now.name),
+            color: pick(&self.color, &before.color, &now.color),
+            mentionable: pick(&self.mentionable, &before.mentionable, &now.mentionable),
+            hoist: pick(&self.hoist, &before.hoist, &now.hoist),
+            permissions: now.permissions.minus(taken).union(given),
+        }
     }
 
     fn has(&self, flag: Permissions) -> bool {
@@ -119,9 +133,6 @@ impl Draft {
 
 /// Why the signed-in user can't change `which`, if they can't.
 fn refusal(roles: &RolesSnapshot, which: Selected) -> Option<&'static str> {
-    if !crate::mentions::can(Permissions::MANAGE_ROLES) {
-        return Some("You need Manage Roles to change this.");
-    }
     let Selected::Role(id) = which else { return None };
     let below = roles.roles.iter().find(|role| role.id == id).is_some_and(|role| reaches(role.position));
     (!below).then_some("Only roles below your highest role can be changed.")
@@ -138,7 +149,7 @@ async fn write(server: i64, which: Selected, was: Draft, now: Draft) -> Result<(
     let rest = Draft { hoist: was.hoist, ..now };
     if rest != was {
         let Draft { name, color, mentionable, permissions, .. } = rest;
-        crate::backend::update_role(id, name.trim().to_string(), color, mentionable, Some(permissions)).await?;
+        crate::backend::update_role(id, name, color, mentionable, Some(permissions)).await?;
     }
     Ok(())
 }
@@ -196,11 +207,6 @@ fn role_slug(name: &str) -> String {
     out
 }
 
-/// A role's colour, or `plain` for a role without one.
-fn tint(color: &str, plain: &'static str) -> Tokenized<Color> {
-    if color.is_empty() { col(plain) } else { theme::fixed(color) }
-}
-
 #[component]
 pub fn RolesPage(#[prop(static)] server: i64) -> Element {
     let page = Page {
@@ -213,15 +219,12 @@ pub fn RolesPage(#[prop(static)] server: i64) -> Element {
         moving: signal(false),
     };
     let ids = memo(move || page.roles.with(|all| all.roles.iter().map(|role| role.id).collect::<Vec<i64>>()));
-    let manages = memo(|| crate::mentions::can(Permissions::MANAGE_ROLES));
     ui! {
         view(style = RolesBox()) {
             text(style = ChoiceAbout()) {
                 "Roles colour names, can be @mentioned and grant permissions. Higher roles outrank lower ones. Press a role to see what it lets people do; give a member a role from their profile card."
             }
-            if manages.get() {
-                NewRole(page = page)
-            }
+            NewRole(page = page)
             view(style = RolesList()) {
                 for id in ids, key = id {
                     RoleLine(page = page, which = Selected::Role(id))
@@ -316,7 +319,7 @@ fn RoleColors(picked: String, #[prop(required)] on_pick: Rc<dyn Fn(&str)>) -> El
 /// A role as the server has it, and as it was changed here.
 #[derive(Clone, Copy)]
 struct Edit {
-    now: Memo<Draft>,
+    stored: Signal<Draft>,
     draft: Signal<Draft>,
     /// Something is not saved.
     changed: Memo<bool>,
@@ -325,25 +328,24 @@ struct Edit {
 impl Edit {
     fn of(page: Page, which: Selected) -> Edit {
         let now = memo(move || page.roles.with(|all| Draft::of(all, which)).unwrap_or_default());
-        let draft = signal(now.peek());
-        // Follows a role that somebody else changes, until something is
-        // changed here.
-        let seen = RefCell::new(now.peek());
+        let (stored, draft) = (signal(now.peek()), signal(now.peek()));
+        let edit = Edit { stored, draft, changed: memo(move || stored.get() != draft.with(Draft::trimmed)) };
+        // Somebody else may change the role too.
         runtime_core::effect!({
             let now = now.get();
-            runtime_core::untrack(|| {
-                let before = seen.replace(now.clone()).saved();
-                let mine = draft.with(Draft::saved);
-                if mine == before || mine == now.saved() {
-                    draft.set(now);
-                }
-            });
+            untrack(move || edit.is_now(&stored.get(), now));
         });
-        Edit { now, draft, changed: memo(move || now.with(Draft::saved) != draft.with(Draft::saved)) }
+        edit
     }
 
     fn change(&self, how: impl FnOnce(&Draft) -> Draft) {
         self.draft.update(how);
+    }
+
+    /// The server has `now` in the place of `before`.
+    fn is_now(&self, before: &Draft, now: Draft) {
+        self.draft.update(|mine| mine.onto(before, &now));
+        self.stored.set(now);
     }
 }
 
@@ -357,7 +359,7 @@ fn RoleLine(#[prop(required)] page: Page, #[prop(required)] which: Selected) -> 
     let chosen = memo(move || page.open.get() == Some(which));
     let waits = memo(move || edit.changed.get() && !chosen.get());
     let fill = rx!(look(chosen, hovered, RoleHeadFill::Open, RoleHeadFill::Lit, RoleHeadFill::Rest));
-    let color = move |plain| edit.now.with(|role| tint(&role.color, plain));
+    let color = move |plain| edit.stored.with(|role| tint(&role.color, plain));
     let dot = move || StyleRules {
         width: Some(px(DOT_PX)),
         height: Some(px(DOT_PX)),
@@ -375,7 +377,7 @@ fn RoleLine(#[prop(required)] page: Page, #[prop(required)] which: Selected) -> 
     };
     let name = move || match which {
         Selected::Everyone => "@everyone".to_string(),
-        Selected::Role(_) => edit.now.with(|role| role.name.clone()),
+        Selected::Role(_) => edit.stored.with(|role| role.name.clone()),
     };
     let content = vec![
         icon(CHEVRON_RIGHT)
@@ -470,7 +472,7 @@ fn RoleEditor(
     #[prop(required)] which: Selected,
     #[prop(required)] edit: Edit,
 ) -> Element {
-    let Edit { now, draft, changed } = edit;
+    let Edit { stored, draft, changed } = edit;
     let refused = memo(move || page.roles.with(|all| refusal(all, which)));
     let locked = memo(move || refused.get().is_some());
     let busy = signal(false);
@@ -482,21 +484,29 @@ fn RoleEditor(
         }
     });
 
-    let reset = move || draft.set(now.get());
+    let reset = move || draft.set(stored.get());
     let save = move || {
         if busy.get() || !changed.get() {
             return;
         }
         busy.set(true);
         error.set(String::new());
-        let sent = write(page.server, which, now.get(), draft.get());
-        runtime_core::spawn_then_in(&crate::app::shell_alive(), sent, move |answer| {
+        let typed = draft.get();
+        let sent = typed.trimmed();
+        let writes = write(page.server, which, stored.get(), sent.clone());
+        runtime_core::spawn_then_in(&crate::app::shell_alive(), writes, move |answer| {
             let here = busy.is_alive();
             if here {
                 busy.set(false);
             }
             match answer {
-                Ok(()) => crate::toast::done("Changes saved"),
+                Ok(()) => {
+                    crate::toast::done("Changes saved");
+                    // The line outlives this card.
+                    if stored.is_alive() {
+                        edit.is_now(&typed, sent);
+                    }
+                }
                 Err(why) if here => error.set(why),
                 Err(why) => crate::toast::failed(why),
             }
@@ -508,6 +518,8 @@ fn RoleEditor(
     // @everyone can't be made an administrator.
     let flags: Vec<_> =
         Permissions::FLAGS.into_iter().filter(|(flag, ..)| is_role || *flag != Permissions::ADMINISTRATOR).collect();
+    // The server takes no role with a permission that its author lacks.
+    let has_all = memo(|| Permissions::FLAGS.iter().all(|(flag, ..)| can(*flag)));
     ui! {
         view(style = RoleCard(), test_id = "role-editor") {
             if locked.get() {
@@ -535,20 +547,31 @@ fn RoleEditor(
                 )
             }
             DialogPart(label = "Permissions") {
+                if !has_all.get() && !locked.get() {
+                    text(style = ChoiceAbout()) { "You can only give permissions that you have yourself." }
+                }
                 view(style = DialogList()) {
                     for entry in flags.iter(), key = entry.1 {{
                         let (flag, label, about) = *entry;
-                        let warning = (flag == Permissions::ADMINISTRATOR).then_some(
-                            "This grants every permission and overrides channel settings. Give it only to people you trust.",
-                        );
+                        let is_on = memo(move || draft.with(|role| role.has(flag)));
+                        let lacks = memo(move || !can(flag));
+                        let warning = rx!(if is_on.get() && lacks.get() && !locked.get() {
+                            Some("You don't have this permission. The role can only be saved without it.")
+                        } else if flag == Permissions::ADMINISTRATOR {
+                            Some("This grants every permission and overrides channel settings. Give it only to people you trust.")
+                        } else {
+                            None
+                        });
                         ui! {
                             SwitchRow(
                                 test_id = "role-permission",
                                 label = label,
                                 about = about,
                                 warning = warning,
-                                on = rx!(draft.with(|role| role.has(flag) || role.comes_along(flag))),
-                                disabled = rx!(locked.get() || draft.with(|role| role.comes_along(flag))),
+                                on = rx!(is_on.get() || draft.with(|role| role.comes_along(flag))),
+                                disabled = rx!(
+                                    locked.get() || lacks.get() && !is_on.get() || draft.with(|role| role.comes_along(flag))
+                                ),
                                 on_press = move || edit.change(|role| role.flipped(flag)),
                             )
                         }
@@ -640,7 +663,6 @@ mod tests {
         let admin = picked.flipped(Permissions::ADMINISTRATOR);
         assert!(admin.comes_along(Permissions::MANAGE_CHANNELS) && !admin.has(Permissions::MANAGE_CHANNELS));
         assert!(!admin.comes_along(Permissions::ADMINISTRATOR));
-        assert_eq!(admin.saved().permissions, Permissions::ALL);
         assert_eq!(admin.flipped(Permissions::ADMINISTRATOR), picked);
     }
 
@@ -648,6 +670,24 @@ mod tests {
     fn a_space_around_a_name_is_no_change() {
         let role = Draft { name: "Crew".to_string(), ..Draft::default() };
         let typed = Draft { name: " Crew ".to_string(), ..role.clone() };
-        assert_eq!(typed.saved(), role.saved());
+        assert_eq!(typed.trimmed(), role);
+    }
+
+    #[test]
+    fn a_draft_keeps_its_changes_and_follows_the_rest() {
+        let role = |name: &str, color: &str, permissions| Draft {
+            name: name.to_string(),
+            color: color.to_string(),
+            permissions,
+            ..Draft::default()
+        };
+        let (invite, kick) = (Permissions::CREATE_INVITE, Permissions::KICK_MEMBERS);
+        let before = role("Crew", "", Permissions::SPEAK.union(invite));
+        // Here the name was changed, Speak taken away and Kick given; somebody
+        // else gave it a colour, and Connect in the place of the invites.
+        let mine = role("Team", "", invite.union(kick));
+        let now = role("Crew", "#e74c3c", Permissions::SPEAK.union(Permissions::CONNECT));
+        assert_eq!(mine.onto(&before, &now), role("Team", "#e74c3c", kick.union(Permissions::CONNECT)));
+        assert_eq!(before.onto(&before, &now), now);
     }
 }

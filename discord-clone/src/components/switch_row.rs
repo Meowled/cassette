@@ -17,7 +17,7 @@ pub fn SwitchRow(
     #[prop(static)] test_id: &'static str,
     #[prop(static)] label: &'static str,
     #[prop(static)] about: &'static str,
-    #[prop(static)] warning: Option<&'static str>,
+    #[prop(reactive)] warning: Option<&'static str>,
     on: bool,
     disabled: bool,
     #[prop(static)] on_press: Press,
@@ -32,7 +32,7 @@ pub fn SwitchRow(
             view(style = ChoiceText()) {
                 text(style = ChoiceName()) { label }
                 text(style = ChoiceAbout()) { about }
-                if let Some(warning) = warning {
+                if let Some(warning) = warning.get() {
                     text(style = SwitchWarning()) { warning }
                 }
             }

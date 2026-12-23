@@ -3,7 +3,7 @@
 
 use icons_lucide::{CHECK, PLUS};
 use runtime_core::accessibility::{AccessibilityTraits, Role};
-use runtime_core::{component, icon, memo, pressable, rx, ui, Element, IntoElement, StyleRules};
+use runtime_core::{component, icon, memo, pressable, rx, ui, Color, Element, IntoElement, StyleRules, Tokenized};
 
 use crate::avatar_chip::grow;
 use crate::icon_button::Press;
@@ -16,13 +16,18 @@ use crate::theme;
 const DOT_PX: f32 = 10.0;
 const MARK_PX: f32 = 12.0;
 
-/// The dot in a role's `color`: a hex colour, or empty for a role without one.
+/// A role's `color`, a hex colour, or `plain` for a role without one.
+pub(crate) fn tint(color: &str, plain: &'static str) -> Tokenized<Color> {
+    if color.is_empty() { col(plain) } else { theme::fixed(color) }
+}
+
+/// The dot in a role's `color`.
 fn dot(color: &str) -> StyleRules {
     StyleRules {
         width: Some(px(DOT_PX)),
         height: Some(px(DOT_PX)),
         flex_shrink: Some(grow(0.0)),
-        background: Some(if color.is_empty() { col(theme::TEXT_MUTED) } else { theme::fixed(color) }),
+        background: Some(tint(color, theme::TEXT_MUTED)),
         ..rounded(DOT_PX / 2.0)
     }
 }
