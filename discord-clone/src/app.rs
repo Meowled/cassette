@@ -110,6 +110,7 @@ mod user_popups;
 mod popups;
 mod sidebar;
 mod voice_people;
+mod voice_strip;
 mod messages;
 pub(crate) mod drafts;
 pub(crate) mod outbox;

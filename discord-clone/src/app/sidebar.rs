@@ -27,7 +27,7 @@ pub(super) struct SidebarParts {
 }
 
 pub(super) fn build(s: &ShellState) -> SidebarParts {
-    let ShellState { active_live_server, camera, deafened, gateway, joined_voice, live_channels, live_servers, member_panel_width, muted, notif_mode, profile_mode, screen_share, share_dialog_open, sidebar_width, status_menu, user_status, voice_error, .. } = s.clone();
+    let ShellState { active_live_server, member_panel_width, sidebar_width, .. } = s.clone();
     // --- channel sidebar -------------------------------------------------
     // Width is driven by the `sidebar_width` signal (a thin drag handle on the
     // sidebar's right edge resizes it). A rules *closure* so the width
@@ -71,22 +71,7 @@ pub(super) fn build(s: &ShellState) -> SidebarParts {
             None => no_server(&shell),
         },
     );
-    let user = user_panel(
-        user_status,
-        joined_voice,
-        profile_mode,
-        notif_mode,
-        muted,
-        deafened,
-        camera,
-        screen_share,
-        voice_error,
-        status_menu,
-        share_dialog_open,
-        live_channels,
-        live_servers,
-        gateway,
-    );
+    let user = user_panel(s);
     let sidebar = ui! {
         view(style = sidebar_style, test_id = "live-sidebar") {
             { server }
