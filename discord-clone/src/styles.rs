@@ -328,37 +328,43 @@ stylesheet! {
     }
 }
 
+const DAY_PX: f32 = 12.0;
+const DAY_GAP: f32 = 8.0;
+const DAY_ABOVE: f32 = 16.0;
+const DAY_BELOW: f32 = 8.0;
+
 stylesheet! {
+    /// The line between two days, across the message column.
     pub DateDivider<()> {
         base(_t) {
-            flex_direction: FlexDirection::Column,
+            flex_direction: FlexDirection::Row,
             align_items: AlignItems::Center,
-            padding_horizontal: 16.0,
-            margin_top: 16.0,
-            margin_bottom: 8.0,
+            gap: DAY_GAP,
+            padding_horizontal: ROW_PAD,
+            margin_top: DAY_ABOVE,
+            margin_bottom: DAY_BELOW,
         }
     }
 }
 
 stylesheet! {
+    /// The day, in the middle of the line.
     pub DateDividerLabel<()> {
         base(_t) {
-            font_size: 12.0,
+            font_size: DAY_PX,
             font_weight: FontWeight::SemiBold,
             color: col(theme::TEXT_MUTED),
-            margin_bottom: 4.0,
         }
     }
 }
 
 stylesheet! {
-    /// The divider's 1px rule across the message column.
+    /// The line on either side of the day.
     pub DateDividerRule<()> {
         base(_t) {
-            height: 0.0,
-            width: Length::pct(100.0),
-            border_bottom_width: 1.0,
-            border_bottom_color: col(theme::BG_TERTIARY),
+            flex_grow: 1.0,
+            height: 1.0,
+            background: col(theme::DIVIDER),
         }
     }
 }

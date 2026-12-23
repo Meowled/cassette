@@ -1,6 +1,7 @@
 //! `app_shell` section, split out of `app.rs`. Reads the shared state
 //! through `ShellState`; returns the elements the final layout places.
 
+use crate::day_line::DayLine;
 use crate::hint::{Hint, HintPlace};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::skeleton::{Skeleton, SkeletonKind};
@@ -620,7 +621,7 @@ enum ListRow {
     Missing { channel_id: i64, oldest: Option<i64> },
     /// The start of the channel.
     Start { channel: String },
-    /// A date divider.
+    /// The line over the first message of a day.
     Day(String),
     /// A run of messages from blocked users, collapsed.
     Hidden(Vec<i64>),
@@ -684,7 +685,10 @@ impl RowCtx {
                 ui! { MissingMessages(conversation = channel, on_press = move || gateway.request_history(channel, oldest)) }
             }
             ListRow::Start { channel } => channel_anchor(channel),
-            ListRow::Day(label) => date_divider(label.clone()),
+            ListRow::Day(day) => {
+                let day = day.clone();
+                ui! { DayLine(day = day) }
+            }
             ListRow::Hidden(ids) => crate::blocks::hidden_run_row(ids.clone(), self.revealed_blocked),
             ListRow::Joined { author, when, .. } => super::message_view::joined_row(author, when),
             ListRow::Message(m) => self.message(m),

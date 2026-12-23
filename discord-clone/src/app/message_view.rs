@@ -416,12 +416,6 @@ pub(super) fn channel_anchor(channel_name: &str) -> Element {
     }
 }
 
-/// Discord's date divider: a 1px line in the border color across the message
-/// column with the calendar day ("October 20, 2026") centered ON the line —
-/// muted ~12px semibold label sitting above the rule, 16px/8px vertical
-/// margins, and the same 16px side padding as the message rows so the rule
-/// spans exactly the message area. Pushed before the first message of each
-/// local calendar day (see the live loop in `messages.rs`).
 /// A "joined the server" entry, as Discord draws it: a green arrow, the person's name in bold, and the time. No avatar and no
 /// message body (the server records the join as a message without one).
 pub(super) fn joined_row(author: &str, when: &str) -> Element {
@@ -446,16 +440,6 @@ pub(super) fn joined_row(author: &str, when: &str) -> Element {
         }
     }
 }
-
-pub(super) fn date_divider(label: String) -> Element {
-    ui! {
-        view(style = crate::styles::DateDivider()) {
-            text(style = crate::styles::DateDividerLabel()) { label }
-            view(style = crate::styles::DateDividerRule())
-        }
-    }
-}
-
 
 /// The inline content of a message body, split on Discord spoiler markers.
 /// Discord marks spoiler text with `||…||`; everything between a pair of

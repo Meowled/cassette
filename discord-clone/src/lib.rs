@@ -124,6 +124,8 @@ mod jump_to_bottom_button;
 mod message_scroller;
 #[path = "components/staged_files.rs"]
 mod staged_files;
+#[path = "components/day_line.rs"]
+mod day_line;
 #[path = "components/missing_messages.rs"]
 mod missing_messages;
 #[path = "components/more_button.rs"]

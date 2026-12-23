@@ -40,11 +40,15 @@ use crate::app::member_list::{MembersButton, MembersPlace, People};
 use crate::app::message_box::{BoxPicker, MessageField, PickerButton, PickerPanel};
 use crate::app::pages::Pages;
 use crate::app::user_popups::UserPopupCtx;
-use crate::app::{drafts, format_full_when, format_when, message_row, outbox, pages, row_key, same_group, PresenceRole};
+use crate::app::{
+    drafts, format_day_label, format_full_when, format_when, local_day_clock, message_row, outbox, pages, row_key,
+    same_group, PresenceRole,
+};
 use crate::dms::Dm;
 use crate::connection_bar::ConnectionBar;
 use crate::controls::{on_press_key, on_press_or_menu};
 use crate::count_badge::CountBadge;
+use crate::day_line::DayLine;
 use crate::group_dm::GroupMembers;
 use crate::hint::{Hint, HintPlace};
 use crate::icon_button::{IconButton, IconButtonSize, Press};
@@ -312,7 +316,12 @@ mod tests {
     }
 
     fn by(author: &str, id: i64) -> LiveDmMsg {
-        (author.to_string(), "hi".to_string(), 1_000, None, id)
+        on(1, author, id)
+    }
+
+    /// A message of the `day`th day from a fixed one, always at the same time.
+    fn on(day: i64, author: &str, id: i64) -> LiveDmMsg {
+        (author.to_string(), "hi".to_string(), 1_798_000_000_000 + day * 86_400_000, None, id)
     }
 
     fn rows(buf: &[LiveDmMsg], blocked: &[&str], shown: &[i64]) -> Vec<DmRow> {
@@ -325,6 +334,7 @@ mod tests {
         rows.iter()
             .map(|row| match row {
                 DmRow::Missing(_) => "missing".to_string(),
+                DmRow::Day(_) => "day".to_string(),
                 DmRow::Hidden(ids) => format!("hidden {ids:?}"),
                 DmRow::Message { id, grouped, .. } => format!("{}{id}", if *grouped { "+" } else { "" }),
                 DmRow::Unsent(row) => format!("unsent {}", row.body),
@@ -338,22 +348,30 @@ mod tests {
         let before: Vec<u64> = rows(&buf, &[], &[]).iter().map(row_key).collect();
         buf.push(by("bo", 4));
         let after: Vec<u64> = rows(&buf, &[], &[]).iter().map(row_key).collect();
-        assert_eq!(after.len(), 4);
-        assert_eq!(after[..3], before);
+        assert_eq!(after.len(), before.len() + 1);
+        assert_eq!(after[..before.len()], before);
     }
 
     #[test]
     fn a_blocked_run_is_one_row_until_it_is_shown() {
         let buf = [by("amy", 1), by("zed", 2), by("zed", 3), by("amy", 4)];
-        assert_eq!(sketch(&rows(&buf, &["zed"], &[])), ["1", "hidden [2, 3]", "4"]);
-        assert_eq!(sketch(&rows(&buf, &["zed"], &[2, 3])), ["1", "2", "+3", "4"]);
+        assert_eq!(sketch(&rows(&buf, &["zed"], &[])), ["day", "1", "hidden [2, 3]", "4"]);
+        assert_eq!(sketch(&rows(&buf, &["zed"], &[2, 3])), ["day", "1", "2", "+3", "4"]);
     }
 
     #[test]
     fn an_edited_message_keeps_its_own_header() {
         let mut buf = vec![msg(1), msg(2), msg(3)];
         buf[1].3 = Some(2_000);
-        assert_eq!(sketch(&rows(&buf, &[], &[])), ["1", "2", "+3"]);
+        assert_eq!(sketch(&rows(&buf, &[], &[])), ["day", "1", "2", "+3"]);
+    }
+
+    #[test]
+    fn a_line_stands_over_the_first_message_of_a_day() {
+        let buf = [on(1, "amy", 1), on(1, "amy", 2), on(2, "amy", 3), on(4, "bo", 4)];
+        let rows = rows(&buf, &[], &[]);
+        assert_eq!(sketch(&rows), ["day", "1", "+2", "day", "3", "day", "4"]);
+        assert_ne!(rows[0], rows[3]);
     }
 }
 
@@ -586,6 +604,8 @@ fn live_dm_list(
 enum DmRow {
     /// This conversation has older messages, or none could be loaded.
     Missing(i64),
+    /// The line over the first message of a day.
+    Day(String),
     /// A run of blocked people's messages, by id.
     Hidden(Vec<i64>),
     Message {
@@ -612,6 +632,10 @@ impl DmRow {
                 let (conversation, msgs) = (*conversation, msgs.clone());
                 ui! { MissingMessages(conversation = conversation, on_press = move || msgs.load_missing(conversation)) }
             }
+            DmRow::Day(day) => {
+                let day = day.clone();
+                ui! { DayLine(day = day) }
+            }
             DmRow::Hidden(ids) => crate::blocks::hidden_run_row(ids.clone(), revealed),
             DmRow::Message { author, card, body, when, full, edited, grouped, .. } => message_row(
                 author,
@@ -632,10 +656,10 @@ impl DmRow {
 }
 
 /// The rows for the messages in `buf` (oldest first), and after them those of
-/// `me` that are `unsent`. Consecutive messages by one author share a header,
-/// and a run of messages from `blocked` people folds into one row until its ids
-/// are among `shown`. `card` is the person (user id, username) whose name opens
-/// their card.
+/// `me` that are `unsent`. A line stands over the first message of each day.
+/// Consecutive messages by one author share a header, and a run of messages from
+/// `blocked` people folds into one row until its ids are among `shown`. `card`
+/// is the person (user id, username) whose name opens their card.
 fn dm_rows(
     buf: &[LiveDmMsg],
     unsent: &[outbox::Waiting],
@@ -650,6 +674,7 @@ fn dm_rows(
     let mut hidden: Vec<i64> = Vec::new();
     // Who wrote the message above and when, while a message can join it.
     let mut above: Option<(&str, i64)> = None;
+    let mut last_day: Option<i64> = None;
     for (author, body, sent, edited_at, id) in buf {
         if blocked.contains(author) && !shown.contains(id) {
             hidden.push(*id);
@@ -660,6 +685,12 @@ fn dm_rows(
             above = None;
         }
         let sent = ms_to_secs(*sent);
+        let day = local_day_clock(sent).0;
+        if last_day.is_none_or(|last| day > last) {
+            rows.push(DmRow::Day(format_day_label(sent)));
+            above = None;
+            last_day = Some(day);
+        }
         let edited = edited_at.is_some();
         rows.push(DmRow::Message {
             id: *id,
@@ -680,6 +711,12 @@ fn dm_rows(
         above = None;
     }
     for message in unsent {
+        let day = local_day_clock(message.sent()).0;
+        if last_day.is_none_or(|last| day > last) {
+            rows.push(DmRow::Day(format_day_label(message.sent())));
+            above = None;
+            last_day = Some(day);
+        }
         rows.push(DmRow::Unsent(message.row(me, above, now, names_rev)));
         above = Some((me, message.sent()));
     }
