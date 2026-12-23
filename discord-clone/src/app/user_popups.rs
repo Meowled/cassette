@@ -443,9 +443,7 @@ fn user_menu(
     // (label, red, action); `None` is a divider.
     let mut items: Vec<Option<(String, bool, Rc<dyn Fn()>)>> = Vec::new();
     let close = move || ctx.popup.set(None);
-    items.push(Some(("Profile".to_string(), false, Rc::new(move || {
-        ctx.popup.set(Some(UserPopup::Card { user_id, x, y }));
-    }))));
+    items.push(Some(("Profile".to_string(), false, Rc::new(move || ctx.open(user_id, x, y, false)))));
     let name = profile.as_ref().map(|p| p.username.clone());
     let me = profile.as_ref().is_some_and(|p| p.relationship == "self");
     if let (Some(name), Some(conversation)) = (name, ctx.conversation.get()) {
