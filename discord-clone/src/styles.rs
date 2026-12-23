@@ -2681,6 +2681,27 @@ stylesheet! {
 }
 
 stylesheet! {
+    /// See `MissingMessages`.
+    pub MissingRow<()> {
+        base(_t) {
+            align_items: AlignItems::Center,
+            gap: 8.0,
+            padding_top: 16.0,
+            padding_bottom: 16.0,
+        }
+    }
+}
+
+stylesheet! {
+    pub MissingText<()> {
+        base(_t) {
+            font_size: 14.0,
+            color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
+stylesheet! {
     /// The video of somebody in a call, over the whole of its box.
     pub CallVideoLayer<()> {
         base(_t) {

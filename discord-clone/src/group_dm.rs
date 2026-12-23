@@ -2,19 +2,15 @@
 //! members panel (owner badge, remove, leave), the conversation title, and
 //! the refresh after a `DmChanged` frame. `live_dm_view` hosts them.
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use icons_lucide::{CROWN, LOG_OUT};
 use runtime_core::{
     icon, signal, ui, AlignItems, Element, FlexDirection, FontWeight, JustifyContent, Overflow, Position,
     Signal, StyleRules, TouchPhase, TouchResponse,
 };
 
-use crate::app::outbox;
 use crate::controls::{button_view, ButtonKind};
 use crate::dms::Dm;
-use crate::live_dm_view::LiveDmMsg;
+use crate::app::dm_history::DmHistory;
 use crate::style_helpers::{col, pct, px, rounded};
 use crate::theme;
 
@@ -119,40 +115,12 @@ pub(crate) fn dm_title(dm: &Dm) -> String {
     }
 }
 
-/// Load a DM's history into the open-conversation buffer (app-shell state,
-/// so the reply is anchored to the shell).
-pub(crate) fn load_history(dm_id: i64, msgs: Rc<RefCell<Vec<LiveDmMsg>>>, rev: Signal<u32>) {
-    runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::list_dm_messages(dm_id, None), move |result| {
-        if let Ok(history) = result {
-            for m in history.iter().filter(|m| m.author_id == me()) {
-                outbox::came_back(outbox::Echo {
-                    conversation: dm_id,
-                    id: m.message_id,
-                    text: m.content.clone(),
-                    sticker: m.sticker.as_ref().map(|s| s.id),
-                    files: 0,
-                    at: m.created_at / 1000,
-                });
-            }
-            let mut buf = msgs.borrow_mut();
-            buf.clear();
-            buf.extend(history.into_iter().map(|m| {
-                let body = crate::sticker_msgs::dm_body(m.message_id, m.sticker.as_ref(), &m.content);
-                (m.author_username, body, m.created_at, m.edited_at, m.message_id)
-            }));
-            drop(buf);
-            rev.set(rev.get() + 1);
-        }
-    });
-}
-
 /// Open `dm` (adding it to the list if it's new) in place of the Friends panel.
 fn open(
     dm: Dm,
     live_dms: Signal<Vec<Dm>>,
     active: Signal<Option<i64>>,
-    msgs: Rc<RefCell<Vec<LiveDmMsg>>>,
-    rev: Signal<u32>,
+    msgs: &DmHistory,
     friends_open: Signal<bool>,
 ) {
     let id = dm.channel_id;
@@ -166,19 +134,18 @@ fn open(
     active.set(Some(id));
     crate::app::mobile::show(crate::app::mobile::Pane::Chat);
     crate::auth::save_last_view_dm(id);
-    load_history(id, msgs, rev);
+    msgs.load(id);
 }
 
 /// Refetch the DM list after a `DmChanged` frame; if the open DM is gone
 /// (the user left or was removed), close it.
-pub(crate) fn refresh(live_dms: Signal<Vec<Dm>>, active: Signal<Option<i64>>, msgs: Rc<RefCell<Vec<LiveDmMsg>>>, rev: Signal<u32>) {
+pub(crate) fn refresh(live_dms: Signal<Vec<Dm>>, active: Signal<Option<i64>>, msgs: DmHistory) {
     runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::list_dms(), move |result| {
         if let Ok(list) = result {
             if let Some(open) = active.get() {
                 if !list.iter().any(|d| d.channel_id == open) {
                     active.set(None);
-                    msgs.borrow_mut().clear();
-                    rev.set(rev.get() + 1);
+                    msgs.forget(open);
                 }
             }
             live_dms.set(list);
@@ -192,8 +159,7 @@ pub(crate) fn picker_dialog(
     picker: Signal<Option<Picker>>,
     live_dms: Signal<Vec<Dm>>,
     active: Signal<Option<i64>>,
-    msgs: Rc<RefCell<Vec<LiveDmMsg>>>,
-    rev: Signal<u32>,
+    msgs: DmHistory,
     friends_open: Signal<bool>,
 ) -> Element {
     // Replies land in this dialog's signals, so they are anchored to it.
@@ -278,7 +244,7 @@ pub(crate) fn picker_dialog(
                             picker.set(None);
                             selected.set(Vec::new());
                             name.set(String::new());
-                            open(dm, live_dms, active, msgs, rev, friends_open);
+                            open(dm, live_dms, active, &msgs, friends_open);
                         }
                         Err(e) => error.set(e),
                     }

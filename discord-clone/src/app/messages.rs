@@ -53,7 +53,7 @@ fn members_button(members_pref: Signal<Option<bool>>, size: IconButtonSize) -> E
 }
 
 pub(super) fn build(s: &ShellState) -> MessagesParts {
-    let ShellState { active_live_channel, active_live_server, blocked_users, gateway, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_invite_mode, live_messages, live_servers, live_presence_rev, live_revision, load_busy, member_panel_width, members_pref, picker, pinned_count, pinned_error, pinned_messages, pinned_panel_open, pinned_revision, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, blocked_users, gateway, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_edit_text, live_editing, live_invite_mode, live_messages, live_servers, live_presence_rev, live_revision, member_panel_width, members_pref, picker, pinned_count, pinned_error, pinned_messages, pinned_panel_open, pinned_revision, reaction_rev, reactions, reply_ctx, reply_target, revealed_blocked, search_results, sidebar_width, .. } = s.clone();
     // --- main view -------------------------------------------------------
     let header_style = StyleRules {
         // At least as tall as the sidebar's header; the phone's two-line title
@@ -107,7 +107,6 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                 message_id,
                 live_messages: live_messages.clone(),
                 has_more_earlier,
-                load_busy,
                 live_revision,
                 load_older: Rc::new(move |before: i64| {
                     gw.request_history(channel_id, Some(before));
@@ -349,9 +348,12 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
         let names_rev = crate::mentions::names_version();
         let _ = (live_revision.get(), reaction_rev.get());
         let Some(live_id) = active_live_channel.get() else { return Vec::new() };
-        let mine: Vec<LiveMsg> = live_read.borrow().get(&live_id).cloned().unwrap_or_default();
+        let page = pages::of(live_id);
+        // What came in live waits for the channel's newest page.
+        let mine: Vec<LiveMsg> = live_read.borrow().get(&live_id).filter(|_| page.here).cloned().unwrap_or_default();
         let unsent = outbox::waiting_in(live_id);
-        if mine.is_empty() && unsent.is_empty() {
+        let lost = page.lost && !page.here;
+        if mine.is_empty() && unsent.is_empty() && !lost {
             return Vec::new();
         }
         let now = crate::data::now_secs();
@@ -367,13 +369,12 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
             .find(|c| c.id == live_id)
             .map(|c| c.name.clone())
             .unwrap_or_default();
-        let mut out = vec![ListRow::Top {
-            more: has_more_earlier.get(),
-            busy: load_busy.get(),
-            channel,
-            channel_id: live_id,
-            oldest: mine.first().map(|m| m.0),
-        }];
+        let mut out = Vec::with_capacity(mine.len() + 1);
+        if lost || (page.here && has_more_earlier.get()) {
+            out.push(ListRow::Missing { channel_id: live_id, oldest: mine.first().map(|m| m.0) });
+        } else if page.here {
+            out.push(ListRow::Start { channel });
+        }
         // The previous row's author and time (for grouping) and local day
         // (a new day gets a divider and breaks the group).
         let mut prev: Option<(String, i64)> = None;
@@ -467,21 +468,18 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
         pinned_revision: pinned_rev_k,
         reactions: reactions.clone(),
         revealed_blocked,
-        live_revision,
-        load_busy,
         popup_ctx,
         col_w,
     };
-    // Which of the list's three states shows: no channel, an empty channel,
-    // or the messages.
-    let list_state = memo(move || match active_live_channel.get() {
-        None => 0u8,
-        Some(_) if rows.get().is_empty() => 1,
-        Some(_) => 2,
+    let feed = memo(move || match active_live_channel.get() {
+        None => Feed::NoChannel,
+        Some(_) if !rows.get().is_empty() => Feed::Rows,
+        Some(id) if pages::of(id).here => Feed::Empty,
+        Some(_) => Feed::Coming,
     });
     // The empty-channel welcome block names the channel, so it must be rebuilt when the open channel (or its name)
-    // changes, not only when the list's state does: two empty channels in a row are both state 1. The message list
-    // (state 2) must NOT rebuild on a channel switch, so the name is only part of the key for the empty state.
+    // changes, not only when the feed does: two empty channels in a row are both `Feed::Empty`. The message list
+    // must NOT rebuild on a channel switch, so the name is only part of the key for the empty channel.
     let welcome_name = move || {
         active_live_channel
             .get()
@@ -490,12 +488,11 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
     };
     let sent_messages = switch(
         move || {
-            let state = list_state.get();
-            (state, if state == 1 { welcome_name() } else { String::new() })
+            let feed = feed.get();
+            (feed, if feed == Feed::Empty { welcome_name() } else { String::new() })
         },
-        move |key: &(u8, String)| {
-            let state = &key.0;
-            if *state == 2u8 {
+        move |(feed, name): &(Feed, String)| {
+            if *feed == Feed::Rows {
                 let ctx = ctx.clone();
                 return ui! {
                     view(style = StyleRules {
@@ -511,8 +508,11 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
             // An empty channel opens with Discord's "Welcome to #name!" block
             // pinned to the top of the feed: a big # in a circle, the heading
             // and a muted line, with the composer left bottom-pinned below.
-            if *state == 1u8 {
-                return welcome_block(&key.1);
+            if *feed == Feed::Empty {
+                return welcome_block(name);
+            }
+            if *feed == Feed::Coming {
+                return runtime_core::fragment(Vec::new());
             }
             ui! {
                 view(style = StyleRules {
@@ -668,11 +668,25 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
     MessagesParts { header, sent_messages, typing_row, unread_bar, reconnect_refill }
 }
 
+/// What the message pane shows.
+#[derive(Clone, Copy, PartialEq)]
+enum Feed {
+    NoChannel,
+    /// The open channel's messages are on their way.
+    Coming,
+    /// The open channel has none.
+    Empty,
+    Rows,
+}
+
 /// One row of the message list, as plain data (see `build`'s `rows`).
 #[derive(Debug, Clone, PartialEq)]
 enum ListRow {
-    /// "Load earlier messages", or the start-of-channel anchor.
-    Top { more: bool, busy: bool, channel: String, channel_id: i64, oldest: Option<i64> },
+    /// The messages before `oldest` that are not here, or the newest ones when
+    /// they could not be loaded.
+    Missing { channel_id: i64, oldest: Option<i64> },
+    /// The start of the channel.
+    Start { channel: String },
     /// A date divider.
     Day(String),
     /// A run of messages from blocked users, collapsed.
@@ -724,8 +738,6 @@ struct RowCtx {
     pinned_revision: Signal<u32>,
     reactions: Rc<RefCell<super::reactions_ui::ReactionMap>>,
     revealed_blocked: Signal<Vec<i64>>,
-    live_revision: Signal<u32>,
-    load_busy: Signal<bool>,
     popup_ctx: user_popups::UserPopupCtx,
     /// The chat column's content width (pane less gutters): row-level blocks
     /// (attachments, embed cards) size to it so they share the text column's
@@ -736,19 +748,13 @@ struct RowCtx {
 impl RowCtx {
     fn render(&self, row: &ListRow) -> Element {
         match row {
-            ListRow::Top { more: true, channel_id, oldest, .. } => {
-                let (busy, gw, cid, oldest) = (self.load_busy, self.gateway, *channel_id, *oldest);
-                let on_load = Rc::new(move || {
-                    busy.set(true);
-                    if let Some(before) = oldest {
-                        gw.request_history(cid, Some(before));
-                    }
-                });
-                load_earlier_button(self.load_busy, on_load)
+            ListRow::Missing { channel_id, oldest } => {
+                let (gateway, channel, oldest) = (self.gateway, *channel_id, *oldest);
+                ui! { MissingMessages(conversation = channel, on_press = move || gateway.request_history(channel, oldest)) }
             }
-            ListRow::Top { channel, .. } => channel_anchor(channel),
+            ListRow::Start { channel } => channel_anchor(channel),
             ListRow::Day(label) => date_divider(label.clone()),
-            ListRow::Hidden(ids) => crate::blocks::hidden_run_row(ids.clone(), self.revealed_blocked, self.live_revision),
+            ListRow::Hidden(ids) => crate::blocks::hidden_run_row(ids.clone(), self.revealed_blocked),
             ListRow::Joined { author, when, .. } => super::message_view::joined_row(author, when),
             ListRow::Message(m) => self.message(m),
             ListRow::Unsent(row) => {

@@ -5,7 +5,7 @@ use super::shell_state::{open_channel, open_direct};
 use super::*;
 
 pub(super) fn build(s: &ShellState) -> Element {
-    let ShellState { active_live_channel, active_live_server, friends_snap, gateway, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_dm_active, live_dm_messages, live_dm_revision, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_servers, live_unread, live_unread_rev, unread_channel_server, load_busy, notif_level, on_screen, reaction_rev, reactions, user_status, authed, user_popup, blocked_users, .. } = s.clone();
+    let ShellState { active_live_channel, active_live_server, friends_snap, gateway, has_more_earlier, live_attachments, live_channels, live_delete_confirm, live_dm_active, live_dm_messages, live_edit_text, live_editing, live_members, live_mention_rev, live_mentioned, live_messages, live_presence, live_presence_rev, live_revision, live_servers, live_unread, live_unread_rev, unread_channel_server, notif_level, on_screen, reaction_rev, reactions, user_status, authed, user_popup, blocked_users, .. } = s.clone();
     let popup_ctx = user_popups::UserPopupCtx::of(s);
     // The rail shows connection state itself (see `rail.rs`: a red/yellow dot
     // only while Closed/Error/Connecting, nothing while connected), so no
@@ -16,12 +16,11 @@ pub(super) fn build(s: &ShellState) -> Element {
     // open direct conversation.
     {
         let watch = RefCell::new(super::reconnect::ReconnectWatch::new());
-        let messages = live_dm_messages.clone();
         runtime_core::effect!({
             let open = gateway.connection_status() == server::SocketStatus::Open;
             if watch.borrow_mut().update(open) {
                 if let Some(dm) = live_dm_active.peek() {
-                    crate::group_dm::load_history(dm, messages.clone(), live_dm_revision);
+                    live_dm_messages.load(dm);
                 }
             }
         });
@@ -44,10 +43,8 @@ pub(super) fn build(s: &ShellState) -> Element {
     let unread_live_rev = live_unread_rev.clone();
     let unread_owner = unread_channel_server.clone();
     let my_id = crate::auth::CURRENT_USER_ID.load(std::sync::atomic::Ordering::SeqCst);
-    // Scrollback markers: cleared/set by the page's `WsServerMsg::History`
-    // frame (see the `History` arm below). Cloned so the `move` closure owns
-    // them.
-    let load_busy_sig = load_busy.clone();
+    // Set by the page's `WsServerMsg::History` frame (see the `History` arm
+    // below). Cloned so the `move` closure owns it.
     let has_more_sig = has_more_earlier.clone();
     let presence_buf = live_presence.clone();
     let presence_rev = live_presence_rev.clone();
@@ -647,8 +644,7 @@ pub(super) fn build(s: &ShellState) -> Element {
                 read_relations();
             }
             // A page of history landed. `has_more` is `true` when more older
-            // messages lie behind it. Use it to clear the in-flight guard and
-            // update the "Load earlier" pill's visibility.
+            // messages lie behind it: the button that loads them shows.
             if let Some(discord_server::server_settings::WsServerMsg::History {
                 channel_id,
                 has_more,
@@ -661,7 +657,6 @@ pub(super) fn build(s: &ShellState) -> Element {
                 // a stale page for a previously open channel must not clobber
                 // the new channel's state.
                 if active == Some(cid) {
-                    load_busy_sig.set(false);
                     has_more_sig.set(*has_more);
                 }
             }

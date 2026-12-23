@@ -65,9 +65,8 @@ pub(super) struct ShellState {
     pub(super) live_channels: Signal<Vec<crate::servers::ChannelSummary>>,
     pub(super) live_delete_confirm: Signal<Option<i64>>,
     pub(super) live_dm_active: Signal<Option<i64>>,
-    pub(super) live_dm_messages: Rc<RefCell<Vec<crate::live_dm_view::LiveDmMsg>>>,
+    pub(super) live_dm_messages: super::dm_history::DmHistory,
     pub(super) live_dm_mode: Signal<bool>,
-    pub(super) live_dm_revision: Signal<u32>,
     pub(super) live_dms: Signal<Vec<crate::dms::Dm>>,
     pub(super) live_edit_text: Signal<String>,
     pub(super) live_editing: Signal<Option<i64>>,
@@ -84,7 +83,6 @@ pub(super) struct ShellState {
     pub(super) live_servers: Signal<Vec<crate::servers::ServerSummary>>,
     pub(super) live_unread: Rc<RefCell<HashMap<i64, (i64, i64)>>>,
     pub(super) live_unread_rev: Signal<u32>,
-    pub(super) load_busy: Signal<bool>,
     /// The first state of the session is here: an empty list means that there is
     /// nothing, not that nothing has come yet.
     pub(super) loaded: Signal<bool>,
@@ -276,7 +274,7 @@ pub(super) fn show_direct(s: &ShellState, dm_id: i64) {
     s.live_dm_mode.set(true);
     s.live_dm_active.set(Some(dm_id));
     crate::auth::save_last_view_dm(dm_id);
-    crate::group_dm::load_history(dm_id, s.live_dm_messages.clone(), s.live_dm_revision);
+    s.live_dm_messages.load(dm_id);
 }
 
 /// Bring the conversation pane to the front: close what covers it.

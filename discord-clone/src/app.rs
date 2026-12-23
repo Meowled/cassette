@@ -64,7 +64,7 @@ use crate::friends_view::FriendsEntry;
 use crate::message_scroller::{Follow, MessageScroller};
 use crate::staged_files::StagedFile;
 use crate::toast::Toasts;
-use crate::load_earlier_button::load_earlier_button;
+use crate::missing_messages::MissingMessages;
 use crate::edited_label::EditedLabel;
 use crate::settings_suite::UserSettings;
 use crate::keyboard_shortcuts_overlay::keyboard_shortcuts_overlay;
@@ -114,8 +114,10 @@ mod voice_call;
 mod voice_people;
 mod voice_strip;
 mod messages;
+pub(crate) mod dm_history;
 pub(crate) mod drafts;
 pub(crate) mod outbox;
+pub(crate) mod pages;
 pub(crate) mod typing;
 mod jump;
 mod unread;
@@ -475,6 +477,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     crate::moderation::install();
     crate::toast::install();
     drafts::install();
+    pages::install();
     crate::avatar_crop::install();
     // [Feature 16] `active_server` is the *mock* selection signal: every pane
     // renders live (backend) content now, so it keeps a `0` default that no
@@ -652,17 +655,8 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // mock mode re-entered) — a channel id from a different server is stale.
     let active_live_channel: Signal<Option<i64>> = signal(None);
     crate::mentions::install_channel(active_live_channel);
-    // Scrollback paging for the live message list. `load_busy` is `true` while a
-    // `History { before_id }` request is in flight (gates the "Load earlier"
-    // pill's tap so a double-tap can't fire a second page; the pill's label
-    // goes muted while `true`). The gateway effect clears it on the page's
-    // `WsServerMsg::History` frame. `has_more_earlier` is set by the same
-    // frame from the server's `has_more` field (a full page = more older
-    // messages exist). Both signals are declared HERE — before the
-    // gateway effect below captures them — because Rust requires a value in
-    // scope at the point a closure captures it (same pattern as `notif_level`
-    // etc. above).
-    let load_busy: Signal<bool> = signal(false);
+    // Whether the open channel has older messages than the ones here, as its
+    // last page (`WsServerMsg::History`) said.
     let has_more_earlier: Signal<bool> = signal(true);
     // Live @mention indicator state, driven by the real backend data (the
     // mock path's `c.mentions`/`total_mentions` is its own, untouched copy).
@@ -808,15 +802,12 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // the mock DM screen is left untouched.
     // `live_dms` holds the fetched conversation list (populated on first open
     // via `spawn_then_in` calling `list_dms`); `live_dm_active` the selected DM
-    // channel id (None = none); `live_dm_messages`/`live_dm_revision` the
-    // fetched history buffer + its rebuild counter (the `revision` bump is the
-    // rebuild trigger, the same idiom as `live_messages`/`live_revision`).
+    // channel id (None = none); `live_dm_messages` the messages of the
+    // conversations that were opened.
     let live_dm_mode: Signal<bool> = signal(false);
     let live_dms: Signal<Vec<crate::dms::Dm>> = signal(Vec::new());
     let live_dm_active: Signal<Option<i64>> = signal(None);
-    let live_dm_messages: Rc<RefCell<Vec<crate::live_dm_view::LiveDmMsg>>> =
-        Rc::new(RefCell::new(Vec::new()));
-    let live_dm_revision: Signal<u32> = signal(0);
+    let live_dm_messages = dm_history::DmHistory::new();
     // The "Friends" row over the conversations. The page it opens takes the
     // DM screen's main area while `friends_open` is on. A factory, because the
     // DM list builds its own (`Element` is not `Clone`).
@@ -839,7 +830,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
                 friends_open.set(false);
                 live_dm_mode.set(true);
             };
-            crate::live_dm_view::open_dm_with(user_id, live_dms, live_dm_active, msgs.clone(), live_dm_revision, show);
+            crate::live_dm_view::open_dm_with(user_id, live_dms, live_dm_active, msgs.clone(), show);
         })
     };
 
@@ -1043,7 +1034,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         live_dm_active: live_dm_active.clone(),
         live_dm_messages: live_dm_messages.clone(),
         live_dm_mode: live_dm_mode.clone(),
-        live_dm_revision: live_dm_revision.clone(),
         live_dms: live_dms.clone(),
         live_edit_text: live_edit_text.clone(),
         live_editing: live_editing.clone(),
@@ -1060,7 +1050,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         live_servers: live_servers.clone(),
         live_unread: live_unread.clone(),
         live_unread_rev: live_unread_rev.clone(),
-        load_busy: load_busy.clone(),
         loaded,
         member_panel_width: member_panel_width.clone(),
         muted: muted.clone(),

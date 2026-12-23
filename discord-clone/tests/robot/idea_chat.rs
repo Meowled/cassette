@@ -1442,7 +1442,7 @@ fn scrolling_back_pulls_earlier_pages_of_a_busy_channel(_app: &mut App) {
     again.app.text("filler 60").assert_visible();
 
     // Reading up to the top of the loaded window mounts the "Load earlier
-    // messages" pill (load_earlier_button); tapping it pulls one more
+    // messages" button (MissingMessages); tapping it pulls one more
     // history page, so the very first row comes onto the screen.
     again.app.test_id("msg-scroll").scroll_to(0.0, 0.0);
     again.app.text("Load earlier messages").assert_visible();

@@ -51,8 +51,8 @@ pub fn set_blocked(
 
 /// The row that stands in for a run of consecutive messages from blocked
 /// users: "N Blocked Message(s) — Show". Show reveals exactly those messages
-/// (their ids join `revealed`) and bumps `rev` so the list rebuilds.
-pub fn hidden_run_row(ids: Vec<i64>, revealed: Signal<Vec<i64>>, rev: Signal<u32>) -> Element {
+/// (their ids join `revealed`).
+pub fn hidden_run_row(ids: Vec<i64>, revealed: Signal<Vec<i64>>) -> Element {
     let label = if ids.len() == 1 {
         "1 Blocked Message".to_string()
     } else {
@@ -83,7 +83,6 @@ pub fn hidden_run_row(ids: Vec<i64>, revealed: Signal<Vec<i64>>, rev: Signal<u32
                     let mut shown = revealed.get();
                     shown.extend(ids.iter().copied());
                     revealed.set(shown);
-                    rev.set(rev.get() + 1);
                 }
                 TouchResponse::CONSUMED
             })

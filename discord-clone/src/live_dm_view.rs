@@ -14,9 +14,7 @@
 //! `live_channels`):
 //! - `live_dms` is a `Signal<Vec<Dm>>` populated via `spawn_then_in` calling
 //!   the `#[server]` fn, on first open.
-//! - `live_dm_messages` / `live_dm_revision` hold the fetched history for
-//!   the currently-selected DM (the `revision` bump is the rebuild trigger,
-//!   the same idiom as `live_messages` / `live_revision`).
+//! - `live_dm_messages` holds the messages of the DMs that were opened.
 //! - Rows reuse `crate::app::message_row` for visual consistency with the
 //!   live channel message list.
 //!
@@ -25,7 +23,6 @@
 //! frame (see `dm_incoming_effect` below), as in a channel.
 
 use crate::theme;
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use runtime_core::primitives::portal::ElementSide;
@@ -36,13 +33,16 @@ use runtime_core::{
     rx, signal, switch, ui,
 };
 
-use crate::app::{drafts, format_full_when, format_when, message_row, outbox, row_key, same_group, typing, PresenceRole};
+use crate::app::dm_history::DmHistory;
+use crate::app::pages::Pages;
+use crate::app::{drafts, format_full_when, format_when, message_row, outbox, pages, row_key, same_group, typing, PresenceRole};
 use crate::dms::Dm;
 use crate::connection_bar::ConnectionBar;
 use crate::count_badge::CountBadge;
 use crate::gif_picker::{GifPicker, gif_button};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::message_scroller::{Follow, MessageScroller};
+use crate::missing_messages::MissingMessages;
 use crate::presence_dot::PresenceDot;
 use crate::sticker_picker::{StickerPicker, StickerButton};
 use crate::typing_indicator::TypingIndicator;
@@ -67,12 +67,6 @@ fn border_width(px: f32) -> Tokenized<f32> {
 /// `message_id` that row actions and dedup key on.
 pub(crate) type LiveDmMsg = (String, String, i64, Option<i64>, i64);
 
-/// Whether a `DmMessage` frame with this wire id is already buffered — a
-/// frame can be delivered more than once (reconnect replay, a sender's
-/// second socket).
-fn dm_already_buffered(buf: &[LiveDmMsg], id: i64) -> bool {
-    buf.iter().any(|m| m.4 == id)
-}
 /// How far above the composer strip the floating GIF picker anchors (same
 /// offset as the channel composer in `app/composer.rs`).
 const GIF_PICKER_BOTTOM_PX: f32 = 76.0;
@@ -93,14 +87,12 @@ fn current_user_id() -> i64 {
 
 /// Open the DM with `user_id`, starting it if needed, and select it; `opened`
 /// runs once it is. `start_dm` is idempotent (an existing conversation comes
-/// back as-is); the history is then fetched into `msgs` the same way a list-row
-/// tap does.
+/// back as-is); its messages are then fetched the same way a list-row tap does.
 pub(crate) fn open_dm_with(
     user_id: i64,
     live_dms: Signal<Vec<Dm>>,
     active: Signal<Option<i64>>,
-    msgs: Rc<RefCell<Vec<LiveDmMsg>>>,
-    rev: Signal<u32>,
+    msgs: DmHistory,
     opened: impl FnOnce() + 'static,
 ) {
     // Called from popups that close, so the reply is anchored to the shell
@@ -119,7 +111,7 @@ pub(crate) fn open_dm_with(
         active.set(Some(dm_id));
         crate::app::mobile::show(crate::app::mobile::Pane::Chat);
         crate::auth::save_last_view_dm(dm_id);
-        crate::group_dm::load_history(dm_id, msgs, rev);
+        msgs.load(dm_id);
         opened();
     });
 }
@@ -161,8 +153,7 @@ fn live_dm_result_row(
     name: String,
     live_dms: Signal<Vec<Dm>>,
     active: Signal<Option<i64>>,
-    msgs: Rc<RefCell<Vec<LiveDmMsg>>>,
-    rev: Signal<u32>,
+    msgs: DmHistory,
     query: Signal<String>,
     friends_open: Signal<bool>,
 ) -> Element {
@@ -188,7 +179,7 @@ fn live_dm_result_row(
                 // Starting a DM from search means the user wanted
                 // the conversation, so the Friends panel (if open)
                 // closes and the DM takes the main area.
-                open_dm_with(user_id, live_dms, active, msgs.clone(), rev, move || friends_open.set(false));
+                open_dm_with(user_id, live_dms, active, msgs.clone(), move || friends_open.set(false));
                 query.set(String::new());
             }
             TouchResponse::CONSUMED
@@ -202,8 +193,7 @@ fn live_dm_result_row(
 fn live_dm_find_row(
     live_dms: Signal<Vec<Dm>>,
     active: Signal<Option<i64>>,
-    msgs: Rc<RefCell<Vec<LiveDmMsg>>>,
-    rev: Signal<u32>,
+    msgs: DmHistory,
     friends: Signal<Vec<crate::friends_view::FriendRow>>,
     members: Signal<Vec<crate::moderation::MemberInfo>>,
     friends_open: Signal<bool>,
@@ -243,7 +233,7 @@ fn live_dm_find_row(
                         ..Default::default()
                     }) {
                         for (user_id, name) in found, key = user_id {
-                            { live_dm_result_row(user_id, name.clone(), live_dms, active, msgs.clone(), rev, query, friends_open) }
+                            { live_dm_result_row(user_id, name.clone(), live_dms, active, msgs.clone(), query, friends_open) }
                         }
                     }
                 }
@@ -306,7 +296,7 @@ mod dm_find_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::{DmRow, LiveDmMsg, dm_already_buffered, dm_rows, row_key};
+    use super::{DmRow, LiveDmMsg, dm_rows, row_key};
 
     fn msg(id: i64) -> LiveDmMsg {
         by("amy", id)
@@ -325,6 +315,7 @@ mod tests {
     fn sketch(rows: &[DmRow]) -> Vec<String> {
         rows.iter()
             .map(|row| match row {
+                DmRow::Missing(_) => "missing".to_string(),
                 DmRow::Hidden(ids) => format!("hidden {ids:?}"),
                 DmRow::Message { id, grouped, .. } => format!("{}{id}", if *grouped { "+" } else { "" }),
                 DmRow::Unsent(row) => format!("unsent {}", row.body),
@@ -355,32 +346,16 @@ mod tests {
         buf[1].3 = Some(2_000);
         assert_eq!(sketch(&rows(&buf, &[], &[])), ["1", "2", "+3"]);
     }
-
-    #[test]
-    fn a_buffered_id_is_a_duplicate() {
-        let buf = vec![msg(10), msg(20)];
-        assert!(dm_already_buffered(&buf, 20));
-        assert!(dm_already_buffered(&buf, 10));
-    }
-
-    #[test]
-    fn an_unseen_id_is_not_a_duplicate() {
-        let buf = vec![msg(10)];
-        assert!(!dm_already_buffered(&buf, 11));
-        assert!(!dm_already_buffered(&[], 10));
-    }
 }
 
 /// One row in the live DM list: the other participant's avatar with their
 /// presence, or the group icon, beside the title, and the number of unread
-/// messages. Tapping it selects the DM (fetches its history into
-/// `live_dm_messages` + bumps `live_dm_revision`) and puts it in place of the
-/// Friends panel.
+/// messages. Tapping it selects the DM (and fetches its newest messages) and
+/// puts it in place of the Friends panel.
 fn live_dm_row(
     dm: Dm,
     active: Signal<Option<i64>>,
-    msgs: Rc<RefCell<Vec<LiveDmMsg>>>,
-    rev: Signal<u32>,
+    msgs: DmHistory,
     presence_role: PresenceRole,
     unread_in: Rc<dyn Fn(i64) -> i64>,
     friends_open: Signal<bool>,
@@ -493,10 +468,6 @@ fn live_dm_row(
         ui! { text(style = StyleRules { font_size: Some(px(12.0)), color: Some(col(theme::TEXT_MUTED)), ..Default::default() }) { line } }
     });
 
-    // Selecting a DM: set `active` (rebuilds the list to highlight it) and
-    // fetch its history. Clone the `Rc` before handing it to the `async move`
-    // block (it outlives the `on_touch` `Fn` closure — a plain capture would
-    // be a move out of the closure, E0507).
     ui! {
         view(style = row_style, test_id = "live-dm-row") {
             { avatar_chip }
@@ -531,7 +502,7 @@ fn live_dm_row(
                 // Persist as this account's last open DM so a refresh re-opens
                 // THIS conversation (keyed by user id in localStorage).
                 crate::auth::save_last_view_dm(dm_id);
-                crate::group_dm::load_history(dm_id, msgs.clone(), rev);
+                msgs.load(dm_id);
             }
             TouchResponse::CONSUMED
         })
@@ -551,8 +522,7 @@ pub(crate) fn is_user_menu_press(ev: &TouchEvent) -> bool {
 fn live_dm_list(
     live_dms: Signal<Vec<Dm>>,
     active: Signal<Option<i64>>,
-    msgs: Rc<RefCell<Vec<LiveDmMsg>>>,
-    rev: Signal<u32>,
+    msgs: DmHistory,
     friends: Signal<Vec<crate::friends_view::FriendRow>>,
     members: Signal<Vec<crate::moderation::MemberInfo>>,
     friends_entry: Rc<dyn Fn() -> Element>,
@@ -581,7 +551,7 @@ fn live_dm_list(
         ..section_label()
     };
 
-    let find_row = live_dm_find_row(live_dms, active, msgs.clone(), rev, friends, members, friends_open);
+    let find_row = live_dm_find_row(live_dms, active, msgs.clone(), friends, members, friends_open);
     let entry = (friends_entry)();
     ui! {
         view(style = column_style) {
@@ -634,7 +604,7 @@ fn live_dm_list(
                     ..Default::default()
                 }) {
                     for dm in live_dms, key = row_key(&dm) {
-                        { live_dm_row(dm.clone(), active, msgs.clone(), rev, presence_role.clone(), unread_in.clone(), friends_open) }
+                        { live_dm_row(dm.clone(), active, msgs.clone(), presence_role.clone(), unread_in.clone(), friends_open) }
                     }
                 }
             }
@@ -650,6 +620,8 @@ fn live_dm_list(
 /// One row of the open conversation.
 #[derive(Debug, Clone, PartialEq)]
 enum DmRow {
+    /// The messages of this conversation could not be loaded.
+    Missing(i64),
     /// A run of blocked people's messages, by id.
     Hidden(Vec<i64>),
     Message {
@@ -670,9 +642,13 @@ enum DmRow {
 }
 
 impl DmRow {
-    fn render(&self, revealed: Signal<Vec<i64>>, rev: Signal<u32>) -> Element {
+    fn render(&self, revealed: Signal<Vec<i64>>, msgs: &DmHistory) -> Element {
         match self {
-            DmRow::Hidden(ids) => crate::blocks::hidden_run_row(ids.clone(), revealed, rev),
+            DmRow::Missing(conversation) => {
+                let (conversation, msgs) = (*conversation, msgs.clone());
+                ui! { MissingMessages(conversation = conversation, on_press = move || msgs.load(conversation)) }
+            }
+            DmRow::Hidden(ids) => crate::blocks::hidden_run_row(ids.clone(), revealed),
             DmRow::Message { author, card, body, when, full, edited, grouped, .. } => message_row(
                 author,
                 theme::ACCENT,
@@ -752,8 +728,7 @@ fn dm_rows(
 fn live_dm_conversation(
     live_dms: Signal<Vec<Dm>>,
     active: Signal<Option<i64>>,
-    msgs: Rc<RefCell<Vec<LiveDmMsg>>>,
-    rev: Signal<u32>,
+    msgs: DmHistory,
     picker: Signal<Option<crate::group_dm::Picker>>,
     members_open: Signal<bool>,
     blocked: Signal<Vec<crate::blocks::BlockedUser>>,
@@ -772,19 +747,29 @@ fn live_dm_conversation(
     }
     // Blocked messages the reader chose to show, by id.
     let revealed: Signal<Vec<i64>> = signal(Vec::new());
+    let pages = memo(move || active.get().map(pages::of).unwrap_or_default());
+    let history = msgs.clone();
     let rows = memo(move || {
-        let _ = (rev.get(), crate::mentions::revision());
+        crate::mentions::revision();
+        let Some(open) = active.get() else { return Vec::new() };
+        let page = pages.get();
+        // What came in live waits for the conversation's newest page.
+        let here = if page.here { history.of(open) } else { Vec::new() };
         let blocked: Vec<String> = blocked.get().into_iter().map(|b| b.username).collect();
-        dm_rows(
-            &msgs.borrow(),
-            &active.get().map(outbox::waiting_in).unwrap_or_default(),
+        let mut rows = dm_rows(
+            &here,
+            &outbox::waiting_in(open),
             &crate::auth::current_username(),
             &blocked,
             &revealed.get(),
             open_dm.get().as_ref().and_then(other_person).as_ref(),
             crate::data::now_secs(),
             crate::mentions::names_version(),
-        )
+        );
+        if page.lost && !page.here {
+            rows.insert(0, DmRow::Missing(open));
+        }
+        rows
     });
     let side_panel = switch(
         move || open_dm.get().filter(|dm| dm.is_group && members_open.get() && !crate::app::mobile::is_phone()),
@@ -807,7 +792,7 @@ fn live_dm_conversation(
             }) {
                 if active.get().is_some() {
                     DmHeader(dm = open_dm, picker = picker, members_open = members_open)
-                    DmMessages(rows = rows, follow = follow.clone(), revealed = revealed, rev = rev)
+                    DmMessages(rows = rows, pages = pages, follow = follow.clone(), revealed = revealed, msgs = msgs.clone())
                     TypingIndicator(conversation = active)
                     DmComposer(active = active, follow = follow.clone())
                 } else {
@@ -819,23 +804,30 @@ fn live_dm_conversation(
     }
 }
 
-/// The open conversation's messages, or a hint while there are none.
+/// The open conversation's messages, or a hint when there are none.
 #[component]
 fn DmMessages(
     #[prop(required)] rows: Memo<Vec<DmRow>>,
+    #[prop(required)] pages: Memo<Pages>,
     #[prop(required)] follow: Follow,
     #[prop(required)] revealed: Signal<Vec<i64>>,
-    #[prop(required)] rev: Signal<u32>,
+    #[prop(required)] msgs: DmHistory,
 ) -> Element {
     ui! {
-        if rows.get().is_empty() {
-            DmHint(text = "No messages yet")
-        } else {
-            MessageScroller(test_id = "dm-scroll", follow = follow.clone()) {
-                for row in rows, key = row_key(&row) {
-                    { row.render(revealed, rev) }
+        if !rows.get().is_empty() {{
+            let msgs = msgs.clone();
+            ui! {
+                MessageScroller(test_id = "dm-scroll", follow = follow.clone()) {
+                    for row in rows, key = row_key(&row) {
+                        { row.render(revealed, &msgs) }
+                    }
                 }
             }
+        }} else if pages.get().here {
+            DmHint(text = "No messages yet")
+        } else {
+            // They are on their way.
+            view(style = StyleRules { flex_grow: Some(grow(1.0)), ..Default::default() }) {}
         }
     }
 }
@@ -1141,10 +1133,9 @@ fn DmComposer(
 // --- gateway inbound ---------------------------------------------------------
 
 /// Watch the realtime gateway for inbound `WsServerMsg::DmMessage` frames and
-/// append them to the live DM message buffer. The server pushes each message to
-/// every participant (the sender included), so a freshly sent message — and any
-/// message the other participant sends — lands here, deduped on `message_id`,
-/// and the list rebuilds via `rev`.
+/// add them to `msgs`. The server pushes each message to every participant (the
+/// sender included), so a freshly sent message — and any message the other
+/// participant sends — lands here.
 ///
 /// `frame_seq` must be `gateway.incoming()` (the per-frame value signal); this
 /// is the same "watch every frame" side-effect idiom as `app.rs`'s
@@ -1154,16 +1145,12 @@ pub fn dm_incoming_effect(
     frame_seq: Signal<Option<discord_server::server_settings::WsServerMsg>>,
     live_dms: Signal<Vec<Dm>>,
     active: Signal<Option<i64>>,
-    msgs: Rc<RefCell<Vec<LiveDmMsg>>>,
-    rev: Signal<u32>,
+    msgs: DmHistory,
 ) -> Element {
-    let dm_buf = msgs.clone();
-    let dm_rev = rev.clone();
-    let dm_active = active.clone();
     let render =
         move |frame: &Option<discord_server::server_settings::WsServerMsg>| -> Element {
             if let Some(discord_server::server_settings::WsServerMsg::DmChanged { .. }) = frame {
-                crate::group_dm::refresh(live_dms, dm_active, dm_buf.clone(), dm_rev);
+                crate::group_dm::refresh(live_dms, active, msgs.clone());
             }
             if let Some(discord_server::server_settings::WsServerMsg::DmMessage {
                 message_id,
@@ -1183,7 +1170,7 @@ pub fn dm_incoming_effect(
                     // person just started it) means the list is stale: refetch it
                     // so the new row shows up live.
                     None => {
-                        crate::group_dm::refresh(live_dms, dm_active, dm_buf.clone(), dm_rev);
+                        crate::group_dm::refresh(live_dms, active, msgs.clone());
                         return ui! {
                             view(style = StyleRules {
                                 height: Some(px(0.0)),
@@ -1199,37 +1186,7 @@ pub fn dm_incoming_effect(
                         list
                     }),
                 }
-                // Only buffer frames for the currently-open conversation —
-                // the buffer holds exactly one DM's history at a time, and
-                // re-selecting a DM re-fetches its history anyway, so
-                // off-screen DMs never accumulate stale rows.
-                if dm_active.get() == Some(dm_id) {
-                    let changed = {
-                        let mut buf = dm_buf.borrow_mut();
-                        // Dedup: a `DmMessage` frame can be delivered more than
-                        // once (reconnect replay, a sender's second socket), so
-                        // drop a frame whose wire id is already buffered.
-                        if dm_already_buffered(&buf, *message_id) {
-                            return ui! {
-                                view(style = StyleRules {
-                                    height: Some(px(0.0)),
-                                    ..Default::default()
-                                }) {}
-                            };
-                        }
-                        buf.push((
-                            author_username.clone(),
-                            content.clone(),
-                            *created_at,
-                            None,
-                            *message_id,
-                        ));
-                        true
-                    };
-                    if changed {
-                        dm_rev.set(dm_rev.get() + 1);
-                    }
-                }
+                msgs.add(dm_id, (author_username.clone(), content.clone(), *created_at, None, *message_id));
             }
             ui! {
                 view(style = StyleRules {
@@ -1254,15 +1211,14 @@ pub fn dm_incoming_effect(
 /// same paint-last idiom as the mock `dm_region`).
 ///
 /// `live_dms` is the fetched conversation list, `active` the selected DM id,
-/// `msgs`/`rev` the fetched-history buffer + rebuild counter,
-/// `friends`/`members` the people "Find or start a conversation" searches, and
+/// `msgs` the messages of the opened conversations, `friends`/`members` the
+/// people "Find or start a conversation" searches, and
 /// `gateway` the connection the `DmMessage` frames come from.
 /// All are owned in `app_shell` scope so state survives a close/re-open.
 pub fn live_dm_screen(
     live_dms: Signal<Vec<Dm>>,
     active: Signal<Option<i64>>,
-    msgs: Rc<RefCell<Vec<LiveDmMsg>>>,
-    rev: Signal<u32>,
+    msgs: DmHistory,
     friends: Signal<Vec<crate::friends_view::FriendRow>>,
     members: Signal<Vec<crate::moderation::MemberInfo>>,
     gateway: crate::backend::Gateway,
@@ -1274,10 +1230,10 @@ pub fn live_dm_screen(
     blocked: Signal<Vec<crate::blocks::BlockedUser>>,
     profile_entry: Rc<dyn Fn() -> Element>,
 ) -> Element {
-    let effect = dm_incoming_effect(gateway.incoming(), live_dms, active.clone(), msgs.clone(), rev.clone());
+    let effect = dm_incoming_effect(gateway.incoming(), live_dms, active.clone(), msgs.clone());
     let picker: Signal<Option<crate::group_dm::Picker>> = signal(None);
     let members_open = signal(true);
-    let picker_el = crate::group_dm::picker_dialog(picker, live_dms, active, msgs.clone(), rev, friends_open);
+    let picker_el = crate::group_dm::picker_dialog(picker, live_dms, active, msgs.clone(), friends_open);
     // Main area: the selected DM conversation, or — while the Friends panel
     // is open (from the "Friends" entry at the top of the list column until a
     // conversation is picked) — the panel itself. `Element` is not `Clone`, so the panel and the
@@ -1286,7 +1242,6 @@ pub fn live_dm_screen(
     let conv_msgs = msgs.clone();
     let conv_dms = live_dms.clone();
     let conv_active = active.clone();
-    let conv_rev = rev.clone();
     let main = ui! {
         if friends_open.get() {
             { (friends_panel)() }
@@ -1296,7 +1251,6 @@ pub fn live_dm_screen(
                     conv_dms.clone(),
                     conv_active.clone(),
                     conv_msgs.clone(),
-                    conv_rev.clone(),
                     picker,
                     members_open,
                     blocked,
@@ -1322,7 +1276,7 @@ pub fn live_dm_screen(
                 overflow: Some(Overflow::Hidden),
                 ..Default::default()
             }) {
-                live_dm_list(live_dms, active, msgs, rev, friends, members, friends_entry, picker, presence_role, unread_in, friends_open, profile_entry)
+                live_dm_list(live_dms, active, msgs, friends, members, friends_entry, picker, presence_role, unread_in, friends_open, profile_entry)
             }
             view(style = move || StyleRules {
                 flex_direction: Some(FlexDirection::Column),

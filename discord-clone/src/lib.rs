@@ -115,8 +115,8 @@ mod jump_to_bottom_button;
 mod message_scroller;
 #[path = "components/staged_files.rs"]
 mod staged_files;
-#[path = "components/load_earlier_button.rs"]
-mod load_earlier_button;
+#[path = "components/missing_messages.rs"]
+mod missing_messages;
 #[path = "components/message_action_bar.rs"]
 mod message_action_bar;
 #[path = "components/count_badge.rs"]

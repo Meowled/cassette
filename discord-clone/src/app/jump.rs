@@ -10,6 +10,7 @@ use std::rc::Rc;
 use runtime_core::{after_ms_detached, Ref, Signal, ViewHandle};
 
 use super::message_view::LiveMsg;
+use super::pages;
 use crate::message_scroller::Follow;
 
 thread_local! {
@@ -64,7 +65,6 @@ pub(super) struct Jump {
     pub(super) message_id: i64,
     pub(super) live_messages: Rc<RefCell<HashMap<i64, Vec<LiveMsg>>>>,
     pub(super) has_more_earlier: Signal<bool>,
-    pub(super) load_busy: Signal<bool>,
     pub(super) live_revision: Signal<u32>,
     /// Asks for the page of history older than the given message id.
     pub(super) load_older: Rc<dyn Fn(i64)>,
@@ -77,12 +77,14 @@ pub(super) fn start(jump: Jump) {
 }
 
 /// One poll: done when the message is loaded, else ask for older history
-/// (one page at a time) and look again shortly. Gives up after ~15 s.
+/// (one page at a time) and look again shortly. Gives up after ~15 s, or when
+/// a page does not come.
 fn step(jump: Rc<Jump>, attempt: u32) {
     if target() != Some(jump.message_id) {
         return;
     }
-    if attempt >= 75 {
+    let page = pages::of(jump.channel_id);
+    if attempt >= 75 || page.lost {
         TARGET.with(|t| t.set(None));
         return;
     }
@@ -101,9 +103,8 @@ fn step(jump: Rc<Jump>, attempt: u32) {
         return;
     }
     // The first look leaves time for the channel's latest page to arrive.
-    if attempt > 0 && !jump.load_busy.get() && jump.has_more_earlier.get() {
+    if attempt > 0 && page.here && !page.coming && jump.has_more_earlier.get() {
         if let Some(oldest) = oldest {
-            jump.load_busy.set(true);
             (jump.load_older)(oldest);
         }
     }

@@ -26,6 +26,7 @@ use crate::backend::idea_chat::idmap;
 use crate::backend::idea_chat::client;
 use crate::backend::idea_chat::emoji;
 use crate::backend::idea_chat::impl_dms::dm_message_of;
+use crate::app::pages;
 
 // --- the reducer's world ---------------------------------------------------
 
@@ -782,22 +783,29 @@ impl GatewayHandle {
     /// frames the Cassette socket injects, so the UI's scroll path is shared,
     /// and they travel inside the page's one `History` frame, so the list draws
     /// them together. Anchored on the app shell: the control that asks (a channel row,
-    /// the "Load earlier" pill) is rebuilt by its own press, so a reply tied to
+    /// the "Load earlier" button) is rebuilt by its own press, so a reply tied to
     /// it would be dropped.
     pub fn request_history(self: GatewayHandle, channel_id: i64, before_id: Option<i64>) {
-        let incoming = self.incoming;
+        let (incoming, earlier) = (self.incoming, before_id.is_some());
+        pages::asked(channel_id, earlier);
         runtime_core::spawn_then_in(
             &crate::app::shell_alive(),
             history(channel_id, before_id),
             move |page| {
                 match page {
-                    Ok(page) => incoming.set_always(Some(WsServerMsg::History {
-                        channel_id,
-                        has_more: page.older,
-                        messages: page.messages.into_iter().map(|m| message_row(m, false)).collect(),
-                        seq: next_frame_seq(),
-                    })),
-                    Err(e) => incoming.set_always(Some(error_frame(reason(e)))),
+                    Ok(page) => {
+                        pages::came(channel_id);
+                        incoming.set_always(Some(WsServerMsg::History {
+                            channel_id,
+                            has_more: page.older,
+                            messages: page.messages.into_iter().map(|m| message_row(m, false)).collect(),
+                            seq: next_frame_seq(),
+                        }));
+                    }
+                    Err(e) => {
+                        pages::lost(channel_id, earlier);
+                        incoming.set_always(Some(error_frame(reason(e))));
+                    }
                 }
             },
         );

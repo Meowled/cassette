@@ -16,7 +16,7 @@ pub(super) struct OverlaysParts {
 
 pub(super) fn build(s: &ShellState) -> OverlaysParts {
     let ShellState { active_live_server, authed, blocked_users,
-        friends_entry, friends_open, friends_snap, friends_tab, gateway, live_dm_active, live_dm_messages, live_dm_mode, live_dm_revision, live_dms, live_invite_code, live_invite_error, live_invite_mode, live_members, live_presence, live_presence_rev, live_revision, notif_level, notif_mode, on_dm_message, profile_mode, shortcuts_mode, .. } = s.clone();
+        friends_entry, friends_open, friends_snap, friends_tab, gateway, live_dm_active, live_dm_messages, live_dm_mode, live_dms, live_invite_code, live_invite_error, live_invite_mode, live_members, live_presence, live_presence_rev, live_revision, notif_level, notif_mode, on_dm_message, profile_mode, shortcuts_mode, .. } = s.clone();
 
     // The DM screen's left column ends with the same profile bar the server
     // sidebar shows (Discord convention). Built here because `user_panel`
@@ -139,8 +139,8 @@ pub(super) fn build(s: &ShellState) -> OverlaysParts {
 
     // Live (backend) Direct Messages screen: same full-screen, paint-last idiom
     // as the mock `dm_region` above, but a separate, independent entry point.
-    // Its three data inputs (`live_dms` / `live_dm_active` / `live_dm_messages`
-    // + `live_dm_revision`) are owned in `app_shell` scope, so the open
+    // Its three data inputs (`live_dms` / `live_dm_active` / `live_dm_messages`)
+    // are owned in `app_shell` scope, so the open
     // conversation and its fetched history survive a close/re-open. A "Done"
     // pill in the header flips `live_dm_mode` back off to close it.
     // The friends page: a factory (`Element` is not `Clone`) the DM screen's
@@ -164,7 +164,6 @@ pub(super) fn build(s: &ShellState) -> OverlaysParts {
         live_dms,
         live_dm_active,
         live_dm_messages,
-        live_dm_revision,
         friends_snap,
         live_members,
         gateway,
