@@ -7,6 +7,7 @@ use crate::menu::MenuItem;
 use crate::theme;
 use super::*;
 use super::voice_people::VoicePeople;
+use crate::styles::{VoiceChannel, VoiceNote, VoiceNoteTone};
 use runtime_core::{rx, ui, IconData};
 
 /// The phone drawer's width: the window less the fixed server rail. Pure so
@@ -302,7 +303,7 @@ fn server_column(s: &ShellState, server: i64) -> Element {
 fn channel_list(s: &ShellState, server: i64) -> Element {
     // The microphone and deafen buttons' state (a voice row's own `muted` below is the CHANNEL's notification mute).
     let (mic_muted, mic_deafened) = (s.muted, s.deafened);
-    let ShellState { active_live_channel, collapsed, dc_busy, dc_cid, dc_err, dc_is_category, dc_name, dc_open, gateway, joined_voice, live_chan_menu, live_channels, live_collapsed, live_mentioned, live_mention_rev, live_unread, live_unread_rev, live_voice_roster, live_voice_rev, notif_level, rc_busy, rc_cid, rc_err, rc_is_category, rc_name, rc_open, voice_error, voice_row_menu, voice_tile_menu, share_viewer_open, share_watch, voice_stage, .. } = s.clone();
+    let ShellState { active_live_channel, collapsed, dc_busy, dc_cid, dc_err, dc_is_category, dc_name, dc_open, gateway, joined_voice, live_chan_menu, live_channels, live_collapsed, live_mentioned, live_mention_rev, live_unread, live_unread_rev, live_voice_roster, live_voice_rev, notif_level, rc_busy, rc_cid, rc_err, rc_is_category, rc_name, rc_open, voice_error, voice_row_menu, voice_tile_menu, share_viewer_open, share_watch, stage_shown, voice_stage, .. } = s.clone();
     // The `collapsed` map is `Rc<RefCell<..>>` (not `Copy`, since `RefCell`
     // isn't `Copy`). The key and render closures are both `move`, so each
     // captures its own clone; the shared `RefCell` inside keeps them in sync.
@@ -388,15 +389,6 @@ fn channel_list(s: &ShellState, server: i64) -> Element {
                     flex_direction: Some(FlexDirection::Row),
                     align_items: Some(AlignItems::Center),
                     ..rounded(8.0)
-                };
-                let live_glyph_style = move || StyleRules {
-                    width: Some(px(20.0)),
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::Center),
-                    flex_shrink: Some(grow(0.0)),
-                    font_size: Some(px(15.0)),
-                    color: Some(col(TEXT_MUTED)),
-                    ..Default::default()
                 };
                 let live_label_style = move || StyleRules {
                     flex_grow: Some(grow(1.0)),
@@ -648,21 +640,13 @@ fn channel_list(s: &ShellState, server: i64) -> Element {
                                 .borrow()
                                 .get(&cid)
                                 .unwrap_or(&(0, 0));
-                            // Reactive, per-row — the mock path's rows work the
-                            // same way: background fills with the active colour
-                            // when selected, and the glyph/label go semi-bold
-                            // (label also brightens) — nothing changes when no
-                            // live channel is active, so the unselected rows
-                            // render exactly as before.
-                            // Reactive, per-row — the mock path's rows work the
-                            // same way: background fills with the active colour
-                            // when selected, and the glyph/label go semi-bold
-                            // (label also brightens) — nothing changes when no
-                            // live channel is active, so the unselected rows
-                            // render exactly as before.
-                            // Hover + selection state minted here (before the
-                            // style closures below) so every closure reads the
-                            // same signals the row's handlers set.
+                            // Selected is what the chat column shows: the open
+                            // channel, or the voice channel whose stage covers
+                            // it. The row takes the selected fill.
+                            let selected = memo(move || stage_shown.get().or(live_sel.get()) == Some(cid));
+                            // The voice channel this tab is in. Its name is as
+                            // bright as the selected one's.
+                            let joined_here = memo(move || joined_voice.get().is_some_and(|(_, at)| i64::from(at) == cid));
                             let hovered = signal(false);
                             let row_ref: Ref<ViewHandle> = Ref::<ViewHandle>::new();
                             // Unread with no mention shows Discord's unread
@@ -701,19 +685,11 @@ fn channel_list(s: &ShellState, server: i64) -> Element {
                                 )
                             };
                             let row_style = move || StyleRules {
-                                background: Some(crate::style_helpers::selected_fill(live_sel.get() == Some(cid), hovered.get())),
+                                background: Some(crate::style_helpers::selected_fill(selected.get(), hovered.get())),
                                 ..live_row_style()
                             };
-                            let _glyph_style = move || StyleRules {
-                                font_weight: Some(if live_sel.get() == Some(cid) {
-                                    FontWeight::SemiBold
-                                } else {
-                                    FontWeight::Normal
-                                }),
-                                ..live_glyph_style()
-                            };
                             let label_style = move || StyleRules {
-                                font_weight: Some(if live_sel.get() == Some(cid) || (u_count > 0 && !muted) {
+                                font_weight: Some(if selected.get() || joined_here.get() || (u_count > 0 && !muted) {
                                     FontWeight::SemiBold
                                 } else {
                                     FontWeight::Normal
@@ -722,9 +698,11 @@ fn channel_list(s: &ShellState, server: i64) -> Element {
                                 // row brightens them, the open channel and any
                                 // channel with real unread messages go white.
                                 // A muted channel stays dim even with unread.
-                                color: Some(col(if muted && live_sel.get() != Some(cid) {
+                                color: Some(col(if selected.get() || joined_here.get() {
+                                    TEXT
+                                } else if muted {
                                     theme::TEXT_FAINT
-                                } else if live_sel.get() == Some(cid) || u_count > 0 {
+                                } else if u_count > 0 {
                                     TEXT
                                 } else if hovered.get() {
                                     TEXT_CHANNEL
@@ -746,13 +724,9 @@ fn channel_list(s: &ShellState, server: i64) -> Element {
                             let actions =
                                 chan_actions(cid, Rc::new(name.clone()), u_mentions, marks.1, hovered, row_ref);
                             let row = if is_text {
-                                // Voice rows stay non-clickable for now — a later
-                                // task handles voice selection. Text rows select
-                                // the channel and request its history over the
-                                // gateway (the echo/History frames land in
-                                // `gateway.incoming()`). The right-side action
-                                // cluster (mention pill + rename/delete buttons)
-                                // is `chan_actions`, built per row above.
+                                // A press selects the channel and requests its
+                                // history over the gateway (the echo/History
+                                // frames land in `gateway.incoming()`).
                                 ui! {
                                     view(style = row_style, test_id = "live-channel-row") {
                                         icon(if private { LOCK } else { HASH })
@@ -802,52 +776,30 @@ fn channel_list(s: &ShellState, server: i64) -> Element {
                                     .on_hover(move |on| hovered.set(on))
                                 }
                             } else {
-// Voice rows join/leave their channel: tapping joins (the backend
-                                // issues a call ticket the client treats as opaque) and tapping a
-                                // joined channel again leaves it. The backend refuses while no
-                                // provider is enabled, with its own user-facing sentence,
-                                // painted under the row in red.
+                                // A press on a voice channel joins it (the backend
+                                // issues a call ticket the client treats as opaque);
+                                // on the one this tab is in it opens or closes the
+                                // stage. A refusal is shown under the row.
                                 let joined_row = joined_voice.clone();
                                 let err_row = voice_error.clone();
                                 let people = crate::call_people::people_in(cid, &live_voice_roster, live_voice_rev);
-                                let error_line = ui! {
-                                    text(style = StyleRules {
-                                        font_size: Some(px(11.0)),
-                                        color: Some(col(theme::DANGER)),
-                                        max_lines: Some(1u32),
-                                        flex_shrink: Some(grow(1.0)),
-                                        ..Default::default()
-                                    }) { move || match err_row.get() {
-                                        Some((c, msg)) if c == cid => msg,
-                                        _ => String::new(),
-                                    } }
-                                };
+                                let problem = memo(move || voice_error.get().and_then(|(at, why)| (at == cid).then_some(why)));
+                                let no_calls = crate::backend::capabilities().voice == crate::backend::VoiceProvider::None;
                                 ui! {
-                                    view(style = move || StyleRules {
-                                        // A column: the channel line on top, the people (and their video) under it, like Discord.
-                                        height: None,
-                                        min_height: Some(px(super::mobile::row_height())),
-                                        flex_direction: Some(FlexDirection::Column),
-                                        align_items: Some(AlignItems::Stretch),
-                                        ..row_style()
-                                    }, test_id = "live-voice-row") {
-                                        view(style = StyleRules {
-                                            height: Some(px(super::mobile::row_height())),
-                                            flex_direction: Some(FlexDirection::Row),
-                                            align_items: Some(AlignItems::Center),
-                                            gap: Some(px(6.0)),
-                                            ..Default::default()
-                                        }) {
-                                        icon(VOLUME_2)
-                                            .color(|| theme::live(TEXT_MUTED))
-                                            .size(18.0)
-                                        text(style = label_style) { name }
-                                        if muted {
-                                            icon(BELL_OFF).color(|| theme::live(theme::TEXT_FAINT)).size(14.0)
+                                    view(style = VoiceChannel(), test_id = "live-voice-row") {
+                                        view(style = row_style) {
+                                            icon(VOLUME_2)
+                                                .color(move || theme::live(if joined_here.get() { TEXT } else { TEXT_MUTED }))
+                                                .size(18.0)
+                                            text(style = label_style) { name }
+                                            if muted {
+                                                icon(BELL_OFF).color(|| theme::live(theme::TEXT_FAINT)).size(14.0)
+                                            }
+                                            { actions }
+                                            { unread_pill }
                                         }
-                                        { actions }
-                                        { unread_pill }
-                                        }
+                                        .bind(row_ref)
+                                        .on_hover(move |on| hovered.set(on))
                                         VoicePeople(
                                             channel = cid,
                                             people = people,
@@ -858,26 +810,17 @@ fn channel_list(s: &ShellState, server: i64) -> Element {
                                             viewer_open = share_viewer_open,
                                             watch = share_watch,
                                         )
-                                        error_line
+                                        match problem.get() {
+                                            None => {},
+                                            Some(why) => { text(style = VoiceNote().tone(VoiceNoteTone::Wrong)) { why.clone() } }
+                                        }
                                         // Voice is off: the row says so rather
                                         // than offering a join button that
                                         // would only ever refuse.
-                                        if crate::backend::capabilities().voice
-                                            == crate::backend::VoiceProvider::None
-                                        {
-                                            text(style = StyleRules {
-                                                font_size: Some(px(11.0)),
-                                                color: Some(col(theme::TEXT_MUTED)),
-                                                max_lines: Some(1u32),
-                                                flex_shrink: Some(grow(1.0)),
-                                                ..Default::default()
-                                            }) {
-                                                crate::backend::VOICE_NOT_ENABLED
-                                            }
+                                        if no_calls {
+                                            text(style = VoiceNote()) { crate::backend::VOICE_NOT_ENABLED }
                                         }
                                     }
-                                    .bind(row_ref)
-                                    .on_hover(move |on| hovered.set(on))
                                     .on_touch(move |ev| {
                                         if ev.phase == TouchPhase::Began
                                             && runtime_shared::touch::pointer_button().opens_context_menu()

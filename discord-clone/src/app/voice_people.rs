@@ -9,19 +9,24 @@
 use crate::call_people::CallPerson;
 use crate::call_video::CallVideo;
 use crate::styles::{
-    LiveBadge, LiveBadgeText, SpeakingRing, VoiceFace, VoicePeopleList, VoicePersonRow, VoiceTileBox, VoiceTileBoxHeard,
-    VoiceTileBoxShape, VoiceTileGrid, VoiceTileLabel, VoiceTilePicture, VoiceTilePictureShape, VoiceTileWatch, VoiceTileWatchText,
+    LiveBadge, LiveBadgeText, SpeakingRing, VoiceFace, VoiceMarks, VoicePeopleList, VoicePersonRow, VoiceTileBox,
+    VoiceTileBoxHeard, VoiceTileBoxShape, VoiceTileGrid, VoiceTileLabel, VoiceTilePicture, VoiceTileWatch, VoiceTileWatchText,
 };
 use crate::theme;
+use crate::tooltip::Tooltip;
 use super::*;
 use discord_server::voice::VoiceUser;
-use runtime_core::{component, rx, Memo};
+use runtime_core::{component, rx, IconData, Memo};
 
 /// The size of a person's picture in the list, and on a tile while there is no
 /// video yet.
 const FACE_PX: f32 = 24.0;
 const CAMERA_FACE_PX: f32 = 28.0;
 const SCREEN_FACE_PX: f32 = 40.0;
+
+/// The size of a name in the list, and of the marks after it.
+const NAME_PX: f32 = 14.0;
+const MARK_PX: f32 = 14.0;
 
 /// The space around the volume menu's parts, between them, and its text's size.
 const VOLUME_PAD: f32 = 10.0;
@@ -87,7 +92,7 @@ pub(super) fn VoicePeople(
 }
 
 /// Somebody in the channel: their picture, with a ring while they are heard,
-/// their name, and a badge while they share their screen.
+/// their name, and marks for what they switched off or on.
 ///
 /// A press on somebody who shares opens the large view on their screen, any
 /// other reaches the channel's row. A right click on somebody else opens their
@@ -102,6 +107,7 @@ fn VoicePerson(
     #[prop(required)] watch: Signal<Vec<i64>>,
 ) -> Element {
     let me = handle.eq_ignore_ascii_case(&crate::auth::current_username());
+    let hovered = signal(false);
     let anchor: Ref<ViewHandle> = Ref::new();
     let face = crate::avatar_chip::avatar_chip(&handle, theme::ACCENT, FACE_PX);
     let name = {
@@ -116,12 +122,16 @@ fn VoicePerson(
         // The colour of their highest coloured role, when they have one.
         let role = crate::mentions::name_color(&handle).filter(|hex| !hex.is_empty());
         StyleRules {
-            font_size: Some(px(11.0)),
+            font_size: Some(px(NAME_PX)),
             color: Some(match role {
                 Some(hex) => theme::fixed(&hex),
-                None => col(if who.heard() { theme::SUCCESS } else { TEXT_MUTED }),
+                None if who.heard() => col(theme::SUCCESS),
+                None if hovered.get() => col(TEXT_CHANNEL),
+                None => col(TEXT_MUTED),
             }),
             max_lines: Some(1u32),
+            min_width: Some(px(0.0)),
+            flex_grow: Some(grow(1.0)),
             flex_shrink: Some(grow(1.0)),
             ..Default::default()
         }
@@ -135,9 +145,23 @@ fn VoicePerson(
                 { face }
             }
             text(style = name_style) { name }
-            if who.sharing() {
-                view(style = LiveBadge(), test_id = "share-live-badge") {
-                    text(style = LiveBadgeText()) { "LIVE" }
+            view(style = VoiceMarks()) {
+                if who.silenced() {
+                    VoiceMark(test_id = "voice-user-silenced", glyph = MIC_OFF, says = "Muted for you", tint = theme::DANGER)
+                }
+                if who.muted() && !who.silenced() {
+                    VoiceMark(test_id = "voice-user-muted", glyph = MIC_OFF, says = "Muted")
+                }
+                if who.deafened() {
+                    VoiceMark(test_id = "voice-user-deafened", glyph = icons_lucide::HEADPHONE_OFF, says = "Deafened")
+                }
+                if who.on_camera() {
+                    VoiceMark(test_id = "voice-user-camera", glyph = VIDEO, says = "Camera on")
+                }
+                if who.sharing() {
+                    view(style = LiveBadge(), test_id = "share-live-badge") {
+                        text(style = LiveBadgeText()) { "LIVE" }
+                    }
                 }
             }
             if menu.get() == Some(who.user) {
@@ -157,11 +181,29 @@ fn VoicePerson(
             }
             TouchResponse::IGNORED
         })
+        .on_hover(move |over| hovered.set(over))
         .bind(anchor)
     }
 }
 
-/// The video somebody sends, small: their camera, or in a higher box their
+/// One mark on somebody's row. A tooltip says what it means.
+#[component]
+fn VoiceMark(
+    #[prop(static)] test_id: &'static str,
+    #[prop(static, default = MIC_OFF)] glyph: IconData,
+    #[prop(static)] says: &'static str,
+    #[prop(static, default = theme::TEXT_FAINT)] tint: &'static str,
+) -> Element {
+    ui! {
+        Tooltip(label = says) {
+            view(test_id = test_id) {
+                icon(glyph).color(move || theme::live(tint)).size(MARK_PX)
+            }
+        }
+    }
+}
+
+/// The video somebody sends, small: their camera, or in a wider box their
 /// whole `screen`. The ring is on while they are heard; a right click opens
 /// their volume.
 #[component]
@@ -174,11 +216,7 @@ fn VoiceTile(
     #[prop(required)] watch: Signal<Vec<i64>>,
 ) -> Element {
     let anchor: Ref<ViewHandle> = Ref::new();
-    let (shape, picture) = if screen {
-        (VoiceTileBoxShape::Screen, VoiceTilePictureShape::Screen)
-    } else {
-        (VoiceTileBoxShape::Camera, VoiceTilePictureShape::Camera)
-    };
+    let shape = if screen { VoiceTileBoxShape::Screen } else { VoiceTileBoxShape::Camera };
     let face = crate::avatar_chip::avatar_chip(&handle, theme::ACCENT, if screen { SCREEN_FACE_PX } else { CAMERA_FACE_PX });
     let name = move || {
         crate::mentions::people_revision();
@@ -189,6 +227,8 @@ fn VoiceTile(
         font_size: Some(px(11.0)),
         color: Some(col(if who.silenced() { theme::TEXT_FAINT } else { TEXT_MUTED })),
         max_lines: Some(1u32),
+        min_width: Some(px(0.0)),
+        flex_shrink: Some(grow(1.0)),
         ..Default::default()
     };
     ui! {
@@ -196,7 +236,7 @@ fn VoiceTile(
             style = VoiceTileBox().shape(shape).heard(rx!(if who.heard() { VoiceTileBoxHeard::On } else { VoiceTileBoxHeard::Off })),
             test_id = "voice-tile",
         ) {
-            view(style = VoiceTilePicture().shape(picture)) {
+            view(style = VoiceTilePicture()) {
                 { face }
                 CallVideo(who = who, fill = !screen)
             }

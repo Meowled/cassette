@@ -1311,8 +1311,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let join_error: Signal<String> = signal(String::new());
     let join_busy: Signal<bool> = signal(false);
 
-    // The voice channel whose stage covers the chat. `voice_stage` alone does
-    // not say so: it keeps its channel when the call ends.
     let stage_shown = memo(move || crate::voice_stage::open_channel(voice_stage.get(), joined_voice.get()));
 
     // Everything the section builders below read, gathered once.
@@ -1397,6 +1395,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
         share_viewer_open: share_viewer_open.clone(),
         share_dialog_open: share_dialog_open.clone(),
         voice_stage: voice_stage.clone(),
+        stage_shown,
         share_watch: share_watch.clone(),
         live_attachments: live_attachments.clone(),
         live_ban_confirm: live_ban_confirm.clone(),

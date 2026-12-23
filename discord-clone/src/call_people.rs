@@ -57,6 +57,14 @@ impl CallPerson {
         self.has(|p| p.muted)
     }
 
+    pub(crate) fn deafened(&self) -> bool {
+        self.has(|p| p.deafened)
+    }
+
+    pub(crate) fn on_camera(&self) -> bool {
+        self.has(|p| p.camera)
+    }
+
     pub(crate) fn sharing(&self) -> bool {
         self.has(|p| p.screen_share)
     }

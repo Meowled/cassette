@@ -245,7 +245,6 @@ pub(super) fn user_panel(
                     None => deafened_state.set(d2),
                 }
             };
-            // Lucide has no headphones-off, so deafened only colours the icon.
             let deafen_btn = ui! {
                 IconButton(
                     test_id = "user-deafen",
@@ -253,6 +252,7 @@ pub(super) fn user_panel(
                     glyph = HEADPHONES,
                     active = deafened,
                     active_label = Some("Undeafen"),
+                    active_glyph = Some(icons_lucide::HEADPHONE_OFF),
                     active_tint = theme::DANGER,
                     size = button_size,
                     on_press = toggle_deafen,

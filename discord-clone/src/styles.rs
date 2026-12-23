@@ -1616,23 +1616,38 @@ stylesheet! {
     }
 }
 
-/// The people of a voice channel in the channel list: how far they are set in,
-/// and the space between and inside their rows.
-const VOICE_LIST_INDENT: f32 = 8.0;
-const VOICE_LIST_GAP: f32 = 4.0;
-const VOICE_ROW_GAP: f32 = 5.0;
-const VOICE_ROW_PAD: f32 = 2.0;
-const VOICE_ROW_PAD_END: f32 = 6.0;
+/// The people of a voice channel in the channel list. Their pictures stand
+/// under the channel's name: past its row's margin, padding, icon and gap,
+/// less the padding of their own rows.
+const VOICE_LIST_INDENT: f32 = 8.0 + 12.0 + 18.0 + 6.0 - VOICE_ROW_PAD;
+const VOICE_LIST_END: f32 = 8.0;
+const VOICE_ROW_GAP: f32 = 8.0;
+const VOICE_ROW_PAD: f32 = 4.0;
+const VOICE_MARK_GAP: f32 = 4.0;
+const VOICE_NOTE_PX: f32 = 12.0;
+const VOICE_NOTE_PAD: f32 = 4.0;
 /// The ring around somebody who is heard, outside their picture's 24 px.
 const SPEAKING_RING_PX: f32 = 2.0;
 const SPEAKING_RING_BOX: f32 = 24.0 + 2.0 * SPEAKING_RING_PX;
 
 stylesheet! {
+    /// A voice channel in the channel list: its own line, then the people in
+    /// it. A press on any of it is a press on the channel.
+    pub VoiceChannel<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+    }
+}
+
+stylesheet! {
     pub VoicePeopleList<()> {
         base(_t) {
             flex_direction: FlexDirection::Column,
-            gap: VOICE_LIST_GAP,
-            padding_left: VOICE_LIST_INDENT,
+            margin_left: VOICE_LIST_INDENT,
+            margin_right: VOICE_LIST_END,
         }
     }
 }
@@ -1643,9 +1658,8 @@ stylesheet! {
             flex_direction: FlexDirection::Row,
             align_items: AlignItems::Center,
             gap: VOICE_ROW_GAP,
-            padding_vertical: VOICE_ROW_PAD,
-            padding_left: VOICE_ROW_PAD,
-            padding_right: VOICE_ROW_PAD_END,
+            height: 32.0,
+            padding_horizontal: VOICE_ROW_PAD,
             border_radius: 4.0,
         }
         state hovered(_t) {
@@ -1682,6 +1696,38 @@ stylesheet! {
     }
 }
 
+stylesheet! {
+    /// The marks at the end of a person's row: what they switched off or on.
+    pub VoiceMarks<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            flex_shrink: 0.0,
+            gap: VOICE_MARK_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    /// A sentence under a voice channel's line: why it could not be joined, or
+    /// that there are no calls here.
+    pub VoiceNote<()> {
+        base(_t) {
+            margin_left: VOICE_LIST_INDENT,
+            margin_right: VOICE_LIST_END,
+            padding_horizontal: VOICE_NOTE_PAD,
+            padding_bottom: VOICE_NOTE_PAD,
+            font_size: VOICE_NOTE_PX,
+            color: col(theme::TEXT_MUTED),
+        }
+        variant tone {
+            #[default]
+            plain(_t) {}
+            wrong(_t) { color: col(theme::DANGER) }
+        }
+    }
+}
+
 const LIVE_BADGE_PAD: f32 = 4.0;
 const LIVE_BADGE_TEXT_PX: f32 = 9.0;
 
@@ -1711,6 +1757,7 @@ stylesheet! {
 }
 
 const VOICE_TILE_GAP: f32 = 6.0;
+const VOICE_TILE_SHAPE: f32 = 16.0 / 9.0;
 const VOICE_TILE_LABEL_GAP: f32 = 4.0;
 const VOICE_TILE_WATCH_PX: f32 = 10.0;
 
@@ -1721,16 +1768,18 @@ stylesheet! {
             flex_direction: FlexDirection::Row,
             flex_wrap: FlexWrap::Wrap,
             gap: VOICE_TILE_GAP,
+            margin_left: VOICE_LIST_INDENT,
+            margin_right: VOICE_LIST_END,
         }
     }
 }
 
 stylesheet! {
-    /// One of them, higher for a shared screen. Its edge is the ring of
-    /// somebody who is heard.
+    /// One of them: two stand side by side, a shared screen has the whole
+    /// width. Its edge is the ring of somebody who is heard.
     pub VoiceTileBox<()> {
         base(_t) {
-            width: 104.0,
+            flex_grow: 1.0,
             align_items: AlignItems::Center,
             border_radius: 6.0,
             border_width: 2.0,
@@ -1744,8 +1793,8 @@ stylesheet! {
         }
         variant shape {
             #[default]
-            camera(_t) { height: 68.0 }
-            screen(_t) { height: 96.0 }
+            camera(_t) { flex_basis: 88.0, max_width: 160.0 }
+            screen(_t) { flex_basis: Length::pct(100.0) }
         }
     }
 }
@@ -1754,15 +1803,11 @@ stylesheet! {
     pub VoiceTilePicture<()> {
         base(_t) {
             position: Position::Relative,
-            width: 100.0,
+            width: Length::pct(100.0),
+            aspect_ratio: VOICE_TILE_SHAPE,
             flex_shrink: 0.0,
             align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,
-        }
-        variant shape {
-            #[default]
-            camera(_t) { height: 48.0 }
-            screen(_t) { height: 76.0 }
         }
     }
 }
@@ -1772,6 +1817,9 @@ stylesheet! {
         base(_t) {
             flex_direction: FlexDirection::Row,
             align_items: AlignItems::Center,
+            max_width: Length::pct(100.0),
+            height: 18.0,
+            padding_horizontal: VOICE_TILE_LABEL_GAP,
             gap: VOICE_TILE_LABEL_GAP,
         }
     }
