@@ -371,6 +371,19 @@ pub fn without_mentions(text: &str) -> String {
         .join(" ")
 }
 
+/// `text` with the people it mentions under the names a message shows for them,
+/// for where it stands as plain text.
+pub fn with_shown_names(text: &str) -> String {
+    segments(text)
+        .into_iter()
+        .map(|s| match s {
+            MentionSeg::Text(t) => t,
+            MentionSeg::Everyone(name) | MentionSeg::Role { name, .. } => format!("@{name}"),
+            MentionSeg::User { name, .. } => format!("@{}", crate::auth::shown_name(&name)),
+        })
+        .collect()
+}
+
 /// The role colour for `username`'s name, if they hold a coloured role.
 pub fn name_color(username: &str) -> Option<String> {
     with(|c| {
@@ -686,6 +699,16 @@ mod tests {
             with(|c| c.roles.roles.extend([role(11, 4), CustomRole { name: "r10".into(), ..role(12, 3) }]));
             let names: Vec<String> = completion_pool().iter().map(|m| m.name().to_string()).collect();
             assert_eq!(names, ["ada", "bob", "everyone", "here", "r10", "r11"]);
+        });
+    }
+
+    #[test]
+    fn plain_text_names_people_as_a_message_does() {
+        with_ctx(|| {
+            crate::auth::remember_display_name("ada", Some("Ada L.".into()));
+            assert_eq!(with_shown_names("@ada and @bob, ask @r10"), "@Ada L. and @bob, ask @r10");
+            assert_eq!(with_shown_names("ada@example.com, @everyone"), "ada@example.com, @everyone");
+            crate::auth::remember_display_name("ada", None);
         });
     }
 
