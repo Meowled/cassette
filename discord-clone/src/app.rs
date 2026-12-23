@@ -644,7 +644,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let msg_menu: Signal<Option<MessageKey>> = signal(None);
     // The live sidebar header's server dropdown.
     let server_menu_open: Signal<bool> = signal(false);
-    crate::blocks::load(blocked_users, live_revision);
     // Live (backend) servers the signed-in user belongs to, fetched once from
     // the `#[server]` RPC after `configure_server()` has pointed the stubs at
     // a base URL. Rendered as its own section below the mock rows; see the
@@ -1080,7 +1079,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let friends_open_entry = friends_open.clone();
     let friends_add_username_entry = friends_add_username.clone();
     let friends_add_error_entry = friends_add_error.clone();
-    let friends_snap_entry = friends_snap.clone();
     let friends_entry = Rc::new(move || {
         let hovered = signal(false);
         ui! {
@@ -1122,23 +1120,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
                     }
                     friends_open_entry.set(true);
                     mobile::show(mobile::Pane::Chat);
-                    // Re-fetch the relationship list so the panel reflects the
-                    // backend's current state immediately.
-                    let snap = friends_snap_entry.clone();
-                    runtime_core::spawn_then_in(
-                        // Anchored on the app shell: the friends snapshot
-                        // is shell-owned state and this handler rebuilds
-                        // the entry panel that owns it.
-                        &crate::app::shell_alive(),
-                        async move {
-                            Some(crate::backend::list_friends().await)
-                        },
-                        move |fetched| {
-                            if let Some(Ok(list)) = fetched {
-                                snap.set(crate::friends_view::snapshot(list));
-                            }
-                        },
-                    );
                 }
                 TouchResponse::CONSUMED
             })

@@ -81,6 +81,12 @@ pub(super) fn build(s: &ShellState) -> Element {
     let member_roster = live_members.clone();
     let notif_level_sig = notif_level.clone();
     let shell = s.clone();
+    // Friends, requests and blocked people come with the first state of a
+    // connection, so they are read when that is there.
+    let read_relations = move || {
+        crate::friends_view::load(friends_snap);
+        crate::blocks::load(blocked_users, live_revision);
+    };
     switch(
         move || gateway.incoming().get(),
         move |frame: &Option<discord_server::server_settings::WsServerMsg>| {
@@ -474,6 +480,7 @@ pub(super) fn build(s: &ShellState) -> Element {
                 if voice_call::heard_rosters(&shell, |all| *all = crate::backend::voice_rosters()) {
                     crate::toast::failed("The connection was lost, so you left the call.");
                 }
+                read_relations();
             }
             // Every conversation gets this frame when the connection opens, as every server gets its settings frame.
             if let Some(discord_server::server_settings::WsServerMsg::DmChanged { dm_id, .. }) = frame {
@@ -644,25 +651,10 @@ pub(super) fn build(s: &ShellState) -> Element {
                     );
                 }
             }
-            // A friends-list change involving the peer of one of THIS user's
-            // relationships (the backend pushes `FriendChanged { friend_id,
-            // action }` to the *other* user on every send/accept/decline/
-            // cancel/remove): re-fetch `list_friends` and set the panel
-            // snapshot — the same single-source-of-truth re-fetch idiom as the
-            // `MemberChanged` branch above. The snapshot IS the panel's `switch`
-            // key, so the rows rebuild with no extra revision counter. The
-            // acting user re-syncs from their RPC return instead (in
-            // `friends_view`), so they never wait on this frame.
+            // Somebody asked to be a friend, answered, or was blocked, here or
+            // on another of your devices.
             if let Some(discord_server::server_settings::WsServerMsg::FriendChanged { .. }) = frame {
-                runtime_core::spawn_then_in(
-                    &crate::app::shell_alive(),
-                    crate::backend::list_friends(),
-                    move |list| {
-                        if let Ok(list) = list {
-                            friends_snap.set(crate::friends_view::snapshot(list));
-                        }
-                    },
-                );
+                read_relations();
             }
             // A page of history landed. `has_more` is `true` when more older
             // messages lie behind it. Use it to clear the in-flight guard and

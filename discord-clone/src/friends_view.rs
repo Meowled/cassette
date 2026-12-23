@@ -75,6 +75,15 @@ pub fn snapshot(list: FriendList) -> Vec<FriendRow> {
     out
 }
 
+/// Read the relations into `snap`.
+pub fn load(snap: Signal<Vec<FriendRow>>) {
+    runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::list_friends(), move |list| {
+        if let Ok(list) = list {
+            snap.set(snapshot(list));
+        }
+    });
+}
+
 // --- shared styles ------------------------------------------------------------
 fn pill_style() -> StyleRules {
     StyleRules {

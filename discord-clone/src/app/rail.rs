@@ -20,7 +20,7 @@ pub(super) struct RailParts {
 }
 
 pub(super) fn build(s: &ShellState) -> RailParts {
-    let ShellState { active_live_server, create_busy, create_error, create_name, create_open, friends_snap, gateway, live_dm_active, live_dm_mode, live_dms, live_servers, rail_unread, .. } = s.clone();
+    let ShellState { active_live_server, create_busy, create_error, create_name, create_open, gateway, live_dm_active, live_dm_mode, live_dms, live_servers, rail_unread, .. } = s.clone();
     // Owned copy for the tile handlers: the rail lambdas must be `'static`,
     // so they capture this clone (never the `s` reference) and hand it to
     // `enter_live_server` when a tile is tapped.
@@ -50,11 +50,9 @@ pub(super) fn build(s: &ShellState) -> RailParts {
     // Discord's rail leads with DMs, above a thin divider, before the server
     // tiles.
     let dm_list = live_dms.clone();
-    let friends = friends_snap.clone();
     // Toggles the DM screen. Every open re-fetches the conversation list and
-    // the friend list (the "Find or start a conversation" search reads it),
-    // and records the open conversation as the last view so a refresh re-opens
-    // it. Per-open state (`live_dm_active`, the fetched history) lives in
+    // records the open conversation as the last view so a refresh re-opens it.
+    // Per-open state (`live_dm_active`, the fetched history) lives in
     // `app_shell` scope and survives a close.
     let toggle_dms = move || {
         let now_open = !live_dm_mode.get();
@@ -65,20 +63,12 @@ pub(super) fn build(s: &ShellState) -> RailParts {
         if let Some(dm_id) = live_dm_active.get() {
             crate::auth::save_last_view_dm(dm_id);
         }
-        // Anchored on the app shell, where the DM list and the friends
-        // snapshot live.
-        runtime_core::spawn_then_in(
-            &crate::app::shell_alive(),
-            async move { (crate::backend::list_dms().await, crate::backend::list_friends().await) },
-            move |(dms, friends_list)| {
-                if let Ok(dms) = dms {
-                    dm_list.set(dms);
-                }
-                if let Ok(f) = friends_list {
-                    friends.set(crate::friends_view::snapshot(f));
-                }
-            },
-        );
+        // Anchored on the app shell, where the DM list lives.
+        runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::list_dms(), move |dms| {
+            if let Ok(dms) = dms {
+                dm_list.set(dms);
+            }
+        });
     };
     let dm_hovered = signal(false);
     let unread_in = unread::in_direct(s);

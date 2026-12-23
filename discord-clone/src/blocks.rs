@@ -1,5 +1,5 @@
-//! Client side of user blocking: the signed-in user's blocked list (fetched
-//! once per session and after every change), block / unblock, and the
+//! Client side of user blocking: the signed-in user's blocked list (read with
+//! every fresh connection and after every change), block / unblock, and the
 //! "blocked message" placeholder the channel list shows instead of a blocked
 //! user's messages. The server side is `discord_server::blocks`.
 
@@ -17,13 +17,13 @@ pub fn is_blocked(list: &[BlockedUser], user_id: i64) -> bool {
     list.iter().any(|b| b.user_id == user_id)
 }
 
-/// Fetch the blocked list into `blocked`, then bump `rev` so the message list
-/// re-filters.
+/// Fetch the blocked list into `blocked`. `rev` is bumped when it changed, so
+/// the message list re-filters.
 pub fn load(blocked: Signal<Vec<BlockedUser>>, rev: Signal<u32>) {
     runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::list_blocked(), move |result| {
-        if let Ok(list) = result {
+        if let Some(list) = result.ok().filter(|list| *list != blocked.peek()) {
             blocked.set(list);
-            rev.set(rev.get() + 1);
+            rev.update(|n| n + 1);
         }
     });
 }
