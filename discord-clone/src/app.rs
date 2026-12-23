@@ -584,6 +584,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // The member list: `None` = automatic (shown when the window is wide
     // enough, see `members_visible`), `Some` = the header toggle's choice.
     let members_pref: Signal<Option<bool>> = signal(None);
+    let group_members_pref: Signal<Option<bool>> = signal(None);
     let msg_menu: Signal<Option<MessageKey>> = signal(None);
     // The live sidebar header's server dropdown.
     let server_menu_open: Signal<bool> = signal(false);
@@ -814,6 +815,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
         search_results: search_results.clone(),
         server_in_front: memo(move || active_live_server.get().filter(|_| !live_dm_mode.get())),
         members_pref: members_pref.clone(),
+        group_members_pref,
         msg_menu: msg_menu.clone(),
         revealed_blocked: revealed_blocked.clone(),
         user_profile: user_profile.clone(),

@@ -13,8 +13,9 @@
 //!   Overlays with their own backdrop (the reaction picker, the profile card)
 //!   close themselves on an outside press.
 //! - **Escape** closes the open popup, or else the open dialog or settings
-//!   screen, or else the field that changes a message. A field that has a use
-//!   for it says so ([`escape_used`]), and then it closes none of these.
+//!   screen, or else the members where they cover the chat, or else the field
+//!   that changes a message. A field that has a use for it says so
+//!   ([`escape_used`]), and then it closes none of these.
 //!
 //! A message's "⋯" menu is per row, so which row's menu is open lives in one
 //! shared signal ([`msg_menu`]) and each row gets a [`MenuHandle`] onto it.
@@ -186,6 +187,28 @@ pub(super) fn leave_place(s: &ShellState) {
     close(&about_place(s));
 }
 
+/// The list of members, while it covers the chat it belongs to.
+fn members(s: &ShellState) -> Entry {
+    let ShellState { group_members_pref, live_dm_mode, live_dms, members_pref, on_screen, .. } = s.clone();
+    // Of the direct conversations only a group has one.
+    let is_group = move |open: i64| live_dms.with(|all| all.iter().any(|dm| dm.channel_id == open && dm.is_group));
+    let pref = move || {
+        if live_dm_mode.get() {
+            on_screen.get().is_some_and(is_group).then_some(group_members_pref)
+        } else {
+            Some(members_pref)
+        }
+    };
+    entry(
+        move || mobile::members_overlay() && pref().is_some_and(members_visible),
+        move || {
+            if let Some(pref) = pref() {
+                pref.set(None);
+            }
+        },
+    )
+}
+
 /// The field that changes a message, while that message's channel is on the
 /// screen.
 fn message_editor(s: &ShellState) -> Entry {
@@ -198,13 +221,14 @@ fn message_editor(s: &ShellState) -> Entry {
 }
 
 /// The ONE list Escape and Android's Back share: every popup, then every
-/// dialog, more-specific popup first, then the field that changes a message.
+/// dialog, more-specific popup first, then the members where they cover the
+/// chat, then the field that changes a message.
 /// Each closes the first entry whose `open` is true. Built from the shell state
 /// so both callers close the same set in the same order.
 pub(super) fn entries(s: &ShellState) -> Rc<Vec<Entry>> {
     let popups = popups(s);
     let dialogs = dialogs(s);
-    Rc::new(popups.iter().chain(dialogs.iter()).cloned().chain([message_editor(s)]).collect())
+    Rc::new(popups.iter().chain(dialogs.iter()).cloned().chain([members(s), message_editor(s)]).collect())
 }
 
 /// A row's menu goes with the row: somebody may delete the channel, or the

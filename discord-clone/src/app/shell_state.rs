@@ -122,7 +122,10 @@ pub(super) struct ShellState {
     /// The server in front of the user, `None` while the direct messages are.
     pub(super) server_in_front: Memo<Option<i64>>,
     pub(super) msg_menu: Signal<Option<MessageKey>>,
+    /// Whether the members of the server show, and the people of a group
+    /// conversation (see `members_visible`).
     pub(super) members_pref: Signal<Option<bool>>,
+    pub(super) group_members_pref: Signal<Option<bool>>,
 }
 
 /// Open server `sid` at its channel `land_on`, or where the user left it, or at its first text channel. Its channels,
