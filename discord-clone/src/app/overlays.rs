@@ -1,6 +1,7 @@
 //! `app_shell` section, split out of `app.rs`. Reads the shared state
 //! through `ShellState`; returns the elements the final layout places.
 
+use crate::friends_view::{Friends, FriendsPage};
 use crate::text_button::{ButtonKind, ButtonSize, TextButton};
 use crate::theme;
 use super::*;
@@ -15,7 +16,7 @@ pub(super) struct OverlaysParts {
 
 pub(super) fn build(s: &ShellState) -> OverlaysParts {
     let ShellState { active_live_server, authed, blocked_users,
-        friends_add_error, friends_add_username, friends_entry, friends_open, friends_snap, friends_tab, gateway, live_dm_active, live_dm_messages, live_dm_mode, live_dm_revision, live_dms, live_invite_code, live_invite_error, live_invite_mode, live_members, live_presence, live_presence_rev, live_revision, notif_level, notif_mode, on_dm_message, profile_mode, shortcuts_mode, .. } = s.clone();
+        friends_entry, friends_open, friends_snap, friends_tab, gateway, live_dm_active, live_dm_messages, live_dm_mode, live_dm_revision, live_dms, live_invite_code, live_invite_error, live_invite_mode, live_members, live_presence, live_presence_rev, live_revision, notif_level, notif_mode, on_dm_message, profile_mode, shortcuts_mode, user_popup, user_profile, .. } = s.clone();
 
     // The DM screen's left column ends with the same profile bar the server
     // sidebar shows (Discord convention). Built here because `user_panel`
@@ -142,22 +143,29 @@ pub(super) fn build(s: &ShellState) -> OverlaysParts {
     // + `live_dm_revision`) are owned in `app_shell` scope, so the open
     // conversation and its fetched history survive a close/re-open. A "Done"
     // pill in the header flips `live_dm_mode` back off to close it.
-    // Friends panel (live): the factory the live DM screen's main area calls
-    // while `friends_open` is on (`Element` is not `Clone`, hence a factory —
-    // all state is signals owned in app_shell scope, so a rebuild is cheap and
-    // state-stable). Reads the app_shell live-presence map for the Online tab.
-    let live_presence_rc = live_presence.clone();
-    let friends_panel = Rc::new(
-        move || crate::friends_view::friends_screen(
-            friends_snap.clone(),
-            friends_tab.clone(),
-            friends_add_username.clone(),
-            friends_add_error.clone(),
-            live_presence_rc.clone(),
-            live_presence_rev.clone(),
-            on_dm_message.clone(),
-        ),
-    );
+    // The friends page: a factory (`Element` is not `Clone`) the DM screen's
+    // main area calls while `friends_open` is on.
+    let popup = user_popups::UserPopupCtx {
+        popup: user_popup,
+        profile: user_profile,
+        server: active_live_server,
+        blocked: blocked_users,
+        live_rev: live_revision,
+    };
+    let friends = Friends {
+        rows: friends_snap,
+        tab: friends_tab,
+        presence: Rc::new(move |user_id| {
+            live_presence_rev.get();
+            live_presence.borrow().get(&user_id).cloned().unwrap_or_else(|| "offline".to_string())
+        }),
+        on_message: on_dm_message,
+        on_person: Rc::new(move |user_id, x, y, menu| popup.open(user_id, x, y, menu)),
+    };
+    let friends_panel = Rc::new(move || {
+        let page = friends.clone();
+        ui! { FriendsPage(page = page) }
+    });
     let live_dm_el = crate::live_dm_view::live_dm_screen(
         live_dms,
         live_dm_active,

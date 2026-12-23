@@ -530,7 +530,7 @@ fn live_dm_row(
 
 /// Whether `ev` is the press that opens a context menu: a secondary press
 /// only ever delivers `Began`.
-fn is_user_menu_press(ev: &TouchEvent) -> bool {
+pub(crate) fn is_user_menu_press(ev: &TouchEvent) -> bool {
     ev.phase == TouchPhase::Began && runtime_shared::touch::pointer_button().opens_context_menu()
 }
 

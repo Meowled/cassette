@@ -531,6 +531,14 @@ stylesheet! {
             off(_t) {}
             on(_t) { background: col(theme::BG_SELECTED) }
         }
+        variant shape {
+            #[default]
+            square(_t) {}
+            round(_t) {
+                border_radius: 18.0,
+                background: col(theme::BG_SECONDARY),
+            }
+        }
         state hovered(_t) {
             background: col(theme::BG_SELECTED),
         }
@@ -1612,6 +1620,434 @@ stylesheet! {
         base(_t) {
             font_size: CHOICE_ABOUT_PX,
             color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
+/// The bar over the friends page, as tall as a channel's.
+const PAGE_BAR_H: f32 = 48.0;
+const PAGE_BAR_PAD: f32 = 16.0;
+const PAGE_BAR_GAP: f32 = 12.0;
+const PAGE_BAR_WRAP_GAP: f32 = 8.0;
+const PAGE_TITLE_PX: f32 = 16.0;
+const TAB_PAD_X: f32 = 10.0;
+const TAB_PX: f32 = 15.0;
+/// The room left and right of the list.
+const LIST_EDGE: f32 = 20.0;
+const LIST_GAP: f32 = 16.0;
+const LIST_HEADING_PX: f32 = 12.0;
+const LINE_PAD_X: f32 = 10.0;
+const LINE_GAP: f32 = 12.0;
+const LINE_NAME_PX: f32 = 15.0;
+const LINE_SMALL_PX: f32 = 13.0;
+const FACE_PX: f32 = 32.0;
+
+stylesheet! {
+    pub FriendsPane<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_direction: FlexDirection::Column,
+            overflow: Overflow::Hidden,
+            background: col(theme::BG_PRIMARY),
+        }
+    }
+}
+
+stylesheet! {
+    /// The tabs go under the title where the page is too narrow for both.
+    pub FriendsBar<()> {
+        base(_t) {
+            min_height: PAGE_BAR_H,
+            flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            column_gap: PAGE_BAR_GAP,
+            row_gap: PAGE_BAR_WRAP_GAP,
+            padding_horizontal: PAGE_BAR_PAD,
+            padding_vertical: PAGE_BAR_WRAP_GAP,
+            border_bottom_width: 1.0,
+            border_bottom_color: col(theme::BG_TERTIARY),
+        }
+    }
+}
+
+stylesheet! {
+    pub FriendsTitle<()> {
+        base(_t) {
+            font_size: PAGE_TITLE_PX,
+            font_weight: FontWeight::SemiBold,
+            color: col(theme::TEXT_STRONG),
+        }
+    }
+}
+
+stylesheet! {
+    pub FriendsDivider<()> {
+        base(_t) {
+            width: 1.0,
+            height: 24.0,
+            background: col(theme::DIVIDER),
+        }
+    }
+}
+
+stylesheet! {
+    /// One tab of the friends page.
+    pub FriendsTabBox<()> {
+        base(_t) {
+            height: 28.0,
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            gap: 6.0,
+            padding_horizontal: TAB_PAD_X,
+            border_radius: 4.0,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        variant fill {
+            #[default]
+            rest(_t) {}
+            lit(_t) { background: col(theme::BG_HOVER) }
+            open(_t) { background: col(theme::BG_SELECTED) }
+            add(_t) { background: col(theme::SUCCESS_STRONG) }
+            add_lit(_t) { background: col(theme::SUCCESS_STRONG), opacity: 0.88 }
+        }
+        transitions {
+            background: 120ms EaseOut,
+            opacity: 120ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    pub FriendsTabText<()> {
+        base(_t) {
+            font_size: TAB_PX,
+            font_weight: FontWeight::Medium,
+            color: col(theme::INTERACTIVE),
+        }
+        variant tone {
+            #[default]
+            rest(_t) {}
+            bright(_t) { color: col(theme::TEXT_STRONG) }
+            green(_t) { color: col(theme::SUCCESS) }
+            on_fill(_t) { color: col(theme::TEXT_ON_ACCENT) }
+        }
+    }
+}
+
+stylesheet! {
+    pub FriendsBody<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            min_height: 0.0,
+            flex_direction: FlexDirection::Column,
+            overflow: Overflow::Hidden,
+            padding_top: LIST_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    pub FriendsSearch<()> {
+        base(_t) {
+            height: 36.0,
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            gap: 8.0,
+            margin_horizontal: LIST_EDGE + LINE_PAD_X,
+            padding_horizontal: LINE_PAD_X,
+            border_radius: 4.0,
+            background: col(theme::BG_TERTIARY),
+        }
+    }
+}
+
+stylesheet! {
+    pub FriendsListBox<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            min_height: 0.0,
+            flex_direction: FlexDirection::Column,
+        }
+    }
+}
+
+stylesheet! {
+    pub FriendsHeading<()> {
+        base(_t) {
+            flex_shrink: 0.0,
+            margin_top: LIST_GAP,
+            margin_bottom: 8.0,
+            margin_horizontal: LIST_EDGE + LINE_PAD_X,
+            font_size: LIST_HEADING_PX,
+            font_weight: FontWeight::SemiBold,
+            text_transform: TextTransform::Uppercase,
+            color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
+stylesheet! {
+    pub FriendsScroll<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            min_height: 0.0,
+            padding_horizontal: LIST_EDGE,
+            padding_bottom: LIST_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    /// In place of a list with nobody in it.
+    pub FriendsHint<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            gap: LINE_GAP,
+            padding: LIST_EDGE,
+        }
+    }
+}
+
+stylesheet! {
+    pub FriendsHintText<()> {
+        base(_t) {
+            font_size: LINE_NAME_PX,
+            text_align: TextAlign::Center,
+            color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
+stylesheet! {
+    /// The line over each row of the friends page.
+    pub FriendRule<()> {
+        base(_t) {
+            height: 1.0,
+            margin_horizontal: LINE_PAD_X,
+            background: col(theme::DIVIDER),
+        }
+    }
+}
+
+stylesheet! {
+    pub FriendLineBox<()> {
+        base(_t) {
+            height: 58.0,
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: LINE_GAP,
+            padding_horizontal: LINE_PAD_X,
+            border_radius: 8.0,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        state hovered(_t) {
+            background: col(theme::BG_HOVER),
+        }
+    }
+}
+
+stylesheet! {
+    pub FriendFace<()> {
+        base(_t) {
+            position: Position::Relative,
+            width: FACE_PX,
+            height: FACE_PX,
+            flex_shrink: 0.0,
+        }
+    }
+}
+
+stylesheet! {
+    pub FriendTexts<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            flex_grow: 1.0,
+            flex_basis: 0.0,
+            min_width: 0.0,
+        }
+    }
+}
+
+stylesheet! {
+    pub FriendNameLine<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: 6.0,
+        }
+    }
+}
+
+stylesheet! {
+    pub FriendName<()> {
+        base(_t) {
+            flex_shrink: 1.0,
+            min_width: 0.0,
+            max_lines: 1u32,
+            font_size: LINE_NAME_PX,
+            font_weight: FontWeight::SemiBold,
+            color: col(theme::TEXT_STRONG),
+        }
+    }
+}
+
+stylesheet! {
+    pub FriendHandle<()> {
+        base(_t) {
+            flex_shrink: 0.0,
+            font_size: LINE_SMALL_PX,
+            color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
+stylesheet! {
+    pub FriendStatus<()> {
+        base(_t) {
+            max_lines: 1u32,
+            font_size: LINE_SMALL_PX,
+            color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
+stylesheet! {
+    /// The buttons at the end of a row, faint while the last press is on its
+    /// way.
+    pub RowActions<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            gap: 10.0,
+        }
+        variant ready {
+            #[default]
+            on(_t) {}
+            off(_t) { opacity: 0.5 }
+        }
+    }
+}
+
+const ENTRY_GAP: f32 = 12.0;
+
+stylesheet! {
+    /// The "Friends" row over the conversations.
+    pub FriendsEntryBox<()> {
+        base(_t) {
+            height: 42.0,
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            gap: ENTRY_GAP,
+            margin_horizontal: 8.0,
+            margin_bottom: 6.0,
+            padding_horizontal: ENTRY_GAP,
+            border_radius: 6.0,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        variant fill {
+            #[default]
+            rest(_t) {}
+            lit(_t) { background: col(theme::BG_HOVER) }
+            open(_t) { background: col(theme::BG_SELECTED) }
+        }
+        transitions {
+            background: 120ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    pub FriendsEntryText<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            font_size: LINE_NAME_PX,
+            font_weight: FontWeight::Medium,
+            color: col(theme::TEXT_MUTED),
+        }
+        variant tone {
+            #[default]
+            rest(_t) {}
+            bright(_t) { color: col(theme::TEXT_STRONG) }
+        }
+    }
+}
+
+stylesheet! {
+    pub AddFriendForm<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            gap: 8.0,
+            padding: LIST_EDGE + LINE_PAD_X,
+        }
+    }
+}
+
+stylesheet! {
+    pub AddFriendTitle<()> {
+        base(_t) {
+            font_size: PAGE_TITLE_PX,
+            font_weight: FontWeight::Bold,
+            text_transform: TextTransform::Uppercase,
+            color: col(theme::TEXT_STRONG),
+        }
+    }
+}
+
+stylesheet! {
+    /// What the form says, and what came of the last request.
+    pub AddFriendLine<()> {
+        base(_t) {
+            font_size: ADD_LINE_PX,
+            color: col(theme::TEXT_MUTED),
+        }
+        variant tone {
+            #[default]
+            plain(_t) {}
+            good(_t) { color: col(theme::SUCCESS) }
+            bad(_t) { color: col(theme::DANGER) }
+        }
+    }
+}
+
+const ADD_LINE_PX: f32 = 14.0;
+
+stylesheet! {
+    /// The field with its button in it. Its edge says how the last request
+    /// went.
+    pub AddFriendBox<()> {
+        base(_t) {
+            min_height: 48.0,
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: LINE_PAD_X,
+            margin_top: 8.0,
+            padding_left: LINE_GAP,
+            padding_right: LINE_PAD_X,
+            border_width: 1.0,
+            border_color: col(theme::BG_TERTIARY),
+            border_radius: 8.0,
+            background: col(theme::BG_TERTIARY),
+        }
+        variant mood {
+            #[default]
+            plain(_t) {}
+            good(_t) { border_color: col(theme::SUCCESS) }
+            bad(_t) { border_color: col(theme::DANGER) }
+        }
+        transitions {
+            border_color: 120ms EaseOut,
         }
     }
 }

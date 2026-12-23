@@ -10,7 +10,7 @@ use runtime_core::accessibility::AccessibilityTraits;
 use runtime_core::primitives::portal::ElementSide;
 use runtime_core::{component, icon, pressable, rx, signal, ui, Element, IconData, IntoElement};
 
-use crate::styles::{IconButtonBox, IconButtonBoxOpen, IconButtonBoxSize, IconDrawing};
+use crate::styles::{IconButtonBox, IconButtonBoxOpen, IconButtonBoxShape, IconButtonBoxSize, IconDrawing};
 use crate::theme;
 use crate::tooltip::Tooltip;
 
@@ -68,7 +68,9 @@ fn icon_px(size: IconButtonSize) -> f32 {
 /// A button that switches something on and off passes `active`, live. While it
 /// is on the button takes `active_label`, `active_glyph` (a line icon in place
 /// of a line icon) and `active_tint`.
-/// `children` are drawn over the icon (a count badge).
+/// `children` are drawn over the icon (a count badge). A `round` button is a
+/// filled disc, for the end of a list row. `lit` is the icon's colour under
+/// the pointer.
 #[component]
 pub fn IconButton(
     #[prop(static)] test_id: &'static str,
@@ -81,6 +83,8 @@ pub fn IconButton(
     #[prop(static, default = theme::TEXT_STRONG)] active_tint: &'static str,
     /// The button's own menu is open: it stays filled and shows no tooltip.
     open: bool,
+    #[prop(static)] round: bool,
+    #[prop(static, default = theme::TEXT_STRONG)] lit: &'static str,
     #[prop(default = IconButtonSize::Medium)] size: IconButtonSize,
     #[prop(static, default = ElementSide::Above)] side: ElementSide,
     children: Vec<Element>,
@@ -108,7 +112,7 @@ pub fn IconButton(
             theme::live(if active.get() {
                 active_tint
             } else if hovered.get() {
-                theme::TEXT_STRONG
+                lit
             } else {
                 theme::INTERACTIVE
             })
@@ -125,6 +129,7 @@ pub fn IconButton(
         }
         Glyph::Drawing(paint) => ui! { image(src = move || paint(tint().0), alt = "", style = IconDrawing()) },
     };
+    let shape = if round { IconButtonBoxShape::Round } else { IconButtonBoxShape::Square };
     let mut content = vec![glyph_el];
     content.extend(children);
     let mut button = pressable(content, move || {
@@ -137,7 +142,7 @@ pub fn IconButton(
             used.set(false);
         }
     })
-    .with_style(IconButtonBox().size(size).open(open.map(|o| if o { IconButtonBoxOpen::On } else { IconButtonBoxOpen::Off })))
+    .with_style(IconButtonBox().size(size).shape(shape).open(open.map(|o| if o { IconButtonBoxOpen::On } else { IconButtonBoxOpen::Off })))
     .test_id(test_id)
     .a11y_label(label);
     if switches {

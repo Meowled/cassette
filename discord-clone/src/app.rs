@@ -39,7 +39,7 @@ use runtime_core::{
     TextAlign, TextAreaHandle, TextTransform, Tokenized, TouchEvent, TouchPhase, TouchResponse, ViewHandle, memo,
     pan, signal, switch, ui, viewport_size, ObjectFit,
 };
-use runtime_core::icon;
+use runtime_core::{icon, rx};
 use runtime_core::primitives::overlay::BackdropMode;
 use runtime_core::primitives::portal::{AnchorTarget, ElementAlign, ElementSide};
 // The file-picker SDK (also a `profile_settings` dep): the composer's attach
@@ -61,6 +61,7 @@ use crate::data::Status;
 use crate::timeout_duration_picker::TimeoutDurationPicker;
 use crate::verified_badge::VerifiedBadge;
 use crate::connection_bar::ConnectionBar;
+use crate::friends_view::FriendsEntry;
 use crate::message_scroller::{Follow, MessageScroller};
 use crate::staged_files::StagedFile;
 use crate::toast::Toasts;
@@ -793,19 +794,9 @@ fn app_shell(authed: Signal<bool>) -> Element {
         Rc::new(RefCell::new(HashMap::new()));
     let live_presence_rev: Signal<u32> = signal(0);
 
-    // Friends panel (live): the panel snapshot of `list_friends`, flat + tagged
-    // (`0 = incoming / 1 = outgoing / 2 = accepted`) so the panel's `switch`
-    // can key on the whole vector. The ACTOR half of the server's sync path is
-    // in `friends_view` (each mutating RPC re-fetches and `set()`s this); the
-    // OTHER user's half is the `FriendChanged` gateway branch below, which
-    // re-fetches into the same signal — the snapshot IS the rebuild key. The
-    // tab selector (0 = Online, 1 = All, 2 = Pending, 3 = Add Friend) and the
-    // Add Friend draft + inline server error are owned here so a panel rebuild
-    // never drops the typed username.
+    // Friends and requests, and the open tab of the friends page.
     let friends_snap: Signal<Vec<crate::friends_view::FriendRow>> = signal(Vec::new());
-    let friends_tab: Signal<u8> = signal(1);
-    let friends_add_username: Signal<String> = signal(String::new());
-    let friends_add_error: Signal<String> = signal(String::new());
+    let friends_tab: Signal<crate::friends_view::FriendsTab> = signal(Default::default());
     // Whether the Friends panel is showing in the live-DM main area (the
     // "Friends" entry at the top of the live DM column toggles it; while
     // false the main area shows the selected DM conversation as before).
@@ -1065,65 +1056,18 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let live_dm_messages: Rc<RefCell<Vec<crate::live_dm_view::LiveDmMsg>>> =
         Rc::new(RefCell::new(Vec::new()));
     let live_dm_revision: Signal<u32> = signal(0);
-    // --- friends panel (live) ----------------------------------------------
-    // The "Friends" entry at the TOP of the live DM list column (see the
-    // `friends_entry` splice in `live_dm_view::live_dm_list`) + the panel
-    // itself (built once in app_shell scope; see `friends_panel` below its
-    // render site) + the `on_message` callback above. `friends_open` says
-    // which of the two the DM screen's main area shows. Both the entry and
-    // the panel are `Rc<dyn Fn() -> Element>` factories (`Element` is not
-    // `Clone`, and the panel is built anew each time it shows). The signals the
-    // factories touch are cloned into locals first (a `move` factory must own
-    // them; the clones share the same backing cells, so a `.set` from inside
-    // reaches the panes exactly as on the canonical names).
-    let friends_open_entry = friends_open.clone();
-    let friends_add_username_entry = friends_add_username.clone();
-    let friends_add_error_entry = friends_add_error.clone();
-    let friends_entry = Rc::new(move || {
-        let hovered = signal(false);
-        ui! {
-            view(
-                style = move || StyleRules {
-                    height: Some(px(40.0)),
-                    margin_left: Some(px(8.0)),
-                    margin_right: Some(px(8.0)),
-                    margin_bottom: Some(px(6.0)),
-                    padding_left: Some(px(10.0)),
-                    padding_right: Some(px(10.0)),
-                    align_items: Some(AlignItems::Center),
-                    flex_direction: Some(FlexDirection::Row),
-                    gap: Some(px(8.0)),
-                    background: Some(crate::style_helpers::selected_fill(friends_open_entry.get(), hovered.get())),
-                    ..rounded(8.0)
-                },
-                test_id = "friends-entry",
-            ) {
-                icon(USERS).color(|| theme::live(TEXT_MUTED)).size(18.0)
-                text(
-                    style = StyleRules {
-                        font_size: Some(px(14.0)),
-                        font_weight: Some(FontWeight::SemiBold),
-                        color: Some(col(TEXT)),
-                        ..Default::default()
-                    },
-                ) { "Friends".to_string() }
-            }
-            .on_hover(move |on| hovered.set(on))
-            .on_touch(move |ev| {
-                if ev.phase == TouchPhase::Ended {
-                    if !friends_open_entry.get() {
-                        // On open: reset the Add Friend draft + error (the same
-                        // per-open reset the join/create modals apply to their
-                        // fields).
-                        friends_add_username_entry.set(String::new());
-                        friends_add_error_entry.set(String::new());
-                    }
-                    friends_open_entry.set(true);
-                    mobile::show(mobile::Pane::Chat);
-                }
-                TouchResponse::CONSUMED
-            })
-        }
+    // The "Friends" row over the conversations. The page it opens takes the
+    // DM screen's main area while `friends_open` is on. A factory, because the
+    // DM list builds its own (`Element` is not `Clone`).
+    let friends_entry = Rc::new(move || ui! {
+        FriendsEntry(
+            open = friends_open,
+            requests = rx!(crate::friends_view::requests_in(&friends_snap.get())),
+            on_press = move || {
+                friends_open.set(true);
+                mobile::show(mobile::Pane::Chat);
+            },
+        )
     });
     // "Message" on the friends page and on a profile card: the conversation
     // with that person takes the main area.
@@ -1359,8 +1303,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         camera: camera.clone(),
         screen_share: screen_share.clone(),
         emoji_open: emoji_open.clone(),
-        friends_add_error: friends_add_error.clone(),
-        friends_add_username: friends_add_username.clone(),
         friends_entry: friends_entry.clone(),
         friends_open: friends_open.clone(),
         friends_snap: friends_snap.clone(),
