@@ -9,11 +9,11 @@
 use std::future::Future;
 use std::rc::Rc;
 
-use icons_lucide::{CHECK, ELLIPSIS_VERTICAL, MESSAGE_SQUARE, USERS, X};
+use icons_lucide::{CHECK, MESSAGE_SQUARE, USERS, X};
 use runtime_core::accessibility::{AccessibilityTraits, Role};
 use runtime_core::{
-    component, icon, memo, pressable, rx, signal, ui, Element, IntoElement, Memo, Ref, Signal, StyleRules, TouchPhase,
-    TouchResponse, ViewHandle,
+    component, icon, memo, pressable, rx, signal, ui, Element, IntoElement, Memo, Signal, StyleRules, TouchPhase,
+    TouchResponse,
 };
 
 use crate::avatar_chip::avatar_chip;
@@ -23,6 +23,7 @@ use crate::count_badge::CountBadge;
 use crate::hint::Hint;
 use crate::icon_button::{IconButton, IconButtonSize, Press};
 use crate::live_dm_view::is_user_menu_press;
+use crate::more_button::MoreButton;
 use crate::presence_dot::{presence_status_role, PresenceDot};
 use crate::search_field::SearchField;
 use crate::skeleton::{Skeleton, SkeletonKind};
@@ -408,13 +409,7 @@ fn FriendLine(#[prop(required)] row: FriendRow, #[prop(required)] page: Friends)
         }],
         _ => {
             let (message, person) = (page.on_message.clone(), page.on_person.clone());
-            let more: Ref<ViewHandle> = Ref::new();
-            // Under the button, where the menu of a press would open.
-            let open_menu = move || {
-                if let Some(at) = more.with(|button| button.absolute_frame()).flatten() {
-                    person(id, at.x, at.y + at.height + MENU_DROP, true);
-                }
-            };
+            let menu: Rc<dyn Fn(f32, f32)> = Rc::new(move |x, y| person(id, x, y, true));
             vec![
                 ui! {
                     IconButton(
@@ -426,19 +421,7 @@ fn FriendLine(#[prop(required)] row: FriendRow, #[prop(required)] page: Friends)
                         on_press = move || message(id),
                     )
                 },
-                ui! {
-                    view {
-                        IconButton(
-                            test_id = "friends-more",
-                            label = "More",
-                            glyph = ELLIPSIS_VERTICAL,
-                            size = IconButtonSize::Touch,
-                            round = true,
-                            on_press = open_menu,
-                        )
-                    }
-                    .bind(more)
-                },
+                ui! { MoreButton(test_id = "friends-more", open = menu) },
             ]
         }
     };
@@ -481,10 +464,6 @@ fn FriendLine(#[prop(required)] row: FriendRow, #[prop(required)] page: Friends)
         }
     }
 }
-
-/// How far under the "More" button its menu is asked for, which leaves a small
-/// gap: a menu opens a little above the place it is asked for.
-const MENU_DROP: f32 = 20.0;
 
 /// What came of the last request.
 #[derive(Clone, Debug, Default, PartialEq)]

@@ -79,7 +79,6 @@ on this server" sentence · **missing** = idea-chat has no route/frame for it
 | method | route | notes |
 |---|---|---|
 | list_members (live roster) | — **state** | `Space.members` × `User` rows × presence map; `MemberJoined`/`MemberLeft`/`SpaceUpserted` events keep it fresh; presence doubles as socket lifecycle (first socket online, last close offline) |
-| add_member | — **missing** (as a direct verb) | joining is invite redemption, which joins the caller, not a named person; the invite flow covers the user journey honestly |
 | remove_member | `remove_member` | |
 | ban_member / timeout_member | — **missing** | no moderation state (Q6) |
 | presence | `set_status` (API) + `PresenceChanged` (live) | chat-model `Presence` is Online/Idle/Busy/Offline — **wire-doc fix**: the study said no DND/Invisible; pinned rev has `Busy` = do-not-disturb, so dnd rides it; invisible rides offline (policy note in live.rs) |

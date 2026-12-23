@@ -768,12 +768,16 @@ fn app_shell(authed: Signal<bool>) -> Element {
             },
         )
     });
+    // The settings of the server in front, full-screen (`ServerSettingsPanel`).
+    let ss_open: Signal<bool> = signal(false);
     // "Message" on the friends page and on a profile card: the conversation
-    // with that person takes the main area.
+    // with that person takes the main area. The card may be one of a member in
+    // the server's settings.
     let on_dm_message: Rc<dyn Fn(i64)> = {
         let msgs = live_dm_messages.clone();
         Rc::new(move |user_id| {
             let show = move || {
+                ss_open.set(false);
                 friends_open.set(false);
                 live_dm_mode.set(true);
             };
@@ -835,21 +839,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let invite_expiry: Signal<usize> = signal(0);
     let invite_created: Signal<Option<discord_server::invites::Invite>> = signal(None);
     let invite_err: Signal<String> = signal(String::new());
-    // --- Live Server Settings ------------------------------------------------
-    // LIVE mode only: the gear in the live sidebar's header opens this full-screen
-    // overlay. `server_id` is `active_live_server` (read at submit time, `None`
-    // outside live mode = a no-op, the same inert-outside-live idiom as the
-    // channel-management modals above). `new_owner_id` and `add_member_user_id`
-    // are the inputs of the members section; `busy`/`error` are the RPC state.
-    // The panel shows only the sections the user's permissions allow; the
-    // backend enforces them.
-    let ss_open: Signal<bool> = signal(false);
-    let ss_owner: Signal<String> = signal(String::new());
-    // Add-member section input: the numeric user id. Seeded on open, below,
-    // like `ss_owner`.
-    let ss_add_user_id: Signal<String> = signal(String::new());
-    let ss_busy: Signal<bool> = signal(false);
-    let ss_err: Signal<String> = signal(String::new());
 
     // --- "Create a Server" reactive plumbing -------------------------------
     // `create_open` gates the overlay; `create_name` is the typed name, and
@@ -1006,11 +995,7 @@ fn app_shell(authed: Signal<bool>) -> Element {
         reply_target: reply_target.clone(),
         shortcuts_mode: shortcuts_mode.clone(),
         sidebar_width: sidebar_width.clone(),
-        ss_add_user_id: ss_add_user_id.clone(),
-        ss_busy: ss_busy.clone(),
-        ss_err: ss_err.clone(),
         ss_open: ss_open.clone(),
-        ss_owner: ss_owner.clone(),
         user_status: user_status.clone(),
         status_menu,
     };

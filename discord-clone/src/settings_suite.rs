@@ -33,6 +33,7 @@ use crate::icon_button::{IconButton, IconButtonSize, Press};
 use crate::style_helpers::{col, pct, px, rounded, section_label};
 use crate::styles::{
     ChoiceLines, NavLine, NavLineFill, NavLineTall, NavName, NavNameTone, SelectBox, SelectText, SettingsPage,
+    SettingsPaneBox, SettingsTitle,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -331,16 +332,9 @@ pub fn UserSettings(
                 6 => voice_tab(),
                 _ => crate::keyboard_shortcuts_overlay::shortcuts_list(),
             };
-            let title = SECTIONS.get(*tab).map(|(_, l)| *l).unwrap_or_default().to_string();
+            let title = SECTIONS.get(*tab).map(|(_, l)| *l).unwrap_or_default();
             ui! {
-                view(style = StyleRules { flex_direction: Some(FlexDirection::Column), ..Default::default() }) {
-                    text(style = StyleRules {
-                        font_size: Some(px(20.0)),
-                        font_weight: Some(runtime_core::FontWeight::SemiBold),
-                        color: Some(col(theme::TEXT_STRONG)),
-                        margin_bottom: Some(px(20.0)),
-                        ..Default::default()
-                    }) { title }
+                SettingsPane(title = title) {
                     { body }
                 }
             }
@@ -517,6 +511,9 @@ pub(crate) fn settings_layout(nav: Vec<Element>, panel: Element, close: Option<R
                     flex_grow: Some(runtime_core::Tokenized::Literal(if hidden { 0.0 } else { 1.0 })),
                     flex_shrink: Some(runtime_core::Tokenized::Literal(1.0)),
                     flex_basis: (!hidden).then(|| px(if crate::app::mobile::is_phone() { 0.0 } else { 800.0 })),
+                    // Without it a page is at least as wide as its longest
+                    // text of one line, on a phone wider than the window.
+                    min_width: Some(px(0.0)),
                     flex_direction: Some(FlexDirection::Row),
                     background: Some(col(theme::BG_PRIMARY)),
                     ..Default::default()
@@ -598,6 +595,17 @@ pub(crate) fn open_section(section: Signal<usize>, index: usize) {
     section.set(index);
     to_top();
     crate::app::mobile::show_settings_nav(false);
+}
+
+/// The page of a section, under the section's name.
+#[component]
+pub(crate) fn SettingsPane(#[prop(static)] title: &'static str, children: Vec<Element>) -> Element {
+    ui! {
+        view(style = SettingsPaneBox()) {
+            text(style = SettingsTitle()) { title }
+            { children }
+        }
+    }
 }
 
 /// One line of the sidebar: a section, lit while it is the `chosen` one, or

@@ -398,9 +398,9 @@ mod tests {
         // 256 KiB is the emoji cap; one byte over earns the text before any
         // slot is PUT, and an ordinary attachment purpose has no cap here.
         assert_eq!(model::Purpose::Emoji.size_refusal(256 * 1024), None);
-        let refusal = model::Purpose::Emoji.size_refusal(256 * 1024 + 1);
-        assert_eq!(crate::errors::friendly(&refusal.unwrap_or(model::not_supported())), "Files can be up to 256 KiB.");
-        assert_eq!(crate::errors::friendly(&model::Purpose::Message.size_refusal(9 * 1024 * 1024).unwrap_or(model::not_supported())), "not supported on this server");
+        let refusal = model::Purpose::Emoji.size_refusal(256 * 1024 + 1).expect("one byte over is refused");
+        assert_eq!(crate::errors::friendly(&refusal), "Files can be up to 256 KiB.");
+        assert_eq!(model::Purpose::Message.size_refusal(9 * 1024 * 1024), None);
     }
 
     fn sticker(n: u128, upload: u128, name: &str, description: &str) -> SpaceSticker {
@@ -519,8 +519,8 @@ mod tests {
         // 512 KiB is the sticker cap: one byte over earns the text, the cap
         // itself passes, and the emoji cap stays the smaller one.
         assert_eq!(model::Purpose::Sticker.size_refusal(512 * 1024), None);
-        let refusal = model::Purpose::Sticker.size_refusal(512 * 1024 + 1);
-        assert_eq!(crate::errors::friendly(&refusal.unwrap_or(model::not_supported())), "Files can be up to 512 KiB.");
+        let refusal = model::Purpose::Sticker.size_refusal(512 * 1024 + 1).expect("one byte over is refused");
+        assert_eq!(crate::errors::friendly(&refusal), "Files can be up to 512 KiB.");
         assert_eq!(model::Purpose::Emoji.size_refusal(512 * 1024) != None, true);
     }
 }

@@ -67,6 +67,7 @@ mod theme_import;
 mod profile_settings;
 mod picture_part;
 mod overview_settings;
+mod members_settings;
 mod profile_effects;
 mod picture_size;
 mod backend;
@@ -124,6 +125,10 @@ mod message_scroller;
 mod staged_files;
 #[path = "components/missing_messages.rs"]
 mod missing_messages;
+#[path = "components/more_button.rs"]
+mod more_button;
+#[path = "components/role_chip.rs"]
+mod role_chip;
 #[path = "components/skeleton.rs"]
 mod skeleton;
 #[path = "components/hint.rs"]

@@ -163,11 +163,6 @@ fn reason_text(why: &str, detail: &serde_json::Value) -> String {
     }
 }
 
-/// The `not_supported` refusal every RWND-only surface answers.
-pub(crate) fn not_supported() -> ServerError {
-    ServerError::failed("not supported on this server")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -114,8 +114,9 @@ fn dialogs(s: &ShellState) -> Rc<Vec<Entry>> {
         notif_mode, profile_mode, rc_open, share_dialog_open, share_viewer_open, shortcuts_mode, ss_open, ..
     } = s.clone();
     Rc::new(vec![
-        // It is asked over any of the others.
+        // These two are asked over any of the others.
         opt(crate::confirm::open_signal()),
+        opt(crate::moderation::open_signal()),
         // The crop dialog's close also releases its object URL.
         Entry {
             open: Rc::new(|| crate::avatar_crop::open_signal().get().is_some()),
@@ -136,7 +137,6 @@ fn dialogs(s: &ShellState) -> Rc<Vec<Entry>> {
         flag(notif_mode),
         opt(crate::channel_permissions::open_signal()),
         opt(crate::notif_menu::open_signal()),
-        opt(crate::moderation::open_signal()),
     ])
 }
 

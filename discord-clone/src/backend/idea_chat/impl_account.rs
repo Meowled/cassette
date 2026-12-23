@@ -526,6 +526,5 @@ mod tests {
             Err(e) => panic!("bad fixture: {e:?}"),
             Ok(body) => assert_eq!(crate::errors::friendly(&model::decode_error(body.clone())), "Those aren't our records. Try signing up?"),
         }
-        assert_eq!(crate::errors::friendly(&model::not_supported()), "not supported on this server");
     }
 }

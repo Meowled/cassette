@@ -110,11 +110,8 @@ pub(super) struct ShellState {
     pub(super) reply_target: Signal<Option<i64>>,
     pub(super) shortcuts_mode: Signal<bool>,
     pub(super) sidebar_width: Signal<f32>,
-    pub(super) ss_add_user_id: Signal<String>,
-    pub(super) ss_busy: Signal<bool>,
-    pub(super) ss_err: Signal<String>,
+    /// The settings of the server in front are open.
     pub(super) ss_open: Signal<bool>,
-    pub(super) ss_owner: Signal<String>,
     pub(super) user_status: Signal<Status>,
     pub(super) status_menu: Signal<bool>,
 

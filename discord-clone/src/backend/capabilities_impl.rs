@@ -91,10 +91,11 @@ impl CapabilitiesApi for IdeaChatBackend {
             // IdeaChat.
             voice: VoiceProvider::IdeaChat,
             // Custom emoji (list/upload/rename/delete) and named roles
-            // (create/update/delete/assign/move) are implemented; only
-            // ThemesApi and the per-channel permission overwrites refuse
-            // (`not_supported`). StickersApi works over the `spaces` verbs
-            // and GifApi over the `gif_search` verb; invites exist
+            // (create/update/delete/assign/move) are implemented. Custom
+            // themes stay in the browser (`themes.rs`), and a channel has
+            // permission overwrites for roles only (`perms.rs`). StickersApi
+            // works over the `spaces` verbs and GifApi over the `gif_search`
+            // verb; invites exist
             // (`create_invite` / `invite_preview` + `join_space`), pins are
             // the `pin` / `unpin` / `pins` / `pin_count` verbs, and profile
             // effects work via `set_cosmetics`.

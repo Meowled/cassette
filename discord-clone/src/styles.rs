@@ -2478,6 +2478,26 @@ stylesheet! {
 }
 
 stylesheet! {
+    pub SettingsPaneBox<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+        }
+    }
+}
+
+stylesheet! {
+    /// The name of a section over its page.
+    pub SettingsTitle<()> {
+        base(_t) {
+            margin_bottom: 20.0,
+            font_size: 20.0,
+            font_weight: FontWeight::SemiBold,
+            color: col(theme::TEXT_STRONG),
+        }
+    }
+}
+
+stylesheet! {
     /// The title of a card with buttons at its right.
     pub SettingsCardHead<()> {
         base(_t) {
@@ -2990,13 +3010,16 @@ stylesheet! {
 }
 
 stylesheet! {
+    /// Somebody's row on the friends page, and among the members in the
+    /// settings of a server.
     pub FriendLineBox<()> {
         base(_t) {
-            height: 58.0,
+            min_height: 58.0,
             flex_direction: FlexDirection::Row,
             align_items: AlignItems::Center,
             gap: LINE_GAP,
             padding_horizontal: LINE_PAD_X,
+            padding_vertical: 8.0,
             border_radius: 8.0,
             cursor: Cursor::Pointer,
             user_select: UserSelect::None,
@@ -3086,6 +3109,80 @@ stylesheet! {
             #[default]
             on(_t) {}
             off(_t) { opacity: 0.5 }
+        }
+    }
+}
+
+/// What a member's names and their roles each need to stand side by side.
+const MEMBER_NAMES_MIN: f32 = 200.0;
+const MEMBER_ROLES_MIN: f32 = 200.0;
+
+stylesheet! {
+    /// What the settings of a server show of a member: who they are, and their
+    /// roles beside it, or under it where there is no room.
+    pub MemberParts<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
+            align_items: AlignItems::Center,
+            flex_grow: 1.0,
+            flex_basis: 0.0,
+            min_width: 0.0,
+            column_gap: LINE_GAP,
+            row_gap: 6.0,
+        }
+    }
+}
+
+stylesheet! {
+    pub MemberNames<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            flex_grow: 1.0,
+            flex_basis: MEMBER_NAMES_MIN,
+            min_width: 0.0,
+        }
+    }
+}
+
+stylesheet! {
+    pub MemberRoles<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
+            flex_grow: 1.0,
+            flex_basis: MEMBER_ROLES_MIN,
+            min_width: 0.0,
+            gap: 4.0,
+        }
+    }
+}
+
+stylesheet! {
+    /// A role that somebody holds.
+    pub RoleChipBox<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            max_width: Length::pct(100.0),
+            height: 22.0,
+            gap: 5.0,
+            padding_left: 6.0,
+            padding_right: 8.0,
+            border_radius: 4.0,
+            background: col(theme::BG_TERTIARY),
+        }
+    }
+}
+
+stylesheet! {
+    pub RoleChipName<()> {
+        base(_t) {
+            flex_shrink: 1.0,
+            min_width: 0.0,
+            max_lines: 1u32,
+            font_size: 12.0,
+            color: col(theme::TEXT_NORMAL),
         }
     }
 }

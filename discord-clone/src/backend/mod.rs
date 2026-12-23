@@ -279,11 +279,10 @@ pub trait SearchApi {
     async fn search_messages(server_id: i64, query: String, tz_offset_minutes: i64, offset: i64) -> Result<SearchResults, ServerError>;
 }
 
-/// A server's members: the roster, and adding, kicking, banning, timing out
-/// or re-adding a member.
+/// A server's members: the roster, and kicking, banning or timing out a
+/// member.
 pub trait MembersApi {
     async fn list_members(server_id: i64) -> Result<Vec<MemberInfo>, ServerError>;
-    async fn add_member(server_id: i64, user_id: i64) -> Result<MemberResult, ServerError>;
     async fn remove_member(server_id: i64, user_id: i64) -> Result<MemberResult, ServerError>;
     async fn ban_member(server_id: i64, user_id: i64, reason: Option<String>) -> Result<MemberResult, ServerError>;
     async fn timeout_member(server_id: i64, user_id: i64, duration_secs: i64) -> Result<MemberResult, ServerError>;
@@ -977,11 +976,6 @@ pub async fn search_messages(server_id: i64, query: String, tz_offset_minutes: i
 
 pub async fn list_members(server_id: i64) -> Result<Vec<MemberInfo>, String> {
     IdeaChatBackend::list_members(server_id).await
-        .map_err(|e| crate::errors::friendly(&e))
-}
-
-pub async fn add_member(server_id: i64, user_id: i64) -> Result<MemberResult, String> {
-    IdeaChatBackend::add_member(server_id, user_id).await
         .map_err(|e| crate::errors::friendly(&e))
 }
 

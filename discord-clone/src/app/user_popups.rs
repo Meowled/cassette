@@ -49,6 +49,8 @@ pub(crate) struct UserPopupCtx {
     conversation: Memo<Option<i64>>,
     blocked: Signal<Vec<crate::blocks::BlockedUser>>,
     live_rev: Signal<u32>,
+    /// The server's settings are open.
+    server_settings: Signal<bool>,
 }
 
 impl UserPopupCtx {
@@ -60,6 +62,7 @@ impl UserPopupCtx {
             conversation: s.on_screen,
             blocked: s.blocked_users,
             live_rev: s.live_revision,
+            server_settings: s.ss_open,
         }
     }
 
@@ -130,15 +133,6 @@ impl UserPopupCtx {
             TouchResponse::CONSUMED
         }
     }
-}
-
-/// "Oct 26, 2026" for an epoch-milliseconds instant, in local time.
-pub(super) fn short_date(ms: i64) -> String {
-    let (day, _, _) = local_day_clock(ms.div_euclid(1000));
-    let (y, mo, d) = civil_ymd_from_day(day);
-    let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-        [(mo - 1) as usize];
-    format!("{month} {d}, {y}")
 }
 
 /// The "Member since" line for the profile popover. A zero `created_at`
@@ -274,6 +268,7 @@ fn profile_card(
         ui! {
             TextButton(label = "Edit Profile", on_press = move || {
                 ctx.popup.set(None);
+                ctx.server_settings.set(false);
                 profile_mode.set(true);
             })
         }
@@ -544,6 +539,13 @@ fn user_menu(
                 items.push(None);
             }
             items.extend(acts);
+            // Giving the server away is offered in its settings only.
+            if ctx.server_settings.get() && crate::mentions::my_rank() == discord_server::permissions::Rank::Owner {
+                items.push(Some(("Transfer Ownership".to_string(), true, Rc::new(move || {
+                    close();
+                    crate::members_settings::ask_transfer(server_id, user_id, &shown);
+                }))));
+            }
         }
     }
     items.push(None);

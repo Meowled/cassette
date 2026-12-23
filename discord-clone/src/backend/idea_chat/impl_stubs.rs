@@ -237,12 +237,6 @@ mod tests {
     }
 
     #[test]
-    fn every_stubbed_area_answers_the_shared_refusal() {
-        let refusal = model::not_supported();
-        assert_eq!(crate::errors::friendly(&refusal), "not supported on this server");
-    }
-
-    #[test]
     fn a_scope_is_a_space_selector() {
         let scope = scope_of(uid(3));
         assert_eq!(scope == model::SearchScope::Space { id: uid(3) }, true);

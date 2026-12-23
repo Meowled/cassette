@@ -1,408 +1,135 @@
-//! `server_settings_panel` — the LIVE server's own settings overlay: its name
-//! and icon (`overview_settings`), its roles, emoji and stickers, adding a
-//! member by numeric user id, and transferring ownership to another member by
-//! numeric user id.
+//! `ServerSettingsPanel`: the settings of the server in front, full-screen like
+//! the user's own (`settings_suite::settings_layout`): the server's name over
+//! its sections at the left, and the page of the open section at the right.
 //!
-//! Full-screen like User Settings (`settings_suite::settings_layout`): the
-//! server's name over an Overview / Roles / Members sidebar on the left, the
-//! selected section on the right, and ✕ / Escape to close. `server_id` is read
-//! at submit time (`None` outside live mode = a no-op), so the panel is inert
-//! outside live mode.
-//!
-//! Permission model: the sidebar lists only the sections the user's
-//! permissions allow (Overview: Manage Server; Roles: Manage Roles; Members:
-//! Create Invite, with the owner-only transfer). The backend enforces every
-//! check; on a rejection the backend's own message is shown verbatim in the red
-//! `error` line. After a successful transfer the caller's `servers` list is
-//! re-fetched; after that or a successful add the roster (`members`) is
-//! re-fetched via `crate::backend::list_members`, so the new member's row
-//! appears.
-//!
-//! The section buttons are built *inside* the render closure (a pre-built
-//! `Element` moved into an `Fn` render closure is gone after the first
-//! rebuild, E0507). The owner gate is a build-time lookup of the signed-in
-//! user's own row in `live_members` (`role == "owner"`).
-use crate::theme;
+//! Only the sections that the user's permissions allow are listed. The backend
+//! checks every change again, and the pages show what it answers.
+
+use std::rc::Rc;
+
 use runtime_core::{
-    component, memo, rx, signal, ui, AlignItems, Element, FlexDirection, FontWeight,
-    Overflow, Position, Signal, StyleRules, TouchResponse,
+    component, effect, memo, rx, signal, ui, Element, Overflow, Position, Signal, StyleRules, TouchResponse,
 };
 
+use crate::backend::Permissions;
+use crate::members_settings::MembersPage;
+use crate::moderation::MemberInfo;
 use crate::overview_settings::OverviewPage;
 use crate::roles_settings::RolesPage;
-use crate::settings_suite::{nav_id, open_section, NavRow};
-use crate::style_helpers::{col, pct, px, section_label};
-use std::rc::Rc;
+use crate::servers::ServerSummary;
+use crate::settings_suite::{nav_heading, nav_id, open_section, settings_layout, NavRow, SettingsPane};
+use crate::style_helpers::{col, pct, px};
+use crate::theme;
 
 /// The sidebar's sections, in order (the `section` signal's index).
 const SECTIONS: [&str; 5] = ["Overview", "Roles", "Manage Members", "Emoji", "Stickers"];
 
 const SECTION_OVERVIEW: usize = 0;
 const SECTION_ROLES: usize = 1;
+const SECTION_MEMBERS: usize = 2;
 const SECTION_EMOJI: usize = 3;
-const SECTION_STICKERS: usize = 4;
 
-/// Whether the signed-in user may use section `i` (the owner may use all).
+/// Whether the signed-in user may use section `i` (the owner may use all). The
+/// members are there for whoever can do something about them.
 fn section_allowed(i: usize) -> bool {
-    use discord_server::permissions::Permissions as P;
-    match i {
-        SECTION_OVERVIEW => crate::mentions::can(P::MANAGE_SERVER),
-        SECTION_ROLES => crate::mentions::can(P::MANAGE_ROLES),
-        SECTION_EMOJI | SECTION_STICKERS => crate::mentions::can(P::MANAGE_EXPRESSIONS),
-        _ => crate::mentions::can(P::CREATE_INVITE),
-    }
+    use Permissions as P;
+    let any: &[Permissions] = match i {
+        SECTION_OVERVIEW => &[P::MANAGE_SERVER],
+        SECTION_ROLES => &[P::MANAGE_ROLES],
+        SECTION_MEMBERS => &[P::MANAGE_ROLES, P::KICK_MEMBERS, P::BAN_MEMBERS, P::MODERATE_MEMBERS],
+        _ => &[P::MANAGE_EXPRESSIONS],
+    };
+    any.iter().any(|&needed| crate::mentions::can(needed))
+}
+
+/// The sections the signed-in user may use.
+fn allowed_sections() -> impl Iterator<Item = usize> {
+    (0..SECTIONS.len()).filter(|&i| section_allowed(i))
 }
 
 /// Whether the signed-in user may use any section; the server menu offers
 /// "Server Settings" only then.
 pub(crate) fn any_section() -> bool {
-    (0..SECTIONS.len()).any(section_allowed)
+    allowed_sections().next().is_some()
 }
 
-/// The LIVE server-settings panel. `open` gates the overlay; `server_id` is
-/// the target (read at submit time, `None` = no-op); `new_owner_id` is the
-/// transfer section's input; `busy` is true while an RPC is in flight; `error`
-/// holds the backend's rejection message; `servers` is the caller's live server
-/// list; `members` is the active live server's roster, used to gate the
-/// owner-only transfer-ownership section and re-fetched after a successful add
-/// so the new member's row appears; `add_member_user_id` is the add-member
-/// section's input (a numeric user id).
+/// `open` closes it. `server_id` is the server in front, one of `servers`, and
+/// `members` are those who are in it.
 #[component]
 pub fn ServerSettingsPanel(
-    open: Signal<bool>,
-    server_id: Signal<Option<i64>>,
-    new_owner_id: Signal<String>,
-    busy: Signal<bool>,
-    error: Signal<String>,
-    servers: Signal<Vec<crate::servers::ServerSummary>>,
-    members: Signal<Vec<crate::moderation::MemberInfo>>,
-    add_member_user_id: Signal<String>,
+    #[prop(required)] open: Signal<bool>,
+    #[prop(required)] server_id: Signal<Option<i64>>,
+    #[prop(required)] servers: Signal<Vec<ServerSummary>>,
+    #[prop(required)] members: Signal<Vec<MemberInfo>>,
 ) -> Element {
-    let close = open;
-    let sid = server_id;
-    let owner = new_owner_id;
-    let b = busy;
-    let e = error;
-    let srv = servers;
-    let mbrs = members;
-    let add_uid = add_member_user_id;
     let section = signal(SECTION_OVERVIEW);
-
-    // --- Shared styles (one static pass) ------------------------------------
-    let label_style = section_label();
-    let input_style = StyleRules {
-        align_items: Some(AlignItems::Center),
-        ..crate::style_helpers::text_field_style()
-    };
-    let err_style = StyleRules {
-        font_size: Some(px(12.0)),
-        color: Some(col(theme::DANGER)),
-        margin_top: Some(px(10.0)),
-        ..Default::default()
-    };
-
-    // --- Handlers ------------------------------------------------------------
-    // Each is a `Copy` `move` closure (it captures only `Copy` `Signal`s), so a
-    // render-closure `.on_touch` can call it and the `async move` block gets its
-    // own copies — the exact shape of `delete_channel_modal.rs`'s `on_delete`.
-    // No client-side permission check: the backend decides and its message is
-    // surfaced verbatim in `error`.
-    let do_transfer = move || {
-        let Some(sid0) = sid.get() else {
-            return;
-        };
-        let raw = owner.get();
-        match raw.trim().parse::<i64>() {
-            Ok(new_owner_id) => {
-                e.set(String::new());
-                b.set(true);
-                let b2 = b;
-                let e2 = e;
-                let srv2 = srv;
-                let mbrs2 = mbrs;
-                // Shell state: the RPCs happen in the future and every write
-                // lands in the callback, anchored on the app shell.
-                runtime_core::spawn_then_in(
-                    &crate::app::shell_alive(),
-                    async move {
-                        let transferred = crate::backend::transfer_server_ownership(sid0, new_owner_id).await;
-                        if transferred.is_err() {
-                            return (transferred, None, None);
-                        }
-                        let servers = crate::backend::list_servers().await.ok();
-                        let members = crate::backend::list_members(sid0).await.ok();
-                        (transferred, servers, members)
-                    },
-                    move |(transferred, servers, members)| {
-                        match transferred {
-                            Ok(_) => {
-                                if let Some(list) = servers {
-                                    srv2.set(list);
-                                }
-                                // Ownership just changed, so re-pull the roster: the
-                                // owner-only gate on the transfer section reads the
-                                // caller's `role` from it, and it needs to flip off
-                                // for the (now former) owner without a server re-select.
-                                if let Some(members) = members {
-                                    crate::mentions::members_loaded(sid0, &members);
-                                    mbrs2.set(members);
-                                }
-                            }
-                            Err(msg) => e2.set(msg),
-                        }
-                        b2.set(false);
-                    },
-                );
-            }
-            Err(_) => {
-                e.set("Enter the new owner's numeric user id".to_string());
-            }
+    // Until another one is picked, and when the user loses the permission for
+    // it, the first section that they may use is open.
+    let shown = memo(move || {
+        let picked = section.get();
+        if section_allowed(picked) { picked } else { allowed_sections().next().unwrap_or(picked) }
+    });
+    // Whoever gave the server away may have none left.
+    effect!({
+        if crate::mentions::perms_known() && !any_section() {
+            open.set(false);
         }
-    };
-    // Add a member by numeric user id (as a plain member; roles are given
-    // from the Roles section or the profile card). Parses the user id, clears the error, fires the `add_member` RPC, and on
-    // success re-fetches the roster so the new member's row appears (the exact
-    // `list_members` refresh the `do_transfer` handler uses).
-    let do_add_member = move || {
-        let Some(sid0) = sid.get() else {
-            return;
-        };
-        let raw = add_uid.get();
-        match raw.trim().parse::<i64>() {
-            Ok(user_id) => {
-                e.set(String::new());
-                b.set(true);
-                let b2 = b;
-                let e2 = e;
-                let mbrs2 = mbrs;
-                // Shell state: the RPCs happen in the future and every write
-                // lands in the callback, anchored on the app shell.
-                runtime_core::spawn_then_in(
-                    &crate::app::shell_alive(),
-                    async move {
-                        let added = crate::backend::add_member(sid0, user_id).await.map(|_| ());
-                        let members = if added.is_ok() { crate::backend::list_members(sid0).await.ok() } else { None };
-                        (added, members)
-                    },
-                    move |(added, members)| {
-                        match added {
-                            Ok(()) => {
-                                // The roster changed (a new member row / a re-role),
-                                // so re-fetch it the same way `do_transfer` does —
-                                // the panel rebuilds off the `members` signal key.
-                                if let Some(members) = members {
-                                    crate::mentions::members_loaded(sid0, &members);
-                                    mbrs2.set(members);
-                                }
-                            }
-                            Err(msg) => e2.set(msg),
-                        }
-                        b2.set(false);
-                    },
-                );
-            }
-            Err(_) => {
-                e.set("Enter the new member's numeric user id".to_string());
-            }
-        }
-    };
-
-    // Owner-only gate on the transfer-ownership section: computed *inside* the
-    // render closure (below) so it re-evaluates on every rebuild — in
-    // particular after a successful transfer, when `do_transfer` re-pulls the
-    // roster and the `busy`/`error` key flips, so the section flips off for the
-    // (now former) owner without a server re-select. The signed-in user's own
-    // row in the active live server's roster is checked for `role == "owner"`;
-    // `CURRENT_USER_ID` is `0` when signed out, which can't match a real member
-    // id, so the section simply never appears. Everything else is left to the
-    // backend's real permission checks.
-
-    // --- Body: one switch keyed on `(busy, error)` ---------------------------
-    // Each section's button label flips to its busy verb while an RPC is in
-    // flight; the error key re-runs the closure when the backend's message
-    // lands. The buttons are built *inside* the render closure (a pre-built
-    // `Element` moved into an `Fn` render closure is gone after the first
-    // rebuild, E0507). `do_add_member`/`do_transfer` capture only `Copy`
-    // signals, so they're `Copy` + `Fn` and can be invoked here.
-    // Also rebuilt on open and on a server switch, so the owner check and the
-    // roles section see the current server.
-    let body = {
-    let render =
-        move |(tab, busy, err, _open, _sid, allowed): &(usize, bool, String, bool, Option<i64>, bool)| -> Element {
-            // A section the user can't use (say, the last one viewed in
-            // another server) gives way to the first one they can.
-            if !*allowed {
-                if let Some(first) = (0..SECTIONS.len()).find(|&i| section_allowed(i)) {
-                    runtime_core::after_ms_detached(0, move || section.set(first));
-                }
-            }
-            let self_id: i64 = crate::auth::CURRENT_USER_ID
-                .load(std::sync::atomic::Ordering::SeqCst);
-            let is_owner: bool = mbrs
-                .get()
-                .iter()
-                .any(|m| m.user_id == self_id && m.role == "owner");
-            let transfer_label = if *busy { "Transferring…" } else { "Transfer" };
-            let add_label = if *busy { "Adding…" } else { "Add member" };
-            let transfer_btn = ui! {
-                button(label = transfer_label.to_string(), on_click = do_transfer, test_id = "server-transfer-confirm", style = crate::styles::ButtonBox().kind(crate::styles::ButtonBoxKind::Primary))
-            };
-            let row_col = move || StyleRules {
-                flex_direction: Some(FlexDirection::Column),
-                gap: Some(px(16.0)),
-                ..Default::default()
-            };
-            // The add-member action row lays its controls out horizontally
-            // (user-id input fills, then the role chip + Add button on a line),
-            // unlike the column `row_col` used by the other sections.
-            let row_row = move || StyleRules {
-                flex_direction: Some(FlexDirection::Row),
-                align_items: Some(AlignItems::Center),
-                gap: Some(px(8.0)),
-                ..Default::default()
-            };
-            let transfer_row = ui! {
-                view(style = row_col()) {
-                    text(style = label_style.clone()) { "Transfer ownership".to_string() }
-                    text(style = StyleRules {
-                        font_size: Some(px(11.0)),
-                        color: Some(col(theme::TEXT_MUTED)),
-                        ..Default::default()
-                    }) { "Pass ownership to another member's numeric user id.".to_string() }
-                    { crate::controls::text_field(owner, "New owner user id", input_style.clone()) }
-                    transfer_btn
-                }
-            };
-            // Add a member: a numeric user-id input and the Add button. The
-            // input binds two-way to `add_uid` (the `value = nm` idiom), read
-            // at submit time by `do_add_member`. `flex_grow: 1` lets the input
-            // fill the row while the button stays fixed-width.
-            let add_uid_input = ui! {
-                text_input(value = add_uid, on_change = move |v: String| add_uid.set(v), placeholder = "New member user id", style = StyleRules {
-                    flex_grow: Some(runtime_core::Tokenized::Literal(1.0)),
-                    flex_shrink: Some(runtime_core::Tokenized::Literal(1.0)),
-                    align_items: Some(AlignItems::Center),
-                    ..crate::style_helpers::text_field_style()
-                })
-            };
-            let add_btn = ui! {
-                button(label = add_label.to_string(), on_click = do_add_member, test_id = "add-member-confirm", style = crate::styles::ButtonBox().kind(crate::styles::ButtonBoxKind::Primary))
-            };
-            let add_row = ui! {
-                view(style = row_col()) {
-                    text(style = label_style.clone()) { "Add a member".to_string() }
-                    text(style = StyleRules {
-                        font_size: Some(px(11.0)),
-                        color: Some(col(theme::TEXT_MUTED)),
-                        ..Default::default()
-                    }) { "Add someone as a member by their numeric user id.".to_string() }
-                    view(style = row_row()) {
-                        add_uid_input
-                        add_btn
+    });
+    let page = ui! {
+        match (shown.get(), server_id.get()) {
+            (section, Some(server)) => {{
+                let (section, server) = (*section, *server);
+                let page = match section {
+                    SECTION_OVERVIEW => ui! { OverviewPage(server = server, servers = servers) },
+                    SECTION_ROLES => ui! { RolesPage(server = server) },
+                    SECTION_MEMBERS => ui! { MembersPage(members = members) },
+                    SECTION_EMOJI => crate::emoji_settings::emoji_section(Some(server)),
+                    _ => crate::sticker_settings::StickerSection(Some(server)),
+                };
+                ui! {
+                    SettingsPane(title = SECTIONS[section]) {
+                        { page }
                     }
                 }
-            };
-            // The inline error line and the owner-gated transfer section are
-            // each either the real element or an empty (zero-size) `view`, so
-            // the panel is a single `ui!` with no nested in-`ui!` conditionals
-            // (those wrap their branch in a stored reactivity closure that
-            // can't hold the switch's `&String` `err` borrow — the reason the
-            // other modals lift their conditions out to a top-level `if/else`).
-            let err_el: Element = if !err.is_empty() {
-                ui! {
-                    text(style = err_style.clone()) { err.to_string() }
-                }
-            } else {
-                ui! {
-                    view {}
-                }
-            };
-            let transfer_el: Element = if is_owner {
-                transfer_row
-            } else {
-                ui! {
-                    view {}
-                }
-            };
-            let roles_page = sid.get().map(|server| ui! { RolesPage(server = server) });
-            let overview = sid.get().map(|server| ui! { OverviewPage(server = server, servers = srv) });
-            let sections: Vec<Element> = match *tab {
-                SECTION_OVERVIEW => overview.into_iter().collect(),
-                SECTION_ROLES => roles_page.into_iter().collect(),
-                SECTION_EMOJI => vec![crate::emoji_settings::emoji_section(sid.get())],
-                SECTION_STICKERS => vec![crate::sticker_settings::StickerSection(sid.get())],
-                _ => vec![add_row, transfer_el],
-            };
-            let title = SECTIONS.get(*tab).copied().unwrap_or_default().to_string();
-            ui! {
-                view(style = StyleRules {
-                    flex_direction: Some(FlexDirection::Column),
-                    gap: Some(px(16.0)),
-                    ..Default::default()
-                }) {
-                    text(style = StyleRules {
-                        font_size: Some(px(20.0)),
-                        font_weight: Some(FontWeight::SemiBold),
-                        color: Some(col(theme::TEXT_STRONG)),
-                        ..Default::default()
-                    }) { title }
-                    { sections }
-                    { err_el }
-                }
-            }
-        };
-
-        ui! {
-            match (section.get(), b.get(), e.get(), close.get(), sid.get(), section_allowed(section.get())) {
-                key => {{ (render)(&key) }},
-            }
+            }},
+            (_, None) => {},
         }
     };
 
-    // --- Sidebar: the server's name, then the sections ------------------------
-    let mut nav: Vec<Element> = vec![crate::settings_suite::nav_heading(
-        move || {
-            srv.get()
-                .iter()
-                .find(|s| Some(s.id) == sid.get())
-                .map(|s| s.name.to_uppercase())
-                .unwrap_or_default()
-        },
-        true,
-    )];
+    let name = move || {
+        servers.with(|all| {
+            all.iter().find(|server| Some(server.id) == server_id.get()).map(|server| server.name.to_uppercase()).unwrap_or_default()
+        })
+    };
+    let mut nav: Vec<Element> = vec![nav_heading(name, true)];
     for (i, label) in SECTIONS.iter().enumerate() {
-        // Only the sections the user may use are listed.
         let allowed = memo(move || section_allowed(i));
         nav.push(ui! {
             if allowed.get() {
                 NavRow(
                     test_id = nav_id(label),
                     label = *label,
-                    chosen = rx!(section.get() == i),
+                    chosen = rx!(shown.get() == i),
                     on_press = move || open_section(section, i),
                 )
             }
         });
     }
-
-    // --- Full-screen, like User Settings --------------------------------------
-    // Built once; collapsed to zero size while closed (the overlays' idiom).
-    let wrap_style = move || StyleRules {
-        position: Some(Position::Absolute),
-        left: Some(px(0.0)),
-        top: Some(px(0.0)),
-        width: Some(if open.get() { pct(100.0) } else { px(0.0) }),
-        height: Some(if open.get() { pct(100.0) } else { px(0.0) }),
-        background: Some(col(theme::BG_PRIMARY)),
-        overflow: Some(Overflow::Hidden),
-        ..Default::default()
-    };
-    let on_close: Rc<dyn Fn()> = Rc::new(move || close.set(false));
-    let layout = crate::settings_suite::settings_layout(nav, body, Some(on_close));
+    let close: Rc<dyn Fn()> = Rc::new(move || open.set(false));
+    let layout = settings_layout(nav, page, Some(close));
     ui! {
-        view(style = wrap_style) {
+        view(style = StyleRules {
+            position: Some(Position::Absolute),
+            left: Some(px(0.0)),
+            top: Some(px(0.0)),
+            width: Some(pct(100.0)),
+            height: Some(pct(100.0)),
+            background: Some(col(theme::BG_PRIMARY)),
+            overflow: Some(Overflow::Hidden),
+            ..Default::default()
+        }) {
             { layout }
         }
-        .on_touch(move |_ev| TouchResponse::CONSUMED)
+            .on_touch(|_| TouchResponse::CONSUMED)
     }
 }

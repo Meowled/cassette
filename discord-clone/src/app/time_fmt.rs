@@ -104,6 +104,15 @@ pub(crate) fn format_day_label(unix_secs: i64) -> String {
     format!("{month} {d}, {y}")
 }
 
+/// "Oct 26, 2026" for an epoch-milliseconds instant, in local time.
+pub(crate) fn short_date(ms: i64) -> String {
+    let (day, _, _) = local_day_clock(ms.div_euclid(1000));
+    let (y, mo, d) = civil_ymd_from_day(day);
+    let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        [(mo - 1) as usize];
+    format!("{month} {d}, {y}")
+}
+
 #[cfg(test)]
 mod day_label_tests {
     // Noon-ish UTC instants so the label is TZ-stable for any sane local
