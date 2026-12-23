@@ -96,10 +96,10 @@ impl Draft {
     }
 
     /// As the server hands it back once it is saved: a role with Administrator
-    /// has every permission.
+    /// has every permission, and a name has no space around it.
     fn saved(&self) -> Draft {
         let permissions = if self.has(Permissions::ADMINISTRATOR) { Permissions::ALL } else { self.permissions };
-        Draft { permissions, ..self.clone() }
+        Draft { name: self.name.trim().to_string(), permissions, ..self.clone() }
     }
 
     fn has(&self, flag: Permissions) -> bool {
@@ -145,7 +145,7 @@ async fn write(server: i64, which: Selected, was: Draft, now: Draft) -> Result<(
     let rest = Draft { hoist: was.hoist, ..now };
     if rest != was {
         let Draft { name, color, mentionable, permissions, .. } = rest;
-        crate::backend::update_role(id, name, color, mentionable, Some(permissions)).await?;
+        crate::backend::update_role(id, name.trim().to_string(), color, mentionable, Some(permissions)).await?;
     }
     Ok(())
 }
@@ -511,6 +511,7 @@ fn RoleEditor(
     };
 
     let is_role = which != Selected::Everyone;
+    let renames = memo(move || is_role && !locked.get());
     // @everyone can't be made an administrator.
     let flags: Vec<_> =
         Permissions::FLAGS.into_iter().filter(|(flag, ..)| is_role || *flag != Permissions::ADMINISTRATOR).collect();
@@ -518,6 +519,9 @@ fn RoleEditor(
         view(style = RoleCard(), test_id = "role-editor") {
             if locked.get() {
                 text(style = ChoiceAbout()) { move || refused.get().unwrap_or_default().to_string() }
+            }
+            if renames.get() {
+                RoleLook(edit = edit, on_enter = save)
             }
             if is_role {
                 SwitchRow(
@@ -560,6 +564,32 @@ fn RoleEditor(
             }
             if changed.get() {
                 UnsavedBar(error = error, busy = busy, on_reset = reset, on_save = save)
+            }
+        }
+    }
+}
+
+/// What a role is called and its colour.
+#[component]
+fn RoleLook(#[prop(required)] edit: Edit, #[prop(static)] on_enter: Press) -> Element {
+    let name = memo(move || edit.draft.with(|role| role.name.clone()));
+    let color = rx!(edit.draft.with(|role| role.color.clone()));
+    let recolor = move |picked: &str| edit.change(|role| Draft { color: picked.to_string(), ..role.clone() });
+    ui! {
+        view(style = DialogList()) {
+            DialogPart(label = "Role name") {
+                text_input(
+                    value = name,
+                    on_change = move |typed: String| edit.change(|role| Draft { name: typed, ..role.clone() }),
+                    placeholder = "Role name",
+                    style = text_field_style(),
+                    test_id = "role-name",
+                )
+                    .a11y_label("Role name")
+                    .on_key_down(crate::controls::on_enter(move || on_enter.run()))
+            }
+            DialogPart(label = "Role colour") {
+                RoleColors(picked = color, on_pick = Rc::new(recolor) as Rc<dyn Fn(&str)>)
             }
         }
     }
@@ -619,5 +649,12 @@ mod tests {
         assert!(!admin.comes_along(Permissions::ADMINISTRATOR));
         assert_eq!(admin.saved().permissions, Permissions::ALL);
         assert_eq!(admin.flipped(Permissions::ADMINISTRATOR), picked);
+    }
+
+    #[test]
+    fn a_space_around_a_name_is_no_change() {
+        let role = Draft { name: "Crew".to_string(), ..Draft::default() };
+        let typed = Draft { name: " Crew ".to_string(), ..role.clone() };
+        assert_eq!(typed.saved(), role.saved());
     }
 }
