@@ -1527,24 +1527,6 @@ pub(super) fn message_row_with_actions(
     }
 }
 
-/// The composer's "Replying to …" strip: wraps `reply_preview_bar` and backs
-/// its "×" cancel with a callback that clears BOTH the shared `reply_ctx`
-/// signal (the display author + snippet) and the `reply_target` signal (the
-/// wire id). Each is `Copy`, so the `on_cancel` closure captures its own
-/// handle; the bar itself reads a separate copy of `reply_ctx` (same signal).
-pub(super) fn reply_preview(
-    reply_ctx: Signal<Option<(String, String)>>,
-    reply_target: Signal<Option<i64>>,
-) -> Element {
-    let clear = reply_ctx;
-    let clear_t = reply_target;
-    let on_cancel = Rc::new(move || {
-        clear.set(None);
-        clear_t.set(None);
-    });
-    crate::reply_preview_bar::reply_preview_bar(reply_ctx, on_cancel)
-}
-
 /// One LIVE (gateway-fed) message row: the `message_row_with_actions` content
 /// (the hover `MessageActionBar` + react / reply / pin, exactly
 /// like a mock row), plus — for the signed-in user's own messages — the

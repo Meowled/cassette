@@ -5,8 +5,9 @@ use super::*;
 use super::completions::{CompletionList, Completions, Names};
 use super::message_box::{BoxPicker, MessageField, PickerButton, PickerPanel};
 use crate::icon_button::{IconButton, IconButtonSize};
+use crate::reply_preview_bar::ReplyBar;
 use crate::staged_files::StagedFiles;
-use crate::styles::{MessageArea, MessageAreaNarrow, MessageBox};
+use crate::styles::{MessageArea, MessageAreaNarrow, MessageBox, MessageButtons, MessageLine};
 
 pub(super) struct ComposerParts {
     pub(super) composer_area: Element,
@@ -185,58 +186,57 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
     let composer_area = ui! {
         view(style = MessageArea().narrow(rx!(if mobile::is_phone() { MessageAreaNarrow::Yes } else { MessageAreaNarrow::No }))) {
             CompletionList(of = completions)
-            // "Replying to <author>: <snippet>" strip: shows while a
-            // message's Reply action is active (the per-row action bar
-            // sets `reply_ctx`), directly above the composer. Its "×"
-            // clears the same signal the bar reads. Zero-size (nothing
-            // rendered) while no reply is active.
-            reply_preview(reply_ctx, reply_target)
-            StagedFiles(files = pending_attachment)
-            PickerPanel(
-                open = message_picker,
-                text = composer,
-                field = field,
-                server_emoji = true,
-                on_gif = Some(on_gif),
-                on_sticker = Some(on_sticker),
-            )
             // Without a channel there is nowhere to write to. Until it is
-            // known which one opens, the bar keeps its place.
+            // known which one opens, the box keeps its place.
             if active_live_channel.get().is_some() {
                 view(style = MessageBox()) {
-                    // `+` = open the file picker and stage a real image
-                    // attachment (up to the shared per-message cap). The
-                    // strip above the composer mirrors the staged list.
-                    // Left out without Attach Files (once permissions have loaded).
-                    if !crate::mentions::perms_known() || crate::mentions::can_here(discord_server::permissions::Permissions::ATTACH_FILES) {
-                        IconButton(
-                            test_id = "composer-attach",
-                            label = "Attach a File",
-                            glyph = PLUS,
-                            size = IconButtonSize::Large,
-                            on_press = do_attach,
-                        )
-                    }
-                    MessageField(
-                        test_id = "composer",
-                        conversation = active_live_channel,
+                    ReplyBar(reply = reply_ctx, on_cancel = move || { take_reply(); })
+                    StagedFiles(files = pending_attachment)
+                    PickerPanel(
+                        open = message_picker,
                         text = composer,
-                        placeholder = composer_placeholder,
-                        completions = completions,
                         field = field,
-                        on_send = do_send,
+                        server_emoji = true,
+                        on_gif = Some(on_gif.clone()),
+                        on_sticker = Some(on_sticker.clone()),
                     )
-                    // Hidden when the backend has no GIF service.
-                    if crate::backend::capabilities().gifs {
-                        PickerButton(kind = BoxPicker::Gif, open = message_picker)
+                    view(style = MessageLine()) {
+                        // Left out without Attach Files (once permissions have
+                        // loaded).
+                        if !crate::mentions::perms_known() || crate::mentions::can_here(discord_server::permissions::Permissions::ATTACH_FILES) {
+                            view(style = MessageButtons()) {
+                                IconButton(
+                                    test_id = "composer-attach",
+                                    label = "Attach a File",
+                                    glyph = PLUS,
+                                    size = IconButtonSize::Large,
+                                    on_press = do_attach,
+                                )
+                            }
+                        }
+                        MessageField(
+                            test_id = "composer",
+                            conversation = active_live_channel,
+                            text = composer,
+                            placeholder = composer_placeholder,
+                            completions = completions,
+                            field = field,
+                            on_send = do_send,
+                        )
+                        view(style = MessageButtons()) {
+                            // Hidden when the backend has no GIF service.
+                            if crate::backend::capabilities().gifs {
+                                PickerButton(kind = BoxPicker::Gif, open = message_picker)
+                            }
+                            // Hidden when the backend has no stickers.
+                            if crate::backend::capabilities().stickers {
+                                PickerButton(kind = BoxPicker::Sticker, open = message_picker)
+                            }
+                            PickerButton(kind = BoxPicker::Emoji, open = message_picker)
+                        }
                     }
-                    // Hidden when the backend has no stickers.
-                    if crate::backend::capabilities().stickers {
-                        PickerButton(kind = BoxPicker::Sticker, open = message_picker)
-                    }
-                    PickerButton(kind = BoxPicker::Emoji, open = message_picker)
                     // When the open channel lacks Send Messages, a muted line
-                    // covers the bar (once permissions have loaded). Reactive so
+                    // covers the box (once permissions have loaded). Reactive so
                     // a denial that lands while the composer is open — and a
                     // channel switch — re-evaluates it.
                     if crate::mentions::perms_known() && !crate::mentions::can_here(discord_server::permissions::Permissions::SEND_MESSAGES) {
@@ -262,7 +262,9 @@ pub(super) fn build(s: &ShellState) -> ComposerParts {
                     }
                 }
             } else if !loaded.get() {
-                view(style = MessageBox()) {}
+                view(style = MessageBox()) {
+                    view(style = MessageLine()) {}
+                }
             }
             // Visible rejection line for the attach flow: a bad type
             // / oversize / over-count pick (or a picker error) shows

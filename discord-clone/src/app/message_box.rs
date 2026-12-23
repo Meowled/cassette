@@ -8,18 +8,17 @@ use crate::composer_icons;
 use crate::gif_picker::GifPicker;
 use crate::icon_button::{Glyph, IconButton, IconButtonSize, Press};
 use crate::sticker_picker::StickerPicker;
+use crate::styles::MESSAGE_FIELD_PX;
 use runtime_core::{component, rx, Memo};
 
-/// The height of a field that holds one line.
-const FIELD_PX: f32 = 40.0;
-/// The height of a line, and the space over and under the text that puts one
-/// line in the middle of the field.
+/// The height of a line of text, and the space over and under the text that
+/// puts one line in the middle of the field.
 const LINE_PX: f32 = 22.0;
-const FIELD_PAD_Y: f32 = (FIELD_PX - LINE_PX) / 2.0;
+const FIELD_PAD_Y: f32 = (MESSAGE_FIELD_PX - LINE_PX) / 2.0;
 /// The field grows with its text up to this many lines, then scrolls inside
 /// itself.
 const MAX_ROWS: u32 = 8;
-/// What stays free between a message box and the picker over it.
+/// What stays free between the line with the field and the picker over it.
 const PICKER_GAP: f32 = 8.0;
 
 /// What an Enter-family key press does in the composer. The decision is a
@@ -96,7 +95,7 @@ pub(crate) fn MessageField(
                 .max_rows(MAX_ROWS)
                 .style(move || StyleRules {
                     flex_grow: Some(grow(1.0)),
-                    min_height: Some(px(FIELD_PX)),
+                    min_height: Some(px(MESSAGE_FIELD_PX)),
                     padding_top: Some(px(FIELD_PAD_Y)),
                     padding_bottom: Some(px(FIELD_PAD_Y)),
                     padding_left: Some(px(12.0)),
@@ -148,9 +147,9 @@ pub(crate) fn PickerButton(
     }
 }
 
-/// The open picker, over the right end of the message box that it is put
-/// before. A picked emoji goes into the text; a GIF or a sticker is a message
-/// of its own, for the caller to send.
+/// The open picker, over the right end of the line that it is put before. A
+/// picked emoji goes into the text; a GIF or a sticker is a message of its own,
+/// for the caller to send.
 #[component]
 pub(crate) fn PickerPanel(
     #[prop(required)] open: Signal<Option<BoxPicker>>,

@@ -909,7 +909,7 @@ const STAGED_NAME_GAP: f32 = 6.0;
 const STAGED_NAME_PX: f32 = 12.0;
 
 stylesheet! {
-    /// The row of staged files over the message box.
+    /// The row of staged files in the message box.
     pub StagedRow<()> {
         base(_t) {
             flex_direction: FlexDirection::Row,
@@ -2091,21 +2091,100 @@ stylesheet! {
 }
 
 stylesheet! {
-    /// The bar with the field and the buttons beside it. With the gap under it,
-    /// its top lines up with the user panel's.
+    /// What a message is written in, as one surface: what it answers, the files
+    /// that go with it, and the line with the field.
     pub MessageBox<()> {
         base(_t) {
             // Holds the cover for those who may not write.
             position: Position::Relative,
-            min_height: 48.0,
+            flex_direction: FlexDirection::Column,
+            flex_shrink: 0.0,
+            margin_bottom: 8.0,
+            border_radius: 8.0,
+            background: col(theme::BG_INPUT),
+        }
+    }
+}
+
+/// The height of a message box's field while it holds one line of text.
+pub const MESSAGE_FIELD_PX: f32 = 40.0;
+/// The space around a message box's line, and between what stands in it.
+const MESSAGE_LINE_PAD: f32 = 4.0;
+const MESSAGE_LINE_GAP: f32 = 8.0;
+
+stylesheet! {
+    /// The field with the buttons beside it. While it holds one line of text,
+    /// its top lines up with the user panel's.
+    pub MessageLine<()> {
+        base(_t) {
+            min_height: MESSAGE_FIELD_PX + 2.0 * MESSAGE_LINE_PAD,
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::FlexStart,
+            gap: MESSAGE_LINE_GAP,
+            padding: MESSAGE_LINE_PAD,
+        }
+    }
+}
+
+stylesheet! {
+    /// Buttons beside the field. They stay at its first line while it grows.
+    pub MessageButtons<()> {
+        base(_t) {
+            height: MESSAGE_FIELD_PX,
             flex_direction: FlexDirection::Row,
             flex_shrink: 0.0,
             align_items: AlignItems::Center,
-            gap: 8.0,
-            margin_bottom: 8.0,
-            padding_horizontal: 4.0,
-            border_radius: 8.0,
-            background: col(theme::BG_INPUT),
+            gap: MESSAGE_LINE_GAP,
+        }
+    }
+}
+
+/// The space over and under the line that names what is answered, and between
+/// its parts; and the size of its text.
+const REPLY_PAD_Y: f32 = 6.0;
+const REPLY_GAP: f32 = 4.0;
+const REPLY_PX: f32 = 13.0;
+
+stylesheet! {
+    /// The top of a message box while its message answers another one.
+    pub ReplyStrip<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            gap: REPLY_GAP,
+            padding_left: ROW_PAD,
+            padding_right: REPLY_PAD_Y,
+            padding_vertical: REPLY_PAD_Y,
+            border_top_left_radius: 8.0,
+            border_top_right_radius: 8.0,
+            background: col(theme::BG_SECONDARY),
+        }
+    }
+}
+
+stylesheet! {
+    /// "Replying to", whom, and the start of what they wrote, on one line.
+    pub ReplyText<()> {
+        base(_t) {
+            font_size: REPLY_PX,
+            max_lines: 1u32,
+            color: col(theme::TEXT_MUTED),
+        }
+        variant part {
+            #[default]
+            lead(_t) { flex_shrink: 0.0 }
+            name(_t) {
+                flex_shrink: 0.0,
+                max_width: Length::pct(50.0),
+                font_weight: FontWeight::SemiBold,
+                color: col(theme::TEXT_NORMAL),
+            }
+            snippet(_t) {
+                flex_grow: 1.0,
+                flex_shrink: 1.0,
+                min_width: 0.0,
+            }
         }
     }
 }

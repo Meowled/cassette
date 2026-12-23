@@ -55,7 +55,7 @@ use crate::unsent_message::UnsentMessage;
 use crate::style_helpers::{col, pct, px, section_label, rounded};
 use crate::styles::{
     HomeRow, HomeRowFill, HomeRowName, HomeRowNameTone, HomeRowTall, HomeRowTexts, MessageArea, MessageAreaNarrow,
-    MessageBox, PickName, PICK_FACE_PX,
+    MessageBox, MessageButtons, MessageLine, PickName, PICK_FACE_PX,
 };
 
 // --- palette -----------------------------------------------------------------
@@ -996,21 +996,25 @@ fn DmComposer(
     ui! {
         view(style = MessageArea().narrow(rx!(if crate::app::mobile::is_phone() { MessageAreaNarrow::Yes } else { MessageAreaNarrow::No }))) {
             CompletionList(of = completions)
-            PickerPanel(open = picker, text = text, field = field, on_gif = Some(on_gif))
             view(style = MessageBox()) {
-                MessageField(
-                    test_id = "live-dm-composer",
-                    conversation = active,
-                    text = text,
-                    placeholder = placeholder,
-                    completions = completions,
-                    field = field,
-                    on_send = on_send,
-                )
-                if crate::backend::capabilities().gifs {
-                    PickerButton(kind = BoxPicker::Gif, open = picker)
+                PickerPanel(open = picker, text = text, field = field, on_gif = Some(on_gif))
+                view(style = MessageLine()) {
+                    MessageField(
+                        test_id = "live-dm-composer",
+                        conversation = active,
+                        text = text,
+                        placeholder = placeholder,
+                        completions = completions,
+                        field = field,
+                        on_send = on_send,
+                    )
+                    view(style = MessageButtons()) {
+                        if crate::backend::capabilities().gifs {
+                            PickerButton(kind = BoxPicker::Gif, open = picker)
+                        }
+                        PickerButton(kind = BoxPicker::Emoji, open = picker)
+                    }
                 }
-                PickerButton(kind = BoxPicker::Emoji, open = picker)
             }
         }
     }

@@ -1,6 +1,6 @@
 //! The files waiting to go with the message being written: a card for each, in
-//! one row over the message box. A full row scrolls sideways, so ten files take
-//! no more of the conversation's height than one.
+//! one row over its text. A full row scrolls sideways, so ten files take no more
+//! of the conversation's height than one.
 
 use std::rc::Rc;
 
