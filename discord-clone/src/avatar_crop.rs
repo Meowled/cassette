@@ -9,22 +9,23 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use runtime_core::{
-    pan, signal, ui, AlignItems, Cursor, Element, FlexDirection, JustifyContent, Overflow,
-    PanEvent, PanRecognizer, PointerEvents, Position, Signal, StyleRules, TouchEvent, TouchPhase, TouchResponse,
+    pan, signal, ui, Cursor, Element, Overflow, PanEvent, PanRecognizer, PointerEvents, Position, Signal, StyleRules,
+    TouchEvent, TouchResponse,
 };
 
 use crate::controls::{button_view, ButtonKind};
 use crate::dialog::{Dialog, DialogSize};
+use crate::icon_button::IconButton;
 use crate::style_helpers::{col, px, rounded};
-use crate::styles::{CropStage, DialogError};
+use crate::styles::{CropSlider, CropStage, CropZoom, DialogError};
 use crate::theme;
 
 /// The circle's size on screen.
 const FRAME: f32 = 280.0;
 /// The most the picture can be zoomed past filling the circle.
 const MAX_ZOOM: f32 = 4.0;
-/// The zoom slider's track length.
-const TRACK: f32 = 200.0;
+/// How much closer or further one press of a button takes it.
+const ZOOM_STEP: f32 = 1.25;
 /// The biggest picture accepted for cropping (it is shrunk before upload).
 pub(crate) const MAX_SOURCE_BYTES: usize = 20 * 1024 * 1024;
 
@@ -230,28 +231,6 @@ fn apply() {
     }
 }
 
-fn round_button(label: &str, on_tap: impl Fn() + 'static) -> Element {
-    let label = label.to_string();
-    ui! {
-        view(style = StyleRules {
-            width: Some(px(28.0)),
-            height: Some(px(28.0)),
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::Center),
-            cursor: Some(Cursor::Pointer),
-            ..rounded(14.0)
-        }) {
-            text(style = StyleRules { font_size: Some(px(18.0)), color: Some(col(theme::TEXT_MUTED)), ..Default::default() }) { label }
-        }
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
-                on_tap();
-            }
-            TouchResponse::CONSUMED
-        })
-    }
-}
-
 /// The circle with the picture in it: drag to move, wheel or pinch to zoom.
 fn frame(st: State, p: Picked) -> Element {
     let (zoom, off) = (st.zoom, st.off);
@@ -354,49 +333,23 @@ fn frame(st: State, p: Picked) -> Element {
 /// The zoom slider with − and + either side.
 fn zoom_row(st: State, p: Picked) -> Element {
     let zoom = st.zoom;
-    let (slid, minus, plus) = (p.clone(), p.clone(), p);
-    let knob_style = move || StyleRules {
-        position: Some(Position::Absolute),
-        left: Some(px((zoom.get() - 1.0) / (MAX_ZOOM - 1.0) * TRACK - 8.0)),
-        top: Some(px(4.0)),
-        width: Some(px(16.0)),
-        height: Some(px(16.0)),
-        background: Some(col(theme::TEXT_STRONG)),
-        pointer_events: Some(PointerEvents::None),
-        ..rounded(8.0)
-    };
+    let (slid, out, closer) = (p.clone(), p.clone(), p);
     ui! {
-        view(style = StyleRules {
-            flex_direction: Some(FlexDirection::Row),
-            align_items: Some(AlignItems::Center),
-            gap: Some(px(10.0)),
-            ..Default::default()
-        }) {
-            { round_button("−", move || set_zoom(st, &minus, zoom.get() / 1.25)) }
-            view(style = StyleRules {
-                position: Some(Position::Relative),
-                width: Some(px(TRACK)),
-                height: Some(px(24.0)),
-                justify_content: Some(JustifyContent::Center),
-                cursor: Some(Cursor::Pointer),
-                ..Default::default()
-            }) {
-                view(style = StyleRules {
-                    height: Some(px(4.0)),
-                    background: Some(col(theme::BG_TERTIARY)),
-                    pointer_events: Some(PointerEvents::None),
-                    ..rounded(2.0)
-                }) {}
-                view(style = knob_style) {}
-            }
-            .on_touch(move |ev| {
-                if matches!(ev.phase, TouchPhase::Began | TouchPhase::Moved) {
-                    let t = (ev.position.x / TRACK).clamp(0.0, 1.0);
-                    set_zoom(st, &slid, 1.0 + t * (MAX_ZOOM - 1.0));
-                }
-                TouchResponse::CLAIMED
-            })
-            { round_button("+", move || set_zoom(st, &plus, zoom.get() * 1.25)) }
+        view(style = CropZoom()) {
+            IconButton(
+                test_id = "crop-zoom-out",
+                label = "Zoom Out",
+                glyph = icons_lucide::MINUS,
+                on_press = move || set_zoom(st, &out, zoom.get() / ZOOM_STEP),
+            )
+            slider(value = zoom, min = 1.0, max = MAX_ZOOM, on_change = move |z: f32| set_zoom(st, &slid, z), style = CropSlider()) {}
+                .a11y_label("Zoom")
+            IconButton(
+                test_id = "crop-zoom-in",
+                label = "Zoom In",
+                glyph = icons_lucide::PLUS,
+                on_press = move || set_zoom(st, &closer, zoom.get() * ZOOM_STEP),
+            )
         }
     }
 }

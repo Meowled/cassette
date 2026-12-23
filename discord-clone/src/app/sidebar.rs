@@ -5,11 +5,13 @@ use crate::confirm::Question;
 use crate::hint::Hint;
 use crate::menu::MenuItem;
 use crate::skeleton::{Skeleton, SkeletonKind};
+use crate::styles::{PhoneSearchBox, PhoneSearchText, ServerBar, ServerBarOpen, ServerName};
 use crate::text_button::{ButtonKind, TextButton};
 use crate::theme;
 use super::*;
 use super::channel_list::ChannelList;
-use runtime_core::{ui, IconData};
+use icons_lucide::X;
+use runtime_core::{component, memo, pressable, rx, ui, IconData, IntoElement};
 
 /// The phone drawer's width: the window less the fixed server rail. Pure so
 /// it is testable.
@@ -104,41 +106,46 @@ fn no_server(s: &ShellState) -> Element {
     }
 }
 
+/// The bar with the open server's name. A press anywhere on it opens the
+/// server's menu, or closes it.
+#[component]
+fn ServerHeader(
+    #[prop(static)] server: i64,
+    #[prop(required)] servers: Signal<Vec<crate::servers::ServerSummary>>,
+    #[prop(required)] open: Signal<bool>,
+) -> Element {
+    let name = memo(move || servers.with(|all| all.iter().find(|s| s.id == server).map(|s| s.name.clone())).unwrap_or_default());
+    let arrow = icon(CHEVRON_DOWN)
+        .data(move || if open.get() { X } else { CHEVRON_DOWN })
+        .color(|| theme::live(theme::INTERACTIVE))
+        .size(18.0);
+    pressable(
+        vec![ui! { text(style = ServerName()) { move || name.get() } }, arrow.into_element()],
+        move || open.set(!open.get()),
+    )
+    .with_style(ServerBar().open(rx!(if open.get() { ServerBarOpen::Yes } else { ServerBarOpen::No })))
+    .test_id("server-header")
+    .into_element()
+}
+
+/// Phones: a search field under the server's name, as Discord has it. A press
+/// opens the chat with its search.
+#[component]
+fn PhoneSearch() -> Element {
+    ui! {
+        if mobile::is_phone() {{
+            let glass = icon(icons_lucide::SEARCH).color(|| theme::live(TEXT_MUTED)).size(16.0).into_element();
+            pressable(vec![glass, ui! { text(style = PhoneSearchText()) { "Search" } }], || mobile::set_search(true))
+                .with_style(PhoneSearchBox())
+                .test_id("phone-search-open")
+        }}
+    }
+}
+
 /// An open server: its name with its menu, the phone's search field, and the
 /// channels, which scroll.
 fn server_column(s: &ShellState, server: i64) -> Element {
     let ShellState { active_live_server, invite_created, invite_err, invite_expiry, invite_mode, live_channels, live_mentioned, live_mention_rev, live_servers, live_unread, live_unread_rev, server_menu_open, ss_open, .. } = s.clone();
-    let header_style = StyleRules {
-        position: Some(Position::Relative),
-        padding_top: Some(px(14.0)),
-        padding_bottom: Some(px(14.0)),
-        padding_left: Some(px(16.0)),
-        padding_right: Some(px(16.0)),
-        border_bottom_width: Some(border_width(1.0)),
-        border_bottom_color: Some(col(BORDER)),
-        flex_direction: Some(FlexDirection::Row),
-        align_items: Some(AlignItems::Center),
-        gap: Some(px(6.0)),
-        ..Default::default()
-    };
-    // The server's name keeps to one line and shrinks below its natural width,
-    // so the chevron next to it keeps its room.
-    let header_label_style = StyleRules {
-        font_size: Some(px(15.0)),
-        font_weight: Some(FontWeight::SemiBold),
-        color: Some(col(TEXT)),
-        max_lines: Some(1u32),
-        ..Default::default()
-    };
-    let header_hovered = signal(false);
-    let header_name = move || {
-        live_servers
-            .get()
-            .into_iter()
-            .find(|s| s.id == server)
-            .map(|s| s.name)
-            .unwrap_or_default()
-    };
     let server_header_ref: Ref<ViewHandle> = Ref::<ViewHandle>::new();
     let server_menu = server_dropdown(
         server_menu_open,
@@ -162,31 +169,7 @@ fn server_column(s: &ShellState, server: i64) -> Element {
         }),
         server_header_ref,
     );
-    let phone_search = ui! {
-        view(style = move || StyleRules {
-            height: Some(px(if super::mobile::is_phone() { 38.0 } else { 0.0 })),
-            margin_left: Some(px(if super::mobile::is_phone() { 10.0 } else { 0.0 })),
-            margin_right: Some(px(if super::mobile::is_phone() { 10.0 } else { 0.0 })),
-            margin_top: Some(px(if super::mobile::is_phone() { 10.0 } else { 0.0 })),
-            background: Some(col(theme::BG_TERTIARY)),
-            flex_direction: Some(FlexDirection::Row),
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::Center),
-            gap: Some(px(6.0)),
-            overflow: Some(Overflow::Hidden),
-            flex_shrink: Some(grow(0.0)),
-            ..rounded(8.0)
-        }, test_id = "phone-search-open") {
-            icon(icons_lucide::SEARCH).color(|| theme::live(TEXT_MUTED)).size(16.0)
-            text(style = StyleRules { font_size: Some(px(14.0)), color: Some(col(TEXT_MUTED)), ..Default::default() }) { "Search".to_string() }
-        }
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
-                super::mobile::set_search(true);
-            }
-            TouchResponse::CONSUMED
-        })
-    };
+    let header = ui! { ServerHeader(server = server, servers = live_servers, open = server_menu_open) };
     let shell = s.clone();
     ui! {
         view(style = StyleRules {
@@ -196,32 +179,12 @@ fn server_column(s: &ShellState, server: i64) -> Element {
             min_height: Some(px(0.0)),
             ..Default::default()
         }) {
-            view(style = header_style) {
-                view(style = move || StyleRules {
-                    flex_direction: Some(FlexDirection::Row),
-                    align_items: Some(AlignItems::Center),
-                    gap: Some(px(6.0)),
-                    // The whole width of the header opens the menu.
-                    flex_grow: Some(grow(1.0)),
-                    overflow: Some(Overflow::Hidden),
-                    background: Some(col(if header_hovered.get() { BG_HOVER } else { "transparent" })),
-                    ..rounded(6.0)
-                }, test_id = "server-header") {
-                    text(style = header_label_style) { header_name }
-                    icon(CHEVRON_DOWN).color(|| theme::live(TEXT_MUTED)).size(14.0)
-                }
-                .on_hover(move |on| header_hovered.set(on))
-                .on_touch(move |ev| {
-                    if ev.phase == TouchPhase::Ended {
-                        server_menu_open.set(!server_menu_open.get());
-                    }
-                    TouchResponse::CONSUMED
-                })
+            view {
+                { header }
                 { server_menu }
             }
             .bind(server_header_ref)
-            // Phones: a search bar under the server name, as Discord has it; it opens the chat with its search.
-            { phone_search }
+            PhoneSearch()
             scroll_view(style = StyleRules {
                 flex_grow: Some(grow(1.0)),
                 min_height: Some(px(0.0)),

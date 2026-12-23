@@ -1786,6 +1786,26 @@ stylesheet! {
 }
 
 stylesheet! {
+    /// The slider, with a button at either end.
+    pub CropZoom<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: DIALOG_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    pub CropSlider<()> {
+        base(_t) {
+            width: 200.0,
+            cursor: Cursor::Pointer,
+        }
+    }
+}
+
+stylesheet! {
     /// A sentence in a dialog, and a button for it at the end.
     pub DialogRow<()> {
         base(_t) {
@@ -3976,6 +3996,84 @@ stylesheet! {
             font_size: LINE_NAME_PX,
             font_weight: FontWeight::SemiBold,
             color: col(theme::TEXT_STRONG),
+        }
+    }
+}
+
+/// The bar over the channels ends where the one over the chat does
+/// (`app::messages`).
+const SERVER_BAR_H: f32 = 49.0;
+
+stylesheet! {
+    /// The bar with the open server's name, all of which opens the server's
+    /// menu.
+    pub ServerBar<()> {
+        base(_t) {
+            height: SERVER_BAR_H,
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            gap: LINE_GAP,
+            padding_horizontal: ROW_PAD,
+            border_bottom_width: 1.0,
+            border_bottom_color: col(theme::BG_TERTIARY),
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        // Its menu is open.
+        variant open {
+            #[default]
+            no(_t) {}
+            yes(_t) { background: col(theme::BG_HOVER) }
+        }
+        state hovered(_t) { background: col(theme::BG_HOVER) }
+        state pressed(_t) { background: col(theme::BG_SELECTED) }
+        transitions {
+            background: 120ms EaseOut,
+        }
+    }
+}
+
+stylesheet! {
+    /// The server's name, in one line; the arrow stands at the bar's end.
+    pub ServerName<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            min_width: 0.0,
+            max_lines: 1u32,
+            font_size: LINE_NAME_PX,
+            font_weight: FontWeight::SemiBold,
+            color: col(theme::TEXT_STRONG),
+        }
+    }
+}
+
+stylesheet! {
+    /// Phones: what looks like a search field under the server's name.
+    pub PhoneSearchBox<()> {
+        base(_t) {
+            height: 38.0,
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            gap: DM_NAME_GAP,
+            margin_top: SEARCH_PAD,
+            margin_horizontal: SEARCH_PAD,
+            border_radius: 8.0,
+            background: col(theme::BG_TERTIARY),
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        state pressed(_t) { opacity: 0.8 }
+    }
+}
+
+stylesheet! {
+    pub PhoneSearchText<()> {
+        base(_t) {
+            font_size: LINE_NAME_PX,
+            color: col(theme::TEXT_MUTED),
         }
     }
 }
