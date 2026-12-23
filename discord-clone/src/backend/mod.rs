@@ -478,6 +478,19 @@ pub fn online_in(server_id: i64) -> usize {
     idea_chat::live::online_in(server_id)
 }
 
+/// What you may do with the messages of a channel.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MessageRights {
+    pub edit_own: bool,
+    pub delete_own: bool,
+    pub delete_others: bool,
+}
+
+/// What the server lets you do with the messages of a channel.
+pub fn message_rights(channel_id: i64) -> MessageRights {
+    idea_chat::live::message_rights(channel_id)
+}
+
 /// What the server knows to be unread in a channel or a direct conversation.
 /// The count only says whether there is anything (0 or 1).
 pub fn unread_in(channel_id: i64) -> UnreadCount {

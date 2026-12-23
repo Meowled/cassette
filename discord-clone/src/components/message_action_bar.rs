@@ -12,8 +12,9 @@ use crate::icon_button::{IconButton, IconButtonSize, Press};
 use crate::styles::MessageBar;
 
 /// The bar, while `shown`. `at` is bound to it, for what its buttons open to
-/// be placed beside. There is no edit button without an `on_edit`, and no react
-/// button without the Add Reactions permission.
+/// be placed beside. There is no edit button without an `on_edit`, no reply
+/// button without an `on_reply`, and no react button without the Add Reactions
+/// permission.
 #[component]
 pub fn MessageActionBar(
     shown: bool,
@@ -21,7 +22,7 @@ pub fn MessageActionBar(
     #[prop(required)] at: Ref<ViewHandle>,
     #[prop(static)] on_react: Press,
     #[prop(static)] on_edit: Option<Press>,
-    #[prop(static)] on_reply: Press,
+    #[prop(static)] on_reply: Option<Press>,
     #[prop(static)] on_more: Press,
 ) -> Element {
     let is_menu_open = menu_open.clone();
@@ -50,13 +51,15 @@ pub fn MessageActionBar(
                             on_press = edit,
                         )
                     }
-                    IconButton(
-                        test_id = "msg-reply",
-                        label = "Reply",
-                        glyph = REPLY,
-                        size = IconButtonSize::Large,
-                        on_press = reply,
-                    )
+                    if let Some(reply) = reply {
+                        IconButton(
+                            test_id = "msg-reply",
+                            label = "Reply",
+                            glyph = REPLY,
+                            size = IconButtonSize::Large,
+                            on_press = reply,
+                        )
+                    }
                     IconButton(
                         test_id = "msg-more",
                         label = "More",

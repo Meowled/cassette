@@ -1259,7 +1259,7 @@ fn text_to_copy(body: &str) -> Option<String> {
 struct MessageMenuActions {
     react: Option<Rc<dyn Fn()>>,
     edit: Option<Rc<dyn Fn()>>,
-    reply: Rc<dyn Fn()>,
+    reply: Option<Rc<dyn Fn()>>,
     copy: Option<Rc<dyn Fn()>>,
     pin: Option<Rc<dyn Fn()>>,
     delete: Option<Rc<dyn Fn()>>,
@@ -1282,8 +1282,10 @@ fn message_overflow_menu(open: super::popups::MenuHandle, bar: Ref<ViewHandle>, 
             if let Some(edit) = actions.edit.clone() {
                 rows.push(Some(("Edit Message", "menu-edit-message", icons_lucide::PENCIL, false, edit)));
             }
-            rows.push(Some(("Reply", "menu-reply", icons_lucide::REPLY, false, actions.reply.clone())));
-            if actions.copy.is_some() || actions.pin.is_some() {
+            if let Some(reply) = actions.reply.clone() {
+                rows.push(Some(("Reply", "menu-reply", icons_lucide::REPLY, false, reply)));
+            }
+            if !rows.is_empty() && (actions.copy.is_some() || actions.pin.is_some()) {
                 rows.push(None);
             }
             if let Some(copy) = actions.copy.clone() {
@@ -1364,15 +1366,12 @@ pub(super) fn message_row_with_actions(
     // preview bar; this carries only the id the server needs.
     reply_target: Signal<Option<i64>>,
     on_pin: Rc<dyn Fn()>,
-    // Optional owner-only menu entries (Edit / Delete). The caller passes them
-    // only for the current user's own messages (live rows, `is_mine`); mock
-    // rows pass `None` and the menu keeps its two shared entries. When
-    // present they render as the menu's last two rows, so the whole
-    // message-action set lives in this one hover-gated surface.
+    // Left out of the bar and the menu where the user may not do it.
     on_edit: Option<Rc<dyn Fn()>>,
     on_delete: Option<Rc<dyn Fn()>>,
     on_author: Option<AuthorPress>,
 ) -> Element {
+    use discord_server::permissions::Permissions;
     // A sticker has no text to edit.
     let on_edit = if crate::sticker_msgs::from_body(body).is_some() { None } else { on_edit };
     let hovered = signal(false);
@@ -1393,12 +1392,15 @@ pub(super) fn message_row_with_actions(
     // captures its own copy.
     let reply_t = reply_target;
     let key_r = key;
-    let on_reply = Rc::new(move || {
-        reply_c.set(Some((author_r.clone(), snippet_r.clone())));
-        let id = match key_r {
-            MessageKey::Live { id } => id,
-        };
-        reply_t.set(Some(id));
+    // Nobody answers where they may not write.
+    let on_reply = (!crate::mentions::denied_here(Permissions::SEND_MESSAGES)).then(|| -> Rc<dyn Fn()> {
+        Rc::new(move || {
+            reply_c.set(Some((author_r.clone(), snippet_r.clone())));
+            let id = match key_r {
+                MessageKey::Live { id } => id,
+            };
+            reply_t.set(Some(id));
+        })
     });
 
     // Bound to the message bar while it is mounted: the menu and the reaction
@@ -1436,7 +1438,6 @@ pub(super) fn message_row_with_actions(
     let on_copy = text_to_copy(body)
         .map(|text| Rc::new(move || crate::toast::copy(text.clone(), "Message copied")) as Rc<dyn Fn()>);
 
-    use discord_server::permissions::Permissions;
     let menu = message_overflow_menu(
         menu_open,
         bar_ref,
@@ -1466,7 +1467,7 @@ pub(super) fn message_row_with_actions(
                 at = bar_ref,
                 on_react = move || on_react(),
                 on_edit = on_edit.map(|edit| Press::from(move || edit())),
-                on_reply = move || on_reply(),
+                on_reply = on_reply.map(|reply| Press::from(move || reply())),
                 on_more = on_more,
             )
             menu

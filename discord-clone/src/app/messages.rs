@@ -317,6 +317,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
             return Vec::new();
         }
         let now = crate::data::now_secs();
+        let rights = crate::backend::message_rights(live_id);
         let editing = live_editing.get();
         let jumped = super::jump::target();
         let blocked_now = blocked_users.get();
@@ -373,6 +374,7 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                     .find(|o| o.0 == orig_id)
                     .map(|o| (o.2.clone(), crate::reply_reference_strip::reply_snippet(&o.3)))
             });
+            let own = self_id != 0 && *aid == self_id;
             out.push(ListRow::Message(Box::new(MsgRow {
                 id: *mid,
                 author_id: *aid,
@@ -381,7 +383,8 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                 when: format_when(ts, now),
                 full: format_full_when(ts),
                 edited: edited_at.is_some(),
-                mine: self_id != 0 && *aid == self_id,
+                can_edit: own && rights.edit_own,
+                can_delete: if own { rights.delete_own } else { rights.delete_others },
                 grouped,
                 reply,
                 editing: editing == Some(*mid),
@@ -607,7 +610,8 @@ struct MsgRow {
     when: String,
     full: String,
     edited: bool,
-    mine: bool,
+    can_edit: bool,
+    can_delete: bool,
     grouped: bool,
     /// The quoted original (author, snippet) when this is a reply.
     reply: Option<(String, String)>,
@@ -700,16 +704,12 @@ impl RowCtx {
     fn said(&self, m: &MsgRow, on_author: AuthorPress) -> Element {
         let (mid, gateway, pin_counts, changing) = (m.id, self.gateway, self.pin_counts, self.changing);
         let on_pin = Rc::new(move || super::pinned::pin(mid, pin_counts));
-        // For the author alone, as the server has it.
-        let (on_edit, on_delete): (Option<Rc<dyn Fn()>>, Option<Rc<dyn Fn()>>) = if m.mine {
+        let on_edit = m.can_edit.then(|| -> Rc<dyn Fn()> {
             let body = m.body.clone();
-            (
-                Some(Rc::new(move || changing.begin(mid, crate::custom_emoji::plain(&body)))),
-                Some(Rc::new(move || super::message_view::ask_delete(gateway, mid))),
-            )
-        } else {
-            (None, None)
-        };
+            Rc::new(move || changing.begin(mid, crate::custom_emoji::plain(&body)))
+        });
+        let on_delete =
+            m.can_delete.then(|| -> Rc<dyn Fn()> { Rc::new(move || super::message_view::ask_delete(gateway, mid)) });
         message_row_with_actions(
             &m.author,
             BUTTON,

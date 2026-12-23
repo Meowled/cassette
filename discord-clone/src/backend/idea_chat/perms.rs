@@ -140,6 +140,20 @@ pub(crate) fn rank_of(world: chat_model::live::State, space_id: Id, user: Id) ->
     }
 }
 
+/// What the signed-in user may do with the messages of a channel, by the rules
+/// the server itself asks.
+pub(crate) fn message_rights(world: &chat_model::live::State, channel: Id) -> MessageRights {
+    use chat_model::perms::{can_delete_message, can_edit_message};
+    let (Some(channel), Some(me)) = (world.channels.get(&channel), &world.me) else { return MessageRights::default() };
+    let space = channel.space.and_then(|space| world.spaces.get(&space));
+    let (me, somebody) = (me.user.id, Id::nil());
+    MessageRights {
+        edit_own: can_edit_message(channel, space, me, me),
+        delete_own: can_delete_message(channel, space, me, me),
+        delete_others: can_delete_message(channel, space, me, somebody),
+    }
+}
+
 /// One channel's overwrites as RWND rows: idea-chat keys them by role, so
 /// every target is `Target::Role`, translated back through the table.
 pub(crate) fn overwrites_of(channel: Channel) -> Vec<Overwrite> {
@@ -265,6 +279,32 @@ mod tests {
         assert_eq!(rank_of(world.clone(), uid(3), uid(7)) == Rank::Owner, true);
         assert_eq!(rank_of(world.clone(), uid(3), uid(8)) == Rank::Role(0), true);
         assert_eq!(rank_of(world, uid(3), uid(99)) == Rank::Everyone, true);
+    }
+
+    #[test]
+    fn messages_are_changed_and_deleted_by_the_servers_rules() {
+        let mut members = empty_members();
+        for user in [7, 8] {
+            members.insert(uid(user), chat_model::Member { roles: Vec::new(), joined_at: 0 });
+        }
+        let space = Space {
+            id: uid(3), name: "a".to_string(), icon: None, owner: uid(7),
+            members, roles: empty_roles(), everyone: perms::DEFAULT_EVERYONE,
+            categories: Vec::new(), created_at: 0,
+            emoji: std::collections::BTreeMap::new(), stickers: std::collections::BTreeMap::new(),
+        };
+        let mut world = State::default();
+        world.spaces.insert(uid(3), space);
+        world.channels.insert(uid(11), Channel { space: Some(uid(3)), ..channel_placeholder(uid(11)) });
+        let mut rights_of = |user| {
+            let user = chat_model::User { id: uid(user), handle: "me".to_string(), display_name: "Me".to_string(), avatar: None, bio: "".to_string(), avatar_decoration: None, profile_effect: None };
+            world.me = Some(chat_model::Me { user, email: "".to_string(), status: chat_model::Status::default() });
+            message_rights(&world, uid(11))
+        };
+        let member = MessageRights { edit_own: true, delete_own: true, delete_others: false };
+        assert_eq!(rights_of(8), member);
+        assert_eq!(rights_of(7), MessageRights { delete_others: true, ..member });
+        assert_eq!(message_rights(&world, uid(12)), MessageRights::default());
     }
 
     fn empty_members() -> std::collections::BTreeMap<Id, chat_model::Member> {
