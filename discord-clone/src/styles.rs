@@ -1615,3 +1615,202 @@ stylesheet! {
         }
     }
 }
+
+/// The people of a voice channel in the channel list: how far they are set in,
+/// and the space between and inside their rows.
+const VOICE_LIST_INDENT: f32 = 8.0;
+const VOICE_LIST_GAP: f32 = 4.0;
+const VOICE_ROW_GAP: f32 = 5.0;
+const VOICE_ROW_PAD: f32 = 2.0;
+const VOICE_ROW_PAD_END: f32 = 6.0;
+/// The ring around somebody who is heard, outside their picture's 24 px.
+const SPEAKING_RING_PX: f32 = 2.0;
+const SPEAKING_RING_BOX: f32 = 24.0 + 2.0 * SPEAKING_RING_PX;
+
+stylesheet! {
+    pub VoicePeopleList<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            gap: VOICE_LIST_GAP,
+            padding_left: VOICE_LIST_INDENT,
+        }
+    }
+}
+
+stylesheet! {
+    pub VoicePersonRow<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: VOICE_ROW_GAP,
+            padding_vertical: VOICE_ROW_PAD,
+            padding_left: VOICE_ROW_PAD,
+            padding_right: VOICE_ROW_PAD_END,
+            border_radius: 4.0,
+        }
+        state hovered(_t) {
+            background: col(theme::BG_HOVER),
+        }
+    }
+}
+
+stylesheet! {
+    /// A person's picture in the list, and the ring around it.
+    pub VoiceFace<()> {
+        base(_t) {
+            position: Position::Relative,
+            flex_shrink: 0.0,
+        }
+    }
+}
+
+stylesheet! {
+    /// The ring of somebody who is heard. It takes no room, so nothing moves
+    /// when it comes and goes.
+    pub SpeakingRing<()> {
+        base(_t) {
+            position: Position::Absolute,
+            left: -SPEAKING_RING_PX,
+            top: -SPEAKING_RING_PX,
+            width: SPEAKING_RING_BOX,
+            height: SPEAKING_RING_BOX,
+            border_radius: SPEAKING_RING_BOX / 2.0,
+            border_width: SPEAKING_RING_PX,
+            border_color: col(theme::SUCCESS),
+            pointer_events: PointerEvents::None,
+        }
+    }
+}
+
+const LIVE_BADGE_PAD: f32 = 4.0;
+const LIVE_BADGE_TEXT_PX: f32 = 9.0;
+
+stylesheet! {
+    /// The mark of somebody who shares their screen.
+    pub LiveBadge<()> {
+        base(_t) {
+            height: 14.0,
+            flex_shrink: 0.0,
+            padding_horizontal: LIVE_BADGE_PAD,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            border_radius: 3.0,
+            background: col(theme::DANGER),
+        }
+    }
+}
+
+stylesheet! {
+    pub LiveBadgeText<()> {
+        base(_t) {
+            font_size: LIVE_BADGE_TEXT_PX,
+            font_weight: FontWeight::Bold,
+            color: col(theme::TEXT_ON_ACCENT),
+        }
+    }
+}
+
+const VOICE_TILE_GAP: f32 = 6.0;
+const VOICE_TILE_LABEL_GAP: f32 = 4.0;
+const VOICE_TILE_WATCH_PX: f32 = 10.0;
+
+stylesheet! {
+    /// The videos sent into a voice channel, under its people.
+    pub VoiceTileGrid<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
+            gap: VOICE_TILE_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    /// One of them, higher for a shared screen. Its edge is the ring of
+    /// somebody who is heard.
+    pub VoiceTileBox<()> {
+        base(_t) {
+            width: 104.0,
+            align_items: AlignItems::Center,
+            border_radius: 6.0,
+            border_width: 2.0,
+            border_color: col(theme::DIVIDER),
+            background: col(theme::BG_TERTIARY),
+        }
+        variant heard {
+            #[default]
+            off(_t) {}
+            on(_t) { border_color: col(theme::SUCCESS) }
+        }
+        variant shape {
+            #[default]
+            camera(_t) { height: 68.0 }
+            screen(_t) { height: 96.0 }
+        }
+    }
+}
+
+stylesheet! {
+    pub VoiceTilePicture<()> {
+        base(_t) {
+            position: Position::Relative,
+            width: 100.0,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+        }
+        variant shape {
+            #[default]
+            camera(_t) { height: 48.0 }
+            screen(_t) { height: 76.0 }
+        }
+    }
+}
+
+stylesheet! {
+    pub VoiceTileLabel<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: VOICE_TILE_LABEL_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    pub VoiceTileWatch<()> {
+        base(_t) {
+            flex_shrink: 0.0,
+            padding_horizontal: VOICE_TILE_LABEL_GAP,
+            border_radius: 4.0,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        state hovered(_t) {
+            background: col(theme::BG_HOVER),
+        }
+    }
+}
+
+stylesheet! {
+    pub VoiceTileWatchText<()> {
+        base(_t) {
+            font_size: VOICE_TILE_WATCH_PX,
+            color: col(theme::ACCENT),
+        }
+    }
+}
+
+stylesheet! {
+    /// The video of somebody in a call, over the whole of its box.
+    pub CallVideoLayer<()> {
+        base(_t) {
+            position: Position::Absolute,
+            left: 0.0,
+            top: 0.0,
+            width: Length::pct(100.0),
+            height: Length::pct(100.0),
+            pointer_events: PointerEvents::None,
+        }
+    }
+}

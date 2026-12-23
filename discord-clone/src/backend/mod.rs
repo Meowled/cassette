@@ -1071,6 +1071,12 @@ pub async fn refresh_video_feeds(channel_id: i64) -> bool {
     call_media::refresh_videos(channel_id).await
 }
 
+/// Which video `user_id` sends in `channel_id`. The name stays while the same
+/// one is sent, whatever else changes in the call.
+pub fn video_track(channel_id: i64, user_id: i64) -> Option<String> {
+    video_feeds::track(channel_id, user_id)
+}
+
 /// The live video for `user_id` in `channel_id`, if this tab has one.
 pub fn video_feed(channel_id: i64, user_id: i64) -> Option<media_stream::MediaStream> {
     video_feeds::feed(channel_id, user_id)

@@ -109,6 +109,7 @@ mod share_dialog;
 mod user_popups;
 mod popups;
 mod sidebar;
+mod voice_people;
 mod messages;
 pub(crate) mod drafts;
 pub(crate) mod outbox;

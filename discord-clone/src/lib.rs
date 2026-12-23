@@ -29,6 +29,9 @@ mod emoji_data;
 #[path = "components/typing_indicator.rs"]
 mod typing_indicator;
 mod share_watch;
+mod call_people;
+#[path = "components/call_video.rs"]
+mod call_video;
 #[path = "components/voice_stage.rs"]
 mod voice_stage;
 #[path = "components/share_viewer.rs"]

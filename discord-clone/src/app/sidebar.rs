@@ -6,318 +6,8 @@ use crate::icon_button::{IconButton, IconButtonSize};
 use crate::menu::MenuItem;
 use crate::theme;
 use super::*;
-use runtime_core::{component, rx, ui, IconData};
-
-/// The voice-list row's ring decision, kept pure so it is testable:
-/// a speaking person who is not muted — neither server-side nor locally on
-/// this tab — wears the speaking-tone ring; everyone else wears none.
-pub fn voice_ring_role(speaking: bool, muted: bool, local_muted: bool) -> Option<&'static str> {
-    if speaking && !muted && !local_muted {
-        Some(theme::SUCCESS)
-    } else {
-        None
-    }
-}
-
-/// The per-person volume menu for a row in the voice list (right-click a person): a slider (0-200%, 100% = as sent) and a
-/// local mute. LOCAL ONLY, like the video tile's menu: both write into this device's own call and nothing is sent to the room.
-/// Muting keeps the slider position, so unmuting restores it.
-fn person_volume_menu(channel_id: i64, user_id: i64, open: Signal<Option<i64>>, anchor: Ref<ViewHandle>) -> Element {
-    ui! {
-        switch(
-            move || open.get() == Some(user_id),
-            move |on: &bool| {
-                if !*on {
-                    return ui! { view(style = StyleRules { width: Some(px(0.0)), height: Some(px(0.0)), ..Default::default() }) {} };
-                }
-                let vol = signal(crate::backend::get_user_volume(channel_id, user_id));
-                let mute_local = signal(crate::backend::get_user_muted(channel_id, user_id));
-                ui! {
-                    anchored_overlay(
-                        target = AnchorTarget::from(anchor),
-                        side = ElementSide::Below,
-                        align = ElementAlign::Start,
-                        offset = 4.0,
-                        backdrop = BackdropMode::None,
-                    ) {
-                        view(style = StyleRules {
-                            flex_direction: Some(FlexDirection::Column),
-                            gap: Some(px(6.0)),
-                            padding_left: Some(px(8.0)),
-                            padding_right: Some(px(8.0)),
-                            ..crate::style_helpers::popover_panel()
-                        }, test_id = "voice-user-menu") {
-                            text(style = StyleRules { font_size: Some(px(11.0)), font_weight: Some(FontWeight::Bold), color: Some(col(TEXT_MUTED)), ..Default::default() }) {
-                                "USER VOLUME".to_string()
-                            }
-                            slider(
-                                value = vol,
-                                min = 0.0,
-                                max = 2.0,
-                                step = 0.05,
-                                on_change = move |v: f32| {
-                                    vol.set(v);
-                                    crate::backend::set_user_volume(channel_id, user_id, v).ok();
-                                },
-                                test_id = "voice-user-volume",
-                            ) {}
-                            view(style = StyleRules { flex_direction: Some(FlexDirection::Row), align_items: Some(AlignItems::Center), gap: Some(px(8.0)), ..Default::default() }) {
-                                toggle(
-                                    value = mute_local,
-                                    on_change = move |on2: bool| {
-                                        mute_local.set(on2);
-                                        crate::backend::set_user_mute(channel_id, user_id, on2).ok();
-                                    },
-                                    test_id = "voice-user-mute",
-                                ) {}
-                                text(style = StyleRules { font_size: Some(px(11.0)), color: Some(col(TEXT_MUTED)), ..Default::default() }) {
-                                    move || if mute_local.get() { "Muted for you".to_string() } else { format!("{:.0}%", vol.get() * 100.0) }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-        )
-    }
-}
-
-/// One video tile in a voice row's grid: Discord's camera/screen-share
-/// panel — the person's live video (or their avatar chip until a frame
-/// arrives) with their name, ringed in the speaking tone when their mic is
-/// on and dim when they are muted (the ring follows the server's flags, so
-/// every client draws the same one). Screen shares get the taller box and
-/// are letterboxed; cameras fill theirs. `test_id = "voice-tile"` lets the
-/// robot count the grid.
-#[component]
-pub(super) fn VoiceTile(
-    #[prop(static)] name: String,
-    #[prop(static)] muted: bool,
-    #[prop(static)] screen_share: bool,
-    #[prop(static)] channel_id: i64,
-    #[prop(static)] user_id: i64,
-    #[prop(static)] tile_menu: Signal<Option<i64>>,
-    #[prop(static)] viewer_open: Signal<bool>,
-    #[prop(static)] watch: Signal<Vec<i64>>,
-) -> Element {
-    // LOCAL ONLY: this tab's volume (slider position: 0 silent, 1 exactly as
-    // sent, 2 double) and local mute for the person on this tile. Both start
-    // from the seam's remembered table (which survives hangs-up), ride this
-    // tab's own `Call` when set, and nothing here is sent to the room.
-    let vol = signal(crate::backend::get_user_volume(channel_id, user_id));
-    let mute_local = signal(crate::backend::get_user_muted(channel_id, user_id));
-    let tile_ref: Ref<ViewHandle> = Ref::<ViewHandle>::new();
-    let speaking = move || !muted && !mute_local.get();
-    let ring = move || if speaking() {
-        col(theme::SUCCESS)
-    } else {
-        col(theme::DIVIDER)
-    };
-    let size = if screen_share { 96.0 } else { 68.0 };
-    let chip_size = if screen_share { 40.0 } else { 28.0 };
-    // `avatar_chip` and the label are free helpers, not `ui!` tags: built as
-    // locals and splat in as braced children.
-    // The live video when this tab has one for the person, the avatar otherwise.
-    let chip: Element = match crate::backend::video_feed(channel_id, user_id) {
-        Some(stream) => video_sdk::Video(video_sdk::VideoProps {
-            source: video_sdk::stream(stream),
-            autoplay: true,
-            // Sound comes through the call's audio elements, never the tile.
-            muted: true,
-            object_fit: if screen_share { video_sdk::ObjectFit::Contain } else { video_sdk::ObjectFit::Cover },
-            ..Default::default()
-        })
-        .with_style(StyleRules {
-            width: Some(px(100.0)),
-            height: Some(px(size - 20.0)),
-            ..Default::default()
-        })
-        .into(),
-        None => crate::avatar_chip::avatar_chip(name.as_str(), theme::ACCENT, chip_size),
-    };
-    let label = ui! {
-        text(style = move || StyleRules {
-            font_size: Some(px(11.0)),
-            // A locally muted remote reads dim on their name, as the room's
-            // channel rows treat a muted channel.
-            color: Some(col(if mute_local.get() { theme::TEXT_FAINT } else { TEXT_MUTED })),
-            max_lines: Some(1u32),
-            ..Default::default()
-        }) { crate::auth::shown_name(&name) }
-    };
-    // The tile's menu: a context tap opens a popover anchored below the tile
-    // with a per-person volume slider (0-200%, 100% = as sent) and a local
-    // mute. Both write through the seam into THIS tab's call session —
-    // nothing is sent to the room and no other tab can see it. Muting keeps
-    // the slider position, so unmuting restores it.
-    let menu: Element = ui! {
-        switch(
-            move || tile_menu.get() == Some(user_id),
-            move |on: &bool| {
-                if !*on {
-                    return ui! {
-                        view(style = StyleRules {
-                            width: Some(px(0.0)),
-                            height: Some(px(0.0)),
-                            ..Default::default()
-                        }) {}
-                    };
-                }
-                ui! {
-                    anchored_overlay(
-                        target = AnchorTarget::from(tile_ref),
-                        side = ElementSide::Below,
-                        align = ElementAlign::Center,
-                        offset = 6.0,
-                        backdrop = BackdropMode::None,
-                    ) {
-                        view(style = StyleRules {
-                            flex_direction: Some(FlexDirection::Column),
-                            gap: Some(px(6.0)),
-                            padding_left: Some(px(8.0)),
-                            padding_right: Some(px(8.0)),
-                            ..crate::style_helpers::popover_panel()
-                        }) {
-                            // 0-200%: the slider's position is the seam's
-                            // position (1.0 = exactly as sent), so the gain
-                            // rides through `taper` in the seam.
-                            slider(
-                                value = vol,
-                                min = 0.0,
-                                max = 2.0,
-                                step = 0.05,
-                                on_change = move |v: f32| {
-                                    vol.set(v);
-                                    crate::backend::set_user_volume(channel_id, user_id, v).ok();
-                                },
-                                test_id = "voice-tile-volume",
-                            ) {}
-                            toggle(
-                                value = mute_local,
-                                on_change = move |on2: bool| {
-                                    mute_local.set(on2);
-                                    crate::backend::set_user_mute(channel_id, user_id, on2).ok();
-                                },
-                                test_id = "voice-tile-mute",
-                            ) {}
-                            text(style = StyleRules {
-                                font_size: Some(px(11.0)),
-                                color: Some(col(TEXT_MUTED)),
-                                ..Default::default()
-                            }) {
-                                move || if mute_local.get() {
-                                    "Muted".to_string()
-                                } else {
-                                    format!("{:.0}%", vol.get() * 100.0)
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-        )
-    };
-    // Screen shares are too small to watch in the sidebar: this button opens the
-    // viewer on this person's share (the video itself swallows clicks, so the
-    // button rides the name row like the tile menu does).
-    let watch_btn: Element = if screen_share {
-        ui! {
-            view(style = StyleRules {
-                padding_left: Some(px(4.0)),
-                padding_right: Some(px(4.0)),
-                ..rounded(4.0)
-            }, test_id = "share-open-viewer") {
-                text(style = StyleRules { font_size: Some(px(10.0)), color: Some(col(theme::ACCENT)), ..Default::default() }) { "Watch".to_string() }
-            }
-                .on_touch(move |ev| {
-                    if ev.phase == TouchPhase::Began && !runtime_shared::touch::pointer_button().opens_context_menu() {
-                        watch.set(vec![user_id]);
-                        viewer_open.set(true);
-                        TouchResponse::CONSUMED
-                    } else {
-                        TouchResponse::IGNORED
-                    }
-                })
-        }
-    } else {
-        ui! { view(style = StyleRules { width: Some(px(0.0)), height: Some(px(0.0)), ..Default::default() }) {} }
-    };
-    ui! {
-        view(style = move || StyleRules {
-            width: Some(px(104.0)),
-            height: Some(px(size)),
-            background: Some(col(theme::BG_TERTIARY)),
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::Center),
-            flex_direction: Some(FlexDirection::Column),
-            border_top_width: Some(Tokenized::Literal(2.0)),
-            border_right_width: Some(Tokenized::Literal(2.0)),
-            border_bottom_width: Some(Tokenized::Literal(2.0)),
-            border_left_width: Some(Tokenized::Literal(2.0)),
-            border_top_color: Some(ring()),
-            border_right_color: Some(ring()),
-            border_bottom_color: Some(ring()),
-            border_left_color: Some(ring()),
-            ..rounded(6.0)
-        }, test_id = "voice-tile") {
-            { chip }
-            view(style = StyleRules {
-                flex_direction: Some(FlexDirection::Row),
-                gap: Some(px(4.0)),
-                flex_shrink: Some(grow(1.0)),
-                ..Default::default()
-            }, test_id = "voice-tile-label") {
-                // The room's mute treatment: the dimmed name plus a small
-                // speaker-off icon the robot can read. A `switch` keyed on
-                // the local mute, so unmuting drops the icon without a
-                // rebuild of the whole tile.
-                switch(
-                    move || mute_local.get(),
-                    move |on: &bool| {
-                        if !*on {
-                            return ui! {
-                                view(style = StyleRules {
-                                    width: Some(px(0.0)),
-                                    height: Some(px(0.0)),
-                                    ..Default::default()
-                                }) {}
-                            };
-                        }
-                        ui! {
-                            view(test_id = "voice-tile-muted-icon") {
-                                icon(MIC_OFF).color(|| theme::live(theme::TEXT_FAINT)).size(12.0)
-                            }
-                        }
-                    },
-                )
-                { label }
-                { watch_btn }
-            }
-                .on_touch(move |ev| {
-                    // A context tap (secondary press) on the name row opens
-                    // this tile's menu; the tile body is a live video the
-                    // browser hit-tests away from us, so the opener rides the
-                    // plain label row. A plain tap bubbles to the voice row.
-                    if ev.phase == TouchPhase::Began
-                        && runtime_shared::touch::pointer_button().opens_context_menu()
-                        && crate::backend::capabilities().voice
-                            == crate::backend::VoiceProvider::IdeaChat
-                    {
-                        if tile_menu.get() == Some(user_id) {
-                            tile_menu.set(None)
-                        } else {
-                            tile_menu.set(Some(user_id))
-                        };
-                        TouchResponse::CONSUMED
-                    } else {
-                        TouchResponse::IGNORED
-                    }
-                })
-            { menu }
-        }
-        .bind(tile_ref)
-    }
-}
+use super::voice_people::VoicePeople;
+use runtime_core::{rx, ui, IconData};
 
 /// The phone drawer's width: the window less the fixed server rail. Pure so
 /// it is testable.
@@ -612,7 +302,7 @@ fn server_column(s: &ShellState, server: i64) -> Element {
 fn channel_list(s: &ShellState, server: i64) -> Element {
     // The microphone and deafen buttons' state (a voice row's own `muted` below is the CHANNEL's notification mute).
     let (mic_muted, mic_deafened) = (s.muted, s.deafened);
-    // Which voice-list row's volume menu is open (by user id): one at a time, kept outside the rows (they rebuild as people speak).
+    // Whose volume menu is open in the list of a voice channel's people: one at a time.
     let voice_row_menu: Signal<Option<i64>> = signal(None);
     let ShellState { active_live_channel, collapsed, dc_busy, dc_cid, dc_err, dc_is_category, dc_name, dc_open, gateway, joined_voice, live_chan_menu, live_channels, live_collapsed, live_mentioned, live_mention_rev, live_unread, live_unread_rev, live_voice_roster, live_voice_rev, notif_level, rc_busy, rc_cid, rc_err, rc_is_category, rc_name, rc_open, voice_error, voice_tile_menu, share_viewer_open, share_watch, voice_stage, .. } = s.clone();
     // The `collapsed` map is `Rc<RefCell<..>>` (not `Copy`, since `RefCell`
@@ -654,7 +344,6 @@ fn channel_list(s: &ShellState, server: i64) -> Element {
                 v
             };
             (
-                joined_voice.get(),
                 live_fp,
                 live_mention_rev.get(),
                 live_unread_rev.get(),
@@ -664,12 +353,6 @@ fn channel_list(s: &ShellState, server: i64) -> Element {
                 // Which channel row's management popup is open — in the key so
                 // a gear tap rebuilds the rows and mounts/unmounts the portal.
                 live_chan_menu.get(),
-                // The backend's last voice-join refusal (painted under the
-                // row), so a refusal rebuilds the rows.
-                voice_error.get(),
-                // Bumped on every VoiceRoster frame, so the roster rows under
-                // a voice channel rebuild when the connected list changes.
-                live_voice_rev.get(),
                 // The call provider, so the rows re-render when voice turns
                 // on/off at the seam.
                 crate::backend::capabilities().voice,
@@ -678,15 +361,12 @@ fn channel_list(s: &ShellState, server: i64) -> Element {
                 crate::notif_prefs::revision(),
             )
         },
-        move |(_voice, _live_fp, _mention_rev, _unread_rev, _cat_collapsed, _chan_menu, _voice_status, _voice_rev, _voice_provider, _notif_rev): &(
-            Option<(u32, u32)>,
+        move |(_live_fp, _mention_rev, _unread_rev, _cat_collapsed, _chan_menu, _voice_provider, _notif_rev): &(
             Vec<(i64, String, String)>,
             u32,
             u32,
             Vec<(u32, bool)>,
             Option<i64>,
-            Option<(i64, String)>,
-            u32,
             crate::backend::VoiceProvider,
             u32,
         )| {
@@ -1131,127 +811,7 @@ fn channel_list(s: &ShellState, server: i64) -> Element {
                                 // painted under the row in red.
                                 let joined_row = joined_voice.clone();
                                 let err_row = voice_error.clone();
-                                let roster_row = live_voice_roster.clone();
-                                let roster: Vec<discord_server::voice::VoiceUser> =
-                                    match roster_row.borrow().get(&cid) {
-                                        Some(v) => v.clone(),
-                                        None => Vec::new(),
-                                    };
-                                let hover_uid: Signal<Option<i64>> = signal(None);
-                                let roster_view: Element = if roster.is_empty() {
-                                    ui! {
-                                        view(style = StyleRules { height: Some(px(0.0)), ..Default::default() }) {}
-                                    }
-                                } else {
-                                    ui! {
-                                        view(style = StyleRules {
-                                            padding_left: Some(px(8.0)),
-                                            gap: Some(px(4.0)),
-                                            ..Default::default()
-                                        }) {
-                                            for (uid, name, talking, ring_role, name_hex, live, row_ref, me) in roster.iter().map(|u| {
-                                                let talking = crate::backend::is_speaking(u.user_id);
-                                                (
-                                                    u.user_id,
-                                                    u.username.clone(),
-                                                    talking,
-                                                    voice_ring_role(talking, u.muted, crate::backend::get_user_muted(cid, u.user_id)),
-                                                    // The colour of their highest coloured role, when they have one.
-                                                    crate::mentions::name_color(&u.username).filter(|c| !c.is_empty()),
-                                                    // Sharing their screen: a red LIVE badge in place of a share tile.
-                                                    u.screen_share,
-                                                    // What the volume menu anchors to, and whether the row is me (no volume for myself).
-                                                    Ref::<ViewHandle>::new(),
-                                                    u.username.eq_ignore_ascii_case(&crate::auth::current_username()),
-                                                )
-                                            }), key = uid {
-                                                view(style = move || StyleRules {
-                                                    flex_direction: Some(FlexDirection::Row),
-                                                    align_items: Some(AlignItems::Center),
-                                                    gap: Some(px(5.0)),
-                                                    padding_top: Some(px(2.0)),
-                                                    padding_bottom: Some(px(2.0)),
-                                                    padding_left: Some(px(2.0)),
-                                                    padding_right: Some(px(6.0)),
-                                                    background: Some(col(if hover_uid.get() == Some(uid) { theme::BG_HOVER } else { "transparent" })),
-                                                    ..rounded(4.0)
-                                                }, test_id = if talking { "voice-user-speaking" } else { "voice-user" }) {
-                                                    // The round avatar (the shared chip) with the row's ring decision
-                                                    // applied: a speaking, unmuted person gets the 2 px speaking-tone
-                                                    // ring, everyone else draws the chip bare.
-                                                    view(style = move || StyleRules {
-                                                        flex_direction: Some(FlexDirection::Row),
-                                                        align_items: Some(AlignItems::Center),
-                                                        justify_content: Some(JustifyContent::Center),
-                                                        border_top_width: Some(border_width(if ring_role.is_some() { 2.0 } else { 0.0 })),
-                                                        border_right_width: Some(border_width(if ring_role.is_some() { 2.0 } else { 0.0 })),
-                                                        border_bottom_width: Some(border_width(if ring_role.is_some() { 2.0 } else { 0.0 })),
-                                                        border_left_width: Some(border_width(if ring_role.is_some() { 2.0 } else { 0.0 })),
-                                                        border_top_color: Some(col(ring_role.unwrap_or(theme::DIVIDER))),
-                                                        border_right_color: Some(col(ring_role.unwrap_or(theme::DIVIDER))),
-                                                        border_bottom_color: Some(col(ring_role.unwrap_or(theme::DIVIDER))),
-                                                        border_left_color: Some(col(ring_role.unwrap_or(theme::DIVIDER))),
-                                                        ..rounded(14.0)
-                                                    }) {
-                                                        { crate::avatar_chip::avatar_chip(&name, theme::ACCENT, 24.0) }
-                                                    }
-                                                    text(style = StyleRules {
-                                                        font_size: Some(px(11.0)),
-                                                        color: Some(match name_hex.as_deref() {
-                                                            Some(hex) => theme::fixed(hex),
-                                                            None => col(if talking { theme::SUCCESS } else { TEXT_MUTED }),
-                                                        }),
-                                                        max_lines: Some(1u32),
-                                                        flex_shrink: Some(grow(1.0)),
-                                                        ..Default::default()
-                                                    }) { crate::auth::shown_name(&name) }
-                                                    if live {
-                                                        view(style = StyleRules {
-                                                            padding_left: Some(px(4.0)),
-                                                            padding_right: Some(px(4.0)),
-                                                            height: Some(px(14.0)),
-                                                            background: Some(col(theme::DANGER)),
-                                                            align_items: Some(AlignItems::Center),
-                                                            justify_content: Some(JustifyContent::Center),
-                                                            flex_shrink: Some(grow(0.0)),
-                                                            ..rounded(3.0)
-                                                        }, test_id = "share-live-badge") {
-                                                            text(style = StyleRules {
-                                                                font_size: Some(px(9.0)),
-                                                                font_weight: Some(FontWeight::Bold),
-                                                                color: Some(col(theme::TEXT_ON_ACCENT)),
-                                                                ..Default::default()
-                                                            }) { "LIVE".to_string() }
-                                                        }
-                                                    }
-                                                    { person_volume_menu(cid, uid, voice_row_menu, row_ref) }
-                                                }
-                                                // Any click on the person (their name, avatar or the LIVE badge) opens the viewer on
-                                                // their share; the row lights up while the pointer is over it.
-                                                .on_hover(move |on_| hover_uid.set(if on_ { Some(uid) } else { None }))
-                                                .on_touch(move |ev| {
-                                                    // A right-click on someone else opens their volume menu (and closes it again).
-                                                    if ev.phase == TouchPhase::Began
-                                                        && runtime_shared::touch::pointer_button().opens_context_menu()
-                                                        && !me
-                                                    {
-                                                        voice_row_menu.set(if voice_row_menu.get() == Some(uid) { None } else { Some(uid) });
-                                                        return TouchResponse::CONSUMED;
-                                                    }
-                                                    // Began, like the tile menu and the old Watch button: the channel row under this one
-                                                    // takes the later phases to open the stage.
-                                                    if live && ev.phase == TouchPhase::Began && !runtime_shared::touch::pointer_button().opens_context_menu() {
-                                                        share_watch.set(vec![uid]);
-                                                        share_viewer_open.set(true);
-                                                        return TouchResponse::CONSUMED;
-                                                    }
-                                                    TouchResponse::IGNORED
-                                                })
-                                                .bind(row_ref)
-                                            }
-                                        }
-                                    }
-                                };
+                                let people = crate::call_people::people_in(cid, &live_voice_roster, live_voice_rev);
                                 let error_line = ui! {
                                     text(style = StyleRules {
                                         font_size: Some(px(11.0)),
@@ -1263,48 +823,6 @@ fn channel_list(s: &ShellState, server: i64) -> Element {
                                         Some((c, msg)) if c == cid => msg,
                                         _ => String::new(),
                                     } }
-                                };
-                                // The video grid: while this caller is in the
-                                // channel, anyone publishing video (a camera
-                                // or a screen share) gets a Discord-style
-                                // tile here — screen shares larger than
-                                // cameras — ringed in the speaking tone
-                                // (mic on) or dim when muted, labelled with
-                                // the person's name. The tiles build straight
-                                // off the roster snapshot; the row's `switch`
-                                // key includes `live_voice_rev`, so a roster
-                                // frame repaints the grid.
-                                let joined_here = match joined_row.get() {
-                                    Some((_, ch)) => (ch as i64) == cid,
-                                    None => false,
-                                };
-                                let video_users: Vec<discord_server::voice::VoiceUser> =
-                                    if joined_here {
-                                        roster
-                                            .iter()
-                                            .filter(move |u| u.camera)
-                                            .map(move |u| u.clone())
-                                            .collect::<Vec<discord_server::voice::VoiceUser>>()
-                                    } else {
-                                        Vec::new()
-                                    };
-                                let video_grid: Element = if video_users.is_empty() {
-                                    ui! {
-                                        view(style = StyleRules { height: Some(px(0.0)), ..Default::default() }) {}
-                                    }
-                                } else {
-                                    ui! {
-                                        view(style = StyleRules {
-                                            flex_wrap: Some(FlexWrap::Wrap),
-                                            gap: Some(px(6.0)),
-                                            flex_shrink: Some(grow(1.0)),
-                                            ..Default::default()
-                                        }) {
-                                            for u in video_users.iter(), key = u.user_id {
-                                            VoiceTile(name = u.username.clone(), muted = u.muted, screen_share = u.screen_share, channel_id = cid, user_id = u.user_id, tile_menu = voice_tile_menu.clone(), viewer_open = share_viewer_open.clone(), watch = share_watch.clone())
-                                            }
-                                        }
-                                    }
                                 };
                                 ui! {
                                     view(style = move || StyleRules {
@@ -1332,9 +850,17 @@ fn channel_list(s: &ShellState, server: i64) -> Element {
                                         { actions }
                                         { unread_pill }
                                         }
-                                        { roster_view }
-                                        { video_grid }
-                                        { error_line }
+                                        VoicePeople(
+                                            channel = cid,
+                                            people = people,
+                                            rev = live_voice_rev,
+                                            joined = joined_voice,
+                                            row_menu = voice_row_menu,
+                                            tile_menu = voice_tile_menu,
+                                            viewer_open = share_viewer_open,
+                                            watch = share_watch,
+                                        )
+                                        error_line
                                         // Voice is off: the row says so rather
                                         // than offering a join button that
                                         // would only ever refuse.
@@ -1791,19 +1317,6 @@ fn watch_call(
             },
         );
     });
-}
-
-#[cfg(test)]
-mod voice_ring_tests {
-    use super::voice_ring_role;
-
-    #[test]
-    fn a_speaking_unmuted_person_rings_and_nobody_else_does() {
-        assert_eq!(voice_ring_role(true, false, false), Some(crate::theme::SUCCESS));
-        assert_eq!(voice_ring_role(true, true, false), None, "server-muted speaks on someone else's channel");
-        assert_eq!(voice_ring_role(true, false, true), None, "this tab has them locally muted");
-        assert_eq!(voice_ring_role(false, false, false), None);
-    }
 }
 
 #[cfg(test)]
