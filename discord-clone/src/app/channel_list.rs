@@ -398,7 +398,9 @@ fn channel_menu(s: &ShellState, server: i64, id: i64, name: &str) -> Vec<MenuEnt
         entries.push(("Mute Channel", false, named(notifications)));
     }
     entries.push(("Notification Settings", false, named(notifications)));
-    if crate::mentions::can_in(id, Permissions::MANAGE_CHANNELS) {
+    // The server asks for a right that no role made here has by itself. The
+    // owner and administrators have every right.
+    if crate::mentions::can(Permissions::ADMINISTRATOR) {
         entries.push(("Permissions", false, named(crate::channel_permissions::open_for)));
     }
     // What the server asks of whoever renames or deletes a channel.

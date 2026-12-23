@@ -33,7 +33,8 @@
 //!
 //! idea-chat permissions with no RWND flag: EditOwnMessage, DeleteOwnMessage,
 //! DeleteOthersMessage, VoiceVideo, VoiceShareScreen, VoiceForceMute, VoiceMoveMember,
-//! ManageChannelRoles (RWND's channel-role setting rides MANAGE_CHANNELS).
+//! ManageChannelRoles (a channel's rules are left to the owner and to
+//! administrators, who hold every permission).
 
 use chat_model::perms::Permission;
 use discord_server::permissions::Permissions;

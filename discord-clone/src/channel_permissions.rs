@@ -1,7 +1,7 @@
 //! The channel permissions dialog: what a role may do in one channel where that
 //! differs from the server's settings. Each permission is allowed, denied or
-//! left as it is there. A channel's menu opens it for anyone with Manage
-//! Channels in that channel; the server enforces the same rules.
+//! left as it is there. A channel's menu opens it for the owner and for
+//! administrators, whose rules the server takes.
 //!
 //! On a backend with private channels the dialog also has the switch for that
 //! and the list of who is let in, and @everyone and members beside the roles.
