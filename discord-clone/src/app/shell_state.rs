@@ -104,7 +104,6 @@ pub(super) struct ShellState {
     pub(super) reactions: Rc<RefCell<ReactionMap>>,
     pub(super) reply_ctx: Signal<Option<(String, String)>>,
     pub(super) reply_target: Signal<Option<i64>>,
-    pub(super) shortcuts_mode: Signal<bool>,
     pub(super) sidebar_width: Signal<f32>,
     /// The settings of the server in front are open.
     pub(super) ss_open: Signal<bool>,
@@ -241,6 +240,13 @@ impl ShellState {
         self.create_error.set(String::new());
         self.create_busy.set(false);
         self.create_open.set(true);
+    }
+
+    /// Open the user's settings. A phone shows their list first, whichever page
+    /// was open last.
+    pub(super) fn open_user_settings(&self) {
+        mobile::show_settings_nav(true);
+        self.notif_mode.set(true);
     }
 
     /// Open the dialog that takes an invite to a server.

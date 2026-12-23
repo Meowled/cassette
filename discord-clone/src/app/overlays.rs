@@ -8,12 +8,11 @@ use super::*;
 pub(super) struct OverlaysParts {
     pub(super) profile_region: Element,
     pub(super) notif_region: Element,
-    pub(super) shortcuts_region: Element,
     pub(super) live_invite_region: Element,
 }
 
 pub(super) fn build(s: &ShellState) -> OverlaysParts {
-    let ShellState { active_live_server, authed, blocked_users, live_invite_code, live_invite_error, live_invite_mode, live_revision, notif_level, notif_mode, profile_mode, shortcuts_mode, .. } = s.clone();
+    let ShellState { active_live_server, authed, blocked_users, live_invite_code, live_invite_error, live_invite_mode, live_revision, notif_level, notif_mode, profile_mode, .. } = s.clone();
 
     // User Settings: one full-window screen (see `settings_suite`), shown
     // while `notif_mode` is on. "Profile" (`profile_mode`) opens it at the
@@ -78,53 +77,6 @@ pub(super) fn build(s: &ShellState) -> OverlaysParts {
         }
     };
 
-    // Keyboard Shortcuts overlay (same shape as the two above): built once,
-    // collapsed to zero size while `shortcuts_mode` is off, fills the window
-    // when on. The panel's own ✕ flips `shortcuts_mode` back off (it receives
-    // a clone of the signal as its `open` flag); the user panel's '?' icon
-    // opens it.
-    let shortcuts_el = keyboard_shortcuts_overlay(shortcuts_mode.clone());
-    let shortcuts_close = shortcuts_mode.clone();
-    let shortcuts_header = ui! {
-        view(style = StyleRules {
-            flex_direction: Some(FlexDirection::Row),
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::SpaceBetween),
-            padding_top: Some(px(16.0)),
-            padding_bottom: Some(px(16.0)),
-            padding_left: Some(px(16.0)),
-            padding_right: Some(px(16.0)),
-            ..Default::default()
-        }) {
-            text(style = StyleRules {
-                font_size: Some(px(18.0)),
-                font_weight: Some(FontWeight::Bold),
-                color: Some(col(TEXT)),
-                ..Default::default()
-            }) { "Keyboard Shortcuts".to_string() }
-            TextButton(label = "Done", kind = ButtonKind::Secondary, size = ButtonSize::Small, on_press = move || shortcuts_close.set(false))
-        }
-    };
-    let shortcuts_open_chk = shortcuts_mode.clone();
-    let shortcuts_wrap = move || StyleRules {
-        position: Some(Position::Absolute),
-        left: Some(px(0.0)),
-        top: Some(px(0.0)),
-        width: Some(if shortcuts_open_chk.get() { pct(100.0) } else { px(0.0) }),
-        height: Some(if shortcuts_open_chk.get() { pct(100.0) } else { px(0.0) }),
-        background: Some(col(theme::OVERLAY)),
-        flex_direction: Some(FlexDirection::Column),
-        overflow: Some(Overflow::Hidden),
-        ..Default::default()
-    };
-    let shortcuts_region = ui! {
-        view(style = shortcuts_wrap) {
-            shortcuts_header
-            view(style = StyleRules { flex_grow: Some(grow(1.0)), background: Some(col(BG_MAIN)), overflow: Some(Overflow::Hidden), ..Default::default() }) {
-                scroll_view(style = StyleRules { flex_grow: Some(grow(1.0)), ..Default::default() }) { shortcuts_el }
-            }
-        }
-    };
     let section_label_style = section_label();
 
     // Member profile overlay removed — the mock member profile panel is gone
@@ -286,5 +238,5 @@ pub(super) fn build(s: &ShellState) -> OverlaysParts {
         }
     };
 
-    OverlaysParts { profile_region, notif_region, shortcuts_region, live_invite_region }
+    OverlaysParts { profile_region, notif_region, live_invite_region }
 }

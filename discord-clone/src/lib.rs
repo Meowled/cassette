@@ -42,7 +42,6 @@ mod call_button;
 mod voice_stage;
 #[path = "components/share_viewer.rs"]
 mod share_viewer;
-mod keyboard_shortcuts_overlay;
 // The notification engine (in-app toast + browser Notification API + the
 // localStorage persistence for the picker level / accent color). Wired into
 // the gateway effect in `app.rs` and the `UserSettings` screen

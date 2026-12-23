@@ -14,6 +14,7 @@
 //!   the browser `Notification` permission so browser toasts start working.
 //! - **My Account** — `crate::account_settings`.
 //! - **Appearance** — `crate::appearance_settings`.
+//! - **Keybinds** — `crate::app::keybinds`.
 //!
 //! Privacy & Safety, Voice & Video, and Accessibility are deliberate follow-ups
 //! (out of scope here).
@@ -330,7 +331,7 @@ pub fn UserSettings(
                 3 => crate::appearance_settings::AppearanceSettings(),
                 4 => notifications_tab(notif_mode),
                 6 => voice_tab(),
-                _ => crate::keyboard_shortcuts_overlay::shortcuts_list(),
+                _ => crate::app::keybinds::KeybindsPage(),
             };
             let title = SECTIONS.get(*tab).map(|(_, l)| *l).unwrap_or_default();
             ui! {

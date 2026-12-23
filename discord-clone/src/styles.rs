@@ -2801,6 +2801,68 @@ stylesheet! {
     }
 }
 
+stylesheet! {
+    /// A shortcut and what it does, on the page "Keybinds".
+    pub KeyRow<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: LINE_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    pub KeyAbout<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            min_width: 0.0,
+            font_size: CHOICE_NAME_PX,
+            color: col(theme::TEXT_NORMAL),
+        }
+    }
+}
+
+const KEY_GAP: f32 = 4.0;
+const KEY_PAD: f32 = 8.0;
+const KEY_PX: f32 = 12.0;
+
+stylesheet! {
+    /// The keys of a shortcut, side by side.
+    pub KeyCaps<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            gap: KEY_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    pub KeyCap<()> {
+        base(_t) {
+            min_width: 26.0,
+            height: 26.0,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            padding_horizontal: KEY_PAD,
+            border_radius: 4.0,
+            background: col(theme::BG_TERTIARY),
+        }
+    }
+}
+
+stylesheet! {
+    pub KeyCapText<()> {
+        base(_t) {
+            font_size: KEY_PX,
+            font_weight: FontWeight::SemiBold,
+            color: col(theme::TEXT_NORMAL),
+        }
+    }
+}
+
 /// What the lines of a theme's colours need to stand in two columns.
 const COLOR_COLUMN_MIN: f32 = 270.0;
 

@@ -67,7 +67,6 @@ use crate::toast::Toasts;
 use crate::missing_messages::MissingMessages;
 use crate::edited_label::EditedLabel;
 use crate::settings_suite::UserSettings;
-use crate::keyboard_shortcuts_overlay::keyboard_shortcuts_overlay;
 use member_list::MembersPlace;
 use crate::style_helpers::{borderless_input, col, pct, px, rounded, section_label};
 use crate::join_modal::JoinServerModal;
@@ -105,6 +104,7 @@ mod rail;
 mod modals;
 mod share_dialog;
 pub(crate) mod user_popups;
+pub(crate) mod keybinds;
 mod popups;
 pub(crate) mod friend_picker;
 mod channel_list;
@@ -721,10 +721,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
     // a full-screen overlay, the same build-once/toggle idiom as `profile_mode`.
     let notif_mode: Signal<bool> = signal(false);
 
-    // Keyboard Shortcuts overlay: the user panel's '?' icon opens it as a
-    // full-screen overlay, the same build-once/toggle idiom as `profile_mode`.
-    let shortcuts_mode: Signal<bool> = signal(false);
-
     // Direct Messages are LIVE only (see the `live_dm_*` state below); the mock
     // DM screen and its state were removed with it.
 
@@ -870,7 +866,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         let covered = notif_mode.get()
             || profile_mode.get()
             || ss_open.get()
-            || shortcuts_mode.get()
             || live_invite_mode.get()
             || share_viewer_open.get()
             || mobile::hidden(mobile::Pane::Chat);
@@ -989,7 +984,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         reactions: reactions.clone(),
         reply_ctx: reply_ctx.clone(),
         reply_target: reply_target.clone(),
-        shortcuts_mode: shortcuts_mode.clone(),
         sidebar_width: sidebar_width.clone(),
         ss_open: ss_open.clone(),
         user_status: user_status.clone(),
@@ -1057,7 +1051,8 @@ fn app_shell(authed: Signal<bool>) -> Element {
         position: Some(Position::Relative),
         ..Default::default()
     };
-    let overlays::OverlaysParts { profile_region, notif_region, shortcuts_region, live_invite_region } = overlays::build(&s);
+    let overlays::OverlaysParts { profile_region, notif_region, live_invite_region } = overlays::build(&s);
+    keybinds::install(&s);
     let directs_el = directs::build(&s);
 
     // The message list keeps to its newest message until the reader scrolls up
@@ -1140,7 +1135,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
             }
             // Painted last so it sits on top of everything when open.
             profile_region
-            shortcuts_region
             // The direct messages, over the open server.
             directs_el
             // User Settings paints after the DM screen: its gear lives in the

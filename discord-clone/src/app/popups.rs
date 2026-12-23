@@ -111,7 +111,7 @@ fn popups(s: &ShellState) -> Rc<Vec<Entry>> {
 fn dialogs(s: &ShellState) -> Rc<Vec<Entry>> {
     let ShellState {
         cc_open, create_open, friend_picker, invite_mode, join_open, live_invite_mode,
-        notif_mode, profile_mode, rc_open, share_dialog_open, share_viewer_open, shortcuts_mode, ss_open, ..
+        notif_mode, profile_mode, rc_open, share_dialog_open, share_viewer_open, ss_open, ..
     } = s.clone();
     Rc::new(vec![
         // These two are asked over any of the others.
@@ -132,12 +132,20 @@ fn dialogs(s: &ShellState) -> Rc<Vec<Entry>> {
         flag(share_dialog_open),
         flag(share_viewer_open),
         flag(live_invite_mode),
-        flag(shortcuts_mode),
         flag(profile_mode),
         flag(notif_mode),
         opt(crate::channel_permissions::open_signal()),
         opt(crate::notif_menu::open_signal()),
     ])
+}
+
+/// Close the open popup, if there is one. `false` while a dialog or a
+/// full-screen pane is open.
+pub(super) fn make_way(s: &ShellState) -> bool {
+    for popup in popups(s).iter().filter(|popup| (popup.open)()) {
+        (popup.close)();
+    }
+    !dialogs(s).iter().any(|dialog| (dialog.open)())
 }
 
 /// The ONE list Escape and Android's Back share: every popup, then every

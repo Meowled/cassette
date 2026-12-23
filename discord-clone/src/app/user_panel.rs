@@ -32,7 +32,7 @@ const PANEL_PAD: f32 = 6.0;
 /// While the user is in a voice channel, a strip above the row says so (see
 /// `voice_strip`).
 pub(super) fn user_panel(s: &ShellState) -> Element {
-    let ShellState { user_status, profile_mode, notif_mode, muted, deafened, status_menu, gateway, .. } = s.clone();
+    let ShellState { user_status, profile_mode, muted, deafened, status_menu, gateway, .. } = s.clone();
     let panel_style = StyleRules {
         // The status menu floats above the panel.
         position: Some(Position::Relative),
@@ -156,13 +156,9 @@ pub(super) fn user_panel(s: &ShellState) -> Element {
             label = "User Settings",
             glyph = SETTINGS,
             size = button_size,
-            on_press = move || {
-                // A phone shows one settings screen at a time: the
-                // gear re-opens it on its section list, so the Log
-                // Out row is reachable even after a test (or a user)
-                // left a section open.
-                crate::app::mobile::show_settings_nav(true);
-                notif_mode.set(true);
+            on_press = {
+                let s = s.clone();
+                move || s.open_user_settings()
             },
         )
     };
