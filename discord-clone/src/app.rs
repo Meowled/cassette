@@ -772,35 +772,17 @@ fn app_shell(authed: Signal<bool>) -> Element {
     let notif_level: Signal<u32> =
         signal(crate::notify::load_mode().unwrap_or(crate::notify::ALL_MESSAGES));
     // --- Live channel management (create / rename / delete) -----------------
-    // Only active in live mode. Each dialog keeps the server it was opened in.
-    // The live channel list they refresh is the same `live_channels` the live
-    // sidebar renders, so a successful op re-fetches `list_channels` and the sidebar's `switch`
-    // (keyed on the channel fingerprint) rebuilds with the new rows. There is
-    // no client-side permission logic — the backend decides and its message is
-    // surfaced inline by the modal on failure.
+    // What each dialog is open for, with the server it was opened in. There is
+    // no client-side permission logic: the backend decides, and the dialog
+    // shows what it says.
     let new_channel: Signal<Option<NewChannel>> = signal(None);
-    let cc_name: Signal<String> = signal(String::new());
-    let cc_busy: Signal<bool> = signal(false);
-    let cc_err: Signal<String> = signal(String::new());
-    let rc_open: Signal<bool> = signal(false);
-    let rc_what: Signal<Option<Renamed>> = signal(None);
-    let rc_name: Signal<String> = signal(String::new());
-    let rc_busy: Signal<bool> = signal(false);
-    let rc_err: Signal<String> = signal(String::new());
+    let renaming: Signal<Option<(Renamed, String)>> = signal(None);
     // The server that the dialog "Invite People" is open for.
     let invite_to: Signal<Option<crate::servers::ServerSummary>> = signal(None);
 
-    // --- "Create a Server" reactive plumbing -------------------------------
-    // `create_open` gates the overlay; `create_name` is the typed name, and
-    // `create_error` / `create_busy` are the inline rejection text and
-    // in-flight guard the modal switches on. Owned here (app_shell scope) and
-    // reset per-open by whoever opens the modal.
+    // The dialogs "Add a Server" and "Join a Server", which own what is typed
+    // into them.
     let create_open: Signal<bool> = signal(false);
-    let create_name: Signal<String> = signal(String::new());
-    let create_error: Signal<String> = signal(String::new());
-    let create_busy: Signal<bool> = signal(false);
-
-    // The "Join a Server" dialog, which owns what is typed into it.
     let join_open: Signal<bool> = signal(false);
 
     let stage_shown = memo(move || crate::voice_stage::open_channel(voice_stage.get(), joined_voice.get()));
@@ -837,9 +819,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         user_profile: user_profile.clone(),
         live_collapsed: live_collapsed.clone(),
         create_open: create_open.clone(),
-        create_name: create_name.clone(),
-        create_error: create_error.clone(),
-        create_busy: create_busy.clone(),
         join_open: join_open.clone(),
         active_live_channel: active_live_channel.clone(),
         active_live_server: active_live_server.clone(),
@@ -848,9 +827,6 @@ fn app_shell(authed: Signal<bool>) -> Element {
         attach_error: attach_error.clone(),
         attach_next_key: attach_next_key.clone(),
         authed: authed.clone(),
-        cc_busy: cc_busy.clone(),
-        cc_err: cc_err.clone(),
-        cc_name: cc_name.clone(),
         composer: composer.clone(),
         deafened: deafened.clone(),
         camera: camera.clone(),
@@ -913,13 +889,9 @@ fn app_shell(authed: Signal<bool>) -> Element {
         rail_unread: rail_unread.clone(),
         unread_channel_server: unread_channel_server.clone(),
         channels_left: Rc::default(),
-        rc_busy: rc_busy.clone(),
-        rc_err: rc_err.clone(),
-        rc_name: rc_name.clone(),
-        rc_open: rc_open.clone(),
-        rc_what,
         reaction_rev: reaction_rev.clone(),
         reactions: reactions.clone(),
+        renaming,
         reply_ctx: reply_ctx.clone(),
         reply_target: reply_target.clone(),
         sidebar_width: sidebar_width.clone(),

@@ -25,38 +25,22 @@ pub(super) struct ModalsParts {
 }
 
 pub(super) fn build(s: &ShellState) -> ModalsParts {
-    let ShellState { active_live_server, cc_busy, cc_err, cc_name, create_busy, create_error, create_name, create_open, invite_to, join_open, live_channels, live_members, live_servers, new_channel, rc_busy, rc_err, rc_name, rc_open, rc_what, ss_open, share_viewer_open, share_watch, joined_voice, live_voice_rev, live_voice_roster, ..} = s.clone();
-    let enter_joined: Rc<dyn Fn(i64)> = Rc::new({
+    let ShellState { active_live_server, create_open, invite_to, join_open, live_members, live_servers, new_channel, renaming, ss_open, share_viewer_open, share_watch, joined_voice, live_voice_rev, live_voice_roster, ..} = s.clone();
+    // A server that was joined or made opens at its first channel.
+    let enter = |dialog: Signal<bool>| -> Rc<dyn Fn(i64)> {
         let shell = s.clone();
-        move |server| {
-            join_open.set(false);
+        Rc::new(move |server| {
+            dialog.set(false);
             enter_live_server(shell.clone(), server, shell.live_unread.clone(), None);
-        }
-    });
+        })
+    };
+    let (enter_joined, enter_made) = (enter(join_open), enter(create_open));
     let join_el = ui! {
         if join_open.get() {
             JoinServerModal(on_close = move || join_open.set(false), on_joined = enter_joined.clone())
         }
     };
 
-    // The new server opens at its first channel.
-    let create_on_create: Rc<dyn Fn(String)> = Rc::new({
-        let shell = s.clone();
-        move |name: String| {
-            let shell = shell.clone();
-            // Anchored on the app shell, where the dialog's signals live.
-            runtime_core::spawn_then_in(&crate::app::shell_alive(), crate::backend::create_server(name), move |made| {
-                match made {
-                    Ok(server) => {
-                        create_open.set(false);
-                        enter_live_server(shell.clone(), server.id, shell.live_unread.clone(), None);
-                    }
-                    Err(why) => create_error.set(why),
-                }
-                create_busy.set(false);
-            });
-        }
-    });
     // The create modal's secondary "Have an invite already? Join a Server"
     // link hands the Join flow to this caller.
     let create_on_join = Press::from({
@@ -66,16 +50,18 @@ pub(super) fn build(s: &ShellState) -> ModalsParts {
     let create_el = ui! {
         if create_open.get() {
             CreateServerModal(
-                open = create_open,
-                name = create_name,
-                error = create_error,
-                busy = create_busy,
-                on_create = Some(create_on_create.clone()),
+                on_close = move || create_open.set(false),
+                on_made = enter_made.clone(),
                 on_join = create_on_join.clone(),
             )
         }
     };
 
+    let take_channels: Rc<dyn Fn(i64, Vec<crate::servers::ChannelSummary>)> = Rc::new({
+        let shell = s.clone();
+        move |server, channels| start::told_channels(&shell, server, channels, None)
+    });
+    let take_renamed = take_channels.clone();
     let open_made: Rc<dyn Fn(i64, i64)> = Rc::new({
         let shell = s.clone();
         move |server, channel| open_channel(&shell, server, channel)
@@ -83,25 +69,20 @@ pub(super) fn build(s: &ShellState) -> ModalsParts {
     let cc_el = ui! {
         if let Some(what) = new_channel.get() {
             CreateChannelModal(
-                open = new_channel,
                 what = what,
-                name = cc_name,
-                busy = cc_busy,
-                error = cc_err,
-                channels = live_channels,
+                on_close = move || new_channel.set(None),
+                on_channels = take_channels.clone(),
                 on_text_channel = open_made.clone(),
             )
         }
     };
     let rc_el = ui! {
-        if rc_open.get() {
+        if let Some((what, name)) = renaming.get() {
             RenameChannelModal(
-                open = rc_open,
-                what = rc_what,
-                name = rc_name,
-                busy = rc_busy,
-                error = rc_err,
-                channels = live_channels,
+                what = what,
+                name = name,
+                on_close = move || renaming.set(None),
+                on_channels = take_renamed.clone(),
             )
         }
     };

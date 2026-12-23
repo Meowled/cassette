@@ -1,15 +1,16 @@
 //! The "Create Channel" dialog, which also makes a category.
 //!
-//! Its signals belong to the caller, which resets them when it opens the
-//! dialog. What the server says against a name shows under the field.
+//! What the server says against a name shows under the field, or in a toast
+//! when the dialog was closed before the answer came.
 
 use std::rc::Rc;
 
-use runtime_core::{component, rx, signal, ui, Element, Signal};
+use runtime_core::{component, rx, signal, ui, Element};
 
 use crate::choice::ChoiceCard;
 use crate::dialog::{Dialog, DialogField, DialogPart};
 use crate::icon_button::Press;
+use crate::servers::ChannelSummary;
 use crate::switch_row::SwitchRow;
 use crate::text_button::{ButtonKind, TextButton};
 
@@ -22,30 +23,31 @@ pub struct NewChannel {
     pub kind: String,
 }
 
-/// `channels` is refreshed when the server made the channel, and
-/// `on_text_channel` then gets the server and the new text channel.
+/// `on_channels` gets the server and its channels once the new one is among
+/// them. `on_text_channel` gets the server and the new text channel, unless the
+/// dialog was closed meanwhile.
 #[component]
 pub fn CreateChannelModal(
-    open: Signal<Option<NewChannel>>,
     #[prop(required)] what: NewChannel,
-    name: Signal<String>,
-    busy: Signal<bool>,
-    error: Signal<String>,
-    channels: Signal<Vec<crate::servers::ChannelSummary>>,
+    #[prop(static)] on_close: Press,
+    #[prop(required)] on_channels: Rc<dyn Fn(i64, Vec<ChannelSummary>)>,
     #[prop(required)] on_text_channel: Rc<dyn Fn(i64, i64)>,
 ) -> Element {
-    let server = what.server;
-    let is_category = what.kind == "category";
+    let NewChannel { server, kind } = what;
+    let is_category = kind == "category";
     let (title, label, placeholder) = if is_category {
         ("Create Category", "Category name", "New Category")
     } else {
         ("Create Channel", "Channel name", "new-channel")
     };
-    let kind = signal(what.kind);
+    let name = signal(String::new());
+    let kind = signal(kind);
     // Hidden from everybody but its maker and the people let in later.
     let private = signal(false);
+    let error = signal(String::new());
+    let busy = signal(false);
 
-    let close = move || open.set(None);
+    let (close, cancel) = (on_close.clone(), on_close.clone());
     let create = Press::from(move || {
         let typed = name.get().trim().to_string();
         if typed.is_empty() || busy.get() {
@@ -53,9 +55,9 @@ pub fn CreateChannelModal(
         }
         let (kind, private) = (kind.get(), private.get());
         let on_made = (kind == "text").then(|| on_text_channel.clone());
+        let (close, on_channels) = (close.clone(), on_channels.clone());
         busy.set(true);
         error.set(String::new());
-        // Anchored on the app shell, where the dialog's signals live.
         runtime_core::spawn_then_in(
             &crate::app::shell_alive(),
             async move {
@@ -67,29 +69,36 @@ pub fn CreateChannelModal(
                 (made, list)
             },
             move |(made, list)| {
+                // The dialog may be closed, or ask for something else, by now.
+                let still_asked = busy.is_alive();
                 match made {
                     Ok(made) => {
                         if let Some(list) = list {
-                            channels.set(list);
+                            on_channels(server, list);
                         }
                         // The permission snapshot predates this channel: reload it, or the new channel reads as
                         // "no permission to send" (it is not in the per-channel list).
                         crate::mentions::reload_perms(server);
-                        open.set(None);
-                        if let Some(on_made) = on_made {
-                            on_made(server, made.channel_id);
+                        if still_asked {
+                            close.run();
+                            if let Some(on_made) = on_made {
+                                on_made(server, made.channel_id);
+                            }
                         }
                     }
-                    Err(why) => error.set(why),
+                    Err(why) if still_asked => {
+                        error.set(why);
+                        busy.set(false);
+                    }
+                    Err(why) => crate::toast::failed(why),
                 }
-                busy.set(false);
             },
         );
     });
     let submit = create.clone();
     let actions = vec![
         ui! {
-            TextButton(test_id = "create-channel-cancel", label = "Cancel", kind = ButtonKind::Secondary, on_press = close)
+            TextButton(test_id = "create-channel-cancel", label = "Cancel", kind = ButtonKind::Secondary, on_press = cancel)
         },
         ui! {
             TextButton(
@@ -103,7 +112,7 @@ pub fn CreateChannelModal(
     let glyph = rx!((!is_category).then(|| if kind.get() == "voice" { icons_lucide::VOLUME_2 } else { icons_lucide::HASH }));
     let can_be_private = !is_category && crate::backend::capabilities().private_channels;
     ui! {
-        Dialog(test_id = "create-channel", title = title, on_close = close, actions = actions) {
+        Dialog(test_id = "create-channel", title = title, on_close = on_close, actions = actions) {
             if !is_category {
                 DialogPart(label = "Channel type") {
                     ChoiceCard(

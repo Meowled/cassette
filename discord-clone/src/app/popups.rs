@@ -122,7 +122,7 @@ fn popups(s: &ShellState) -> Rc<Vec<Entry>> {
 fn dialogs(s: &ShellState) -> Rc<Vec<Entry>> {
     let ShellState {
         create_open, friend_picker, invite_to, join_open, new_channel,
-        notif_mode, profile_mode, rc_open, share_dialog_open, share_viewer_open, ss_open, ..
+        notif_mode, profile_mode, renaming, share_dialog_open, share_viewer_open, ss_open, ..
     } = s.clone();
     Rc::new(vec![
         // These two are asked over any of the others.
@@ -130,7 +130,7 @@ fn dialogs(s: &ShellState) -> Rc<Vec<Entry>> {
         opt(crate::moderation::open_signal()),
         entry(|| crate::avatar_crop::open_signal().get().is_some(), crate::avatar_crop::close),
         opt(new_channel),
-        flag(rc_open),
+        opt(renaming),
         settings(ss_open),
         flag(create_open),
         flag(join_open),

@@ -13,9 +13,6 @@ pub(super) struct ShellState {
     pub(super) attach_error: Signal<String>,
     pub(super) attach_next_key: Signal<i64>,
     pub(super) authed: Signal<bool>,
-    pub(super) cc_busy: Signal<bool>,
-    pub(super) cc_err: Signal<String>,
-    pub(super) cc_name: Signal<String>,
     pub(super) composer: Signal<String>,
     pub(super) deafened: Signal<bool>,
     pub(super) camera: Signal<bool>,
@@ -95,13 +92,10 @@ pub(super) struct ShellState {
     pub(super) unread_channel_server: Rc<RefCell<HashMap<i64, i64>>>,
     /// The channel that was open in a server when the user left it, by server.
     pub(super) channels_left: Rc<RefCell<HashMap<i64, i64>>>,
-    pub(super) rc_busy: Signal<bool>,
-    pub(super) rc_err: Signal<String>,
-    pub(super) rc_name: Signal<String>,
-    pub(super) rc_open: Signal<bool>,
-    pub(super) rc_what: Signal<Option<Renamed>>,
     pub(super) reaction_rev: Signal<u32>,
     pub(super) reactions: Rc<RefCell<ReactionMap>>,
+    /// What the dialog that renames is open for, and its present name.
+    pub(super) renaming: Signal<Option<(Renamed, String)>>,
     pub(super) reply_ctx: Signal<Option<(String, String)>>,
     pub(super) reply_target: Signal<Option<i64>>,
     pub(super) sidebar_width: Signal<f32>,
@@ -111,9 +105,6 @@ pub(super) struct ShellState {
     pub(super) status_menu: Signal<bool>,
 
     pub(super) create_open: Signal<bool>,
-    pub(super) create_name: Signal<String>,
-    pub(super) create_error: Signal<String>,
-    pub(super) create_busy: Signal<bool>,
     pub(super) join_open: Signal<bool>,
     pub(super) live_collapsed: Signal<Vec<i64>>,
     pub(super) user_popup: Signal<Option<super::user_popups::UserPopup>>,
@@ -199,9 +190,6 @@ pub(crate) type PresenceRole = Rc<dyn Fn(i64) -> &'static str>;
 impl ShellState {
     /// Open the dialog that creates a server.
     pub(super) fn ask_new_server(&self) {
-        self.create_name.set(String::new());
-        self.create_error.set(String::new());
-        self.create_busy.set(false);
         self.create_open.set(true);
     }
 
@@ -233,19 +221,12 @@ impl ShellState {
     /// "category" to the open server.
     pub(super) fn ask_new_channel(&self, kind: &str) {
         let Some(server) = self.active_live_server.get() else { return };
-        self.cc_name.set(String::new());
-        self.cc_busy.set(false);
-        self.cc_err.set(String::new());
         self.new_channel.set(Some(NewChannel { server, kind: kind.to_string() }));
     }
 
     /// Open the dialog that gives `what`, now called `name`, another name.
     pub(super) fn ask_rename(&self, what: Renamed, name: &str) {
-        self.rc_what.set(Some(what));
-        self.rc_name.set(name.to_string());
-        self.rc_busy.set(false);
-        self.rc_err.set(String::new());
-        self.rc_open.set(true);
+        self.renaming.set(Some((what, name.to_string())));
     }
 
     /// Ask before the channel `id`, or with `category` the category, is
