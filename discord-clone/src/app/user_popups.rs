@@ -91,16 +91,22 @@ impl UserPopupCtx {
         if self.profile.get().map(|p| p.user_id) != Some(user_id) {
             self.profile.set(None);
         }
-        let profile = self.profile;
+        let (popup, profile) = (self.popup, self.profile);
         let server_id = self.server.get();
         runtime_core::spawn_then_in(
             // Anchored on the app shell: the profile signal lives there, and
             // a popup that closes tears down the node that started this fetch.
             &crate::app::shell_alive(),
             crate::backend::get_user_profile(user_id, server_id),
-            move |result| {
-                if let Ok(p) = result {
-                    profile.set(Some(p));
+            move |result| match result {
+                Ok(p) => profile.set(Some(p)),
+                // There is nothing to put on a card of them. Their menu does
+                // without a profile.
+                Err(why) => {
+                    if matches!(popup.get(), Some(UserPopup::Card { user_id: open, .. }) if open == user_id) {
+                        popup.set(None);
+                        crate::toast::failed(why);
+                    }
                 }
             },
         );

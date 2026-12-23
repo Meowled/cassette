@@ -212,24 +212,25 @@ fn AvatarFrame(#[prop(static)] name: String, #[prop(static)] size: f32, children
     }
 }
 
-/// The chip at a given box size (px): `name`'s picture, or their initial on
-/// `tint` while there is none to mount. Every avatar is a CIRCLE — the radius
+/// The chip at a given box size (px): the picture of the handle `name`, or the
+/// first letter of the name they show on `tint` while there is none to mount.
+/// Every avatar is a CIRCLE — the radius
 /// is always size/2 and decided here, so a call site cannot reintroduce a
 /// rounded square; a surface that wants the chip bigger just passes a bigger
 /// size.
 pub fn avatar_chip(name: &str, tint: &str, size: f32) -> Element {
     let radius = size / 2.0;
-    let initial = name.chars().next().unwrap_or('?').to_uppercase().to_string();
     let alt = format!("{name} avatar");
     let tint = tint.to_string();
     let username = name.to_string();
-    // Keyed on the URL alone, so news about anyone else leaves the picture be.
+    // Keyed on what is drawn, so news about anyone else leaves the picture be.
     let face = switch(
         move || {
             crate::mentions::people_revision();
-            crate::auth::avatar_for(&username)
+            let initial = crate::auth::shown_name(&username).chars().next().unwrap_or('?');
+            (crate::auth::avatar_for(&username), initial)
         },
-        move |url: &Option<String>| match url.as_deref().filter(|url| mountable_avatar_url(url)) {
+        move |(url, initial)| match url.as_deref().filter(|url| mountable_avatar_url(url)) {
             Some(url) => ui! {
                 image(
                     src = crate::auth::media_url(url.to_string()),
@@ -258,7 +259,7 @@ pub fn avatar_chip(name: &str, tint: &str, size: f32) -> Element {
                         font_weight: Some(FontWeight::Bold),
                         color: Some(col(theme::TEXT_STRONG)),
                         ..Default::default()
-                    }) { initial.clone() }
+                    }) { initial.to_uppercase().to_string() }
                 }
             },
         },

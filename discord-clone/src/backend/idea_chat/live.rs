@@ -146,6 +146,22 @@ fn remember<'a>(users: impl IntoIterator<Item = &'a User>) {
     }));
 }
 
+/// What somebody is called whom the state does not know.
+const FORMER_MEMBER: &str = "Former member";
+
+/// The handle of `user`. The state knows everybody the viewer shares a server or a conversation with. Whoever left since they
+/// wrote something is only an id in it, and the server has no way to ask who that is: the id stands in for the handle, which it
+/// can never be, and shows as [`FORMER_MEMBER`].
+pub(crate) fn handle_of(world: &State, user: Id) -> String {
+    if let Some(known) = world.users.get(&user) {
+        return known.handle.clone();
+    }
+    let stand_in = uuid_to_string(user);
+    let person = crate::auth::Person { display_name: Some(FORMER_MEMBER.to_string()), ..Default::default() };
+    crate::auth::remember_people([(stand_in.clone(), person)]);
+    stand_in
+}
+
 pub(crate) fn drop_state() {
     *state().lock().unwrap_or_else(move |p| p.into_inner()) = State::default();
     *cursor().lock().unwrap_or_else(move |p| p.into_inner()) = Cursor::at(0);
@@ -628,11 +644,11 @@ pub(crate) fn reaction(added: bool, channel: Id, message: Id, user: Id, emoji: S
 /// reducer state and the id table.
 ///
 /// Who wrote a message, as its frame names them: the handle, the avatar and the decoration, read from the reducer's
-/// users. An author the state does not know yet is named by id and has neither.
+/// users. An author the state does not know has neither of the last two.
 pub(crate) fn author_of(world: &State, author: Id) -> (String, Option<String>, Option<String>) {
     match world.users.get(&author) {
         Some(user) => (user.handle.clone(), user.avatar.clone(), user.avatar_decoration.clone()),
-        None => (uuid_to_string(author), None, None),
+        None => (handle_of(world, author), None, None),
     }
 }
 
@@ -1560,9 +1576,10 @@ mod tests {
         assert_eq!(author_of(&world, uid(7)), ("al".to_string(), Some("/media/al.png".to_string()), Some("halo".to_string())));
         // Someone with no picture and no decoration stays without.
         assert_eq!(author_of(&world, uid(8)), ("bo".to_string(), None, None));
-        // An author the state does not know is named by id, with nothing to show.
+        // An author the state does not know goes by their id, and shows as somebody who left.
         let (name, avatar, decoration) = author_of(&world, uid(9));
         assert_eq!(name, uuid_to_string(uid(9)));
+        assert_eq!(crate::auth::shown_name(&name), FORMER_MEMBER);
         assert_eq!((avatar, decoration), (None, None));
     }
 

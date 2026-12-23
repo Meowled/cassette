@@ -126,7 +126,7 @@ impl AccountApi for IdeaChatBackend {
         let world = live::snapshot();
         let uuid = live::wire_of(user_id);
         let user = match world.users.get(&uuid) {
-            None => return Err(ServerError::failed("that person is not on this server")),
+            None => return Err(ServerError::failed("You share no server with this person any more.")),
             Some(user) => user.clone(),
         };
         let role = match server_id {

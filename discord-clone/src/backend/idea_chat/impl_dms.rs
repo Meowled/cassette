@@ -145,10 +145,6 @@ fn dm_in(world: &State, channel: Channel) -> Dm {
 /// One wire message as RWND's `DmMessage`: the body comes back readable — a
 /// `<@uuid>` token becomes the person's name, like `message_row` does.
 pub(crate) fn dm_message_of(message: Message, world: &State) -> DmMessage {
-    let author_name = match world.users.get(&message.author) {
-        None => live::see(message.author).to_string(),
-        Some(found) => found.handle.clone(),
-    };
     let author_avatar = match world.users.get(&message.author) {
         None => None,
         Some(found) => found.avatar.clone(),
@@ -157,7 +153,7 @@ pub(crate) fn dm_message_of(message: Message, world: &State) -> DmMessage {
         message_id: live::see(message.id),
         channel_id: live::see(message.channel),
         author_id: live::see(message.author),
-        author_username: author_name,
+        author_username: live::handle_of(world, message.author),
         author_avatar: author_avatar,
         // The client registers what the frame says; "none" here would erase the decoration the roster gave.
         author_decoration: world.users.get(&message.author).and_then(|found| found.avatar_decoration.clone()),

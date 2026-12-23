@@ -191,10 +191,7 @@ pub(crate) fn pinned_of(message: &Message, world: &State) -> PinnedMessage {
         message_id: live::see(message.id),
         channel_id: live::see(message.channel),
         author_id: live::see(message.author),
-        author_username: match world.users.get(&message.author) {
-            Some(user) => user.handle.clone(),
-            None => live::uuid_to_string(message.author),
-        },
+        author_username: live::handle_of(world, message.author),
         content: live::readable_body(&message.body, world),
         created_at: live::millis_at(message.at),
         edited_at: match message.edited_at {

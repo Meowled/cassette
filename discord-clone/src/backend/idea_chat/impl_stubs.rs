@@ -91,7 +91,7 @@ pub(crate) fn search_hit_of(message: &Message, world: &chat_model::live::State) 
         channel_id: live::see(message.channel),
         channel_name: channel_name_of(message.channel, world),
         author_id: live::see(message.author),
-        author_username: author_handle(message.author, world),
+        author_username: live::handle_of(world, message.author),
         author_display_name: display_for(message.author, world),
         author_avatar: avatar_for(message.author, world),
         content: live::readable_body(&message.body, world),
@@ -179,13 +179,6 @@ fn channel_name_of(channel: Id, world: &chat_model::live::State) -> String {
     match world.channels.get(&channel) {
         None => "".to_string(),
         Some(found) => found.name.clone(),
-    }
-}
-
-fn author_handle(user: Id, world: &chat_model::live::State) -> String {
-    match world.users.get(&user) {
-        None => live::see(user).to_string(),
-        Some(found) => found.handle.clone(),
     }
 }
 
