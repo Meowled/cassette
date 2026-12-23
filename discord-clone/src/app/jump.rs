@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use runtime_core::{after_ms_detached, Ref, Signal, ViewHandle};
+use runtime_core::{after_ms_detached, on_scope_drop, Ref, Signal, ViewHandle};
 
 use super::message_view::LiveMsg;
 use super::pages;
@@ -16,13 +16,20 @@ use crate::message_scroller::Follow;
 thread_local! {
     /// The channel and the message of the jump under way.
     static TARGET: Cell<Option<(i64, i64)>> = const { Cell::new(None) };
-    static ROW: Ref<ViewHandle> = Ref::<ViewHandle>::new();
+    static ROW: Cell<Option<Ref<ViewHandle>>> = const { Cell::new(None) };
     static LIST: RefCell<Option<Follow>> = const { RefCell::new(None) };
 }
 
-/// Register the channel's message list.
+/// Register the channel's message list (once, from `app_shell`). A jump ends
+/// with the shell, whose list and signals it uses.
 pub(super) fn install(list: Follow) {
     LIST.with(|l| *l.borrow_mut() = Some(list));
+    ROW.with(|r| r.set(Some(Ref::new())));
+    on_scope_drop(|| {
+        TARGET.with(|t| t.set(None));
+        ROW.with(|r| r.set(None));
+        LIST.with(|l| *l.borrow_mut() = None);
+    });
 }
 
 /// Show the newest message, wherever the reader has scrolled to.
@@ -51,13 +58,13 @@ pub(super) fn goes_to(channel: Option<i64>) -> bool {
 
 /// The ref the target message's row binds.
 pub(super) fn row_ref() -> Ref<ViewHandle> {
-    ROW.with(|r| *r)
+    ROW.with(Cell::get).unwrap_or_default()
 }
 
 /// Scroll so the target row sits near the top. `false` while the row isn't
 /// laid out yet.
 fn scroll_to_target() -> bool {
-    let row = ROW.with(|r| r.with(|h| h.absolute_frame()).flatten());
+    let row = row_ref().with(|h| h.absolute_frame()).flatten();
     LIST.with(|l| {
         let list = l.borrow();
         match (row, list.as_ref().and_then(|list| Some((list, list.top()?)))) {
@@ -133,6 +140,9 @@ fn step(jump: Rc<Jump>, attempt: u32) {
 }
 
 fn scroll_when_drawn(jump: Rc<Jump>, attempt: u32) {
+    if target() != Some(jump.message_id) {
+        return;
+    }
     if scroll_to_target() {
         // Fade the highlight after a moment.
         after_ms_detached(2_500, move || {
