@@ -20,7 +20,7 @@ pub(super) struct RailParts {
 }
 
 pub(super) fn build(s: &ShellState) -> RailParts {
-    let ShellState { active_live_server, create_busy, create_error, create_name, create_open, gateway, live_dm_active, live_dm_mode, live_dms, live_servers, rail_unread, .. } = s.clone();
+    let ShellState { active_live_server, create_busy, create_error, create_name, create_open, friends_snap, gateway, live_dm_active, live_dm_mode, live_dms, live_servers, rail_unread, .. } = s.clone();
     // Owned copy for the tile handlers: the rail lambdas must be `'static`,
     // so they capture this clone (never the `s` reference) and hand it to
     // `enter_live_server` when a tile is tapped.
@@ -72,7 +72,11 @@ pub(super) fn build(s: &ShellState) -> RailParts {
     };
     let dm_hovered = signal(false);
     let unread_in = unread::in_direct(s);
-    let unread_messages = memo(move || live_dms.get().iter().map(|dm| unread_in(dm.channel_id)).sum::<i64>());
+    // What waits there: messages, and requests to be a friend.
+    let waiting = memo(move || {
+        let messages: i64 = live_dms.get().iter().map(|dm| unread_in(dm.channel_id)).sum();
+        messages + crate::friends_view::requests_in(&friends_snap.get())
+    });
     let rail_top = ui! {
         view(style = StyleRules {
             flex_direction: Some(FlexDirection::Column),
@@ -85,7 +89,7 @@ pub(super) fn build(s: &ShellState) -> RailParts {
                 label = "Direct Messages",
                 hovered = dm_hovered,
                 active = live_dm_mode,
-                badge = rx!(short_count(unread_messages.get())),
+                badge = rx!(short_count(waiting.get())),
                 on_press = toggle_dms,
             ) {
                 // The cassette: grey while DMs are closed, the chosen app
