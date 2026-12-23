@@ -95,6 +95,32 @@ impl DmHistory {
         }
     }
 
+    /// `message` was edited and reads `text` now.
+    pub(super) fn edited(&self, conversation: i64, message: i64, text: &str, at: i64) {
+        self.change(conversation, |rows| {
+            let row = rows.iter_mut().find(|m| m.4 == message)?;
+            (row.1, row.3) = (text.to_string(), Some(at));
+            Some(())
+        });
+    }
+
+    /// `message` was deleted.
+    pub(super) fn deleted(&self, conversation: i64, message: i64) {
+        self.change(conversation, |rows| {
+            let at = rows.iter().position(|m| m.4 == message)?;
+            rows.remove(at);
+            Some(())
+        });
+    }
+
+    /// Change the messages of `conversation`, if it is here. `how` answers
+    /// whether it did.
+    fn change(&self, conversation: i64, how: impl FnOnce(&mut Vec<LiveDmMsg>) -> Option<()>) {
+        if self.rows.borrow_mut().get_mut(&conversation).and_then(how).is_some() {
+            self.changed();
+        }
+    }
+
     /// Only the conversations in `list` go on. The messages of one that is gone
     /// go with it: should it come back, more may have been said in between.
     pub(super) fn keep(&self, list: &[Dm]) {

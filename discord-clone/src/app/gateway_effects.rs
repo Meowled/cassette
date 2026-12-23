@@ -368,6 +368,8 @@ pub(super) fn build(s: &ShellState) -> Element {
                 crate::mentions::mark_message(*message_id, me != 0 && mentioned_user_ids.contains(&me));
                 let channel_id = *channel_id;
                 let message_id = *message_id;
+                pages::heard(message_id);
+                live_dm_messages.edited(channel_id, message_id, content, *edited_at);
                 let edited_secs = *edited_at / 1000;
                 let changed = live_buf
                     .borrow_mut()
@@ -404,6 +406,7 @@ pub(super) fn build(s: &ShellState) -> Element {
             {
                 let channel_id = *channel_id;
                 let message_id = *message_id;
+                live_dm_messages.deleted(channel_id, message_id);
                 let changed = live_buf
                     .borrow_mut()
                     .get_mut(&channel_id)
