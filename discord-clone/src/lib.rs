@@ -14,7 +14,9 @@ mod auth;
 mod identity;
 mod servers;
 mod moderation;
+mod account_settings;
 mod confirm;
+mod form;
 mod invite;
 mod pins;
 // Client-side wrapper for the backend's message-reaction `#[server]` RPCs

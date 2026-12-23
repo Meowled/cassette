@@ -112,7 +112,8 @@ pub fn DialogPart(#[prop(static)] label: &'static str, error: String, children: 
 }
 
 /// A one-line field bound to `value`. The caret goes into it as the dialog
-/// opens, and Enter runs `on_submit`. `glyph` is drawn in front of the text.
+/// opens, and Enter runs `on_submit`. `glyph` is drawn in front of the text. A
+/// `secure` one shows dots for what is typed.
 #[component]
 pub fn DialogField(
     #[prop(static)] test_id: &'static str,
@@ -122,6 +123,7 @@ pub fn DialogField(
     glyph: Option<IconData>,
     error: String,
     #[prop(static, default = true)] takes_caret: bool,
+    #[prop(static)] secure: bool,
     #[prop(static)] on_submit: Press,
 ) -> Element {
     let first = glyph.get_untracked();
@@ -137,6 +139,7 @@ pub fn DialogField(
                     on_change = move |typed: String| value.set(typed),
                     placeholder = placeholder.to_string(),
                     autofocus = takes_caret,
+                    secure = secure,
                     style = style,
                     test_id = test_id,
                 )

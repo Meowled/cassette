@@ -12,9 +12,7 @@
 //!   `crate::notify` engine: the level is persisted (localStorage) and read on
 //!   every inbound gateway message, and picking a notifying level also requests
 //!   the browser `Notification` permission so browser toasts start working.
-//! - **Account** — change display name and password, both calling the REAL auth
-//!   backend (`crate::auth::rename_handle` / `change_password`); the session
-//!   token is preserved, so no re-login is needed.
+//! - **My Account** — `crate::account_settings`.
 //! - **Appearance** — an accent-color picker (preset swatches). A true
 //!   dark/light theme toggle is not available to the component library in this
 //!   pass (`StyleRules` has no theme/filter field), so the accent option is the
@@ -33,7 +31,9 @@
 
 use crate::theme;
 use crate::cassette_pair::{CassetteOfferView, ThemeOfferView};
+use crate::account_settings::AccountSettings;
 use crate::choice::{ChoiceColor, ChoiceLine, ChoiceList, ChoicePicture};
+use crate::confirm::Question;
 use crate::icon_button::{IconButton, IconButtonSize, Press};
 use crate::style_helpers::{col, pct, px, rounded, section_label};
 use crate::styles::{
@@ -109,15 +109,11 @@ pub(crate) fn nav_id(label: &str) -> &'static str {
 pub(crate) const CLOSE_COLUMN_PX: f32 = 72.0;
 
 /// One group of related settings rows: a `BG_SECONDARY` card with a small
-/// uppercase muted title and 16px rhythm inside; cards stack at 16px gaps.
+/// uppercase muted title, if any, and 16px rhythm inside; cards stack at 16px gaps.
 /// The content column's grid unit for every settings pane.
 pub(crate) fn settings_card(title: String, children: Vec<Element>) -> Element {
-    let title_el: Element =
-        if title.is_empty() {
-            ui! { view {} }
-        } else {
-            ui! { text(style = section_label()) { title } }
-        };
+    let title = (!title.is_empty()).then(|| ui! { text(style = section_label()) { title } });
+    let children: Vec<Element> = title.into_iter().chain(children).collect();
     ui! {
         view(style = StyleRules {
             flex_direction: Some(FlexDirection::Column),
@@ -130,7 +126,6 @@ pub(crate) fn settings_card(title: String, children: Vec<Element>) -> Element {
             width: Some(pct(100.0)),
             ..rounded(8.0)
         }) {
-            { title_el }
             { children }
         }
     }
@@ -313,280 +308,6 @@ fn voice_tab() -> Element {
                 "DeepFilterNet 3 removes keyboards, fans and room noise from your microphone before it is sent (an 8 MB download the first time); it applies from the next call you join. The microphone applies from the next call too; the speaker changes at once (Chrome and Edge). The screen share choices are what the Share your screen dialog opens on; you can still change them there for one share."
                     .to_string()
             }
-        }
-    }
-}
-
-/// One row of the blocked-users list: the user's chip and name, and an
-/// Unblock button that removes them from the blocked set.
-fn blocked_row(b: &crate::blocks::BlockedUser, blocked: Signal<Vec<crate::blocks::BlockedUser>>, live_rev: Signal<u32>) -> Element {
-    let user_id = b.user_id;
-    ui! {
-        view(style = StyleRules {
-            flex_direction: Some(FlexDirection::Row),
-            align_items: Some(AlignItems::Center),
-            gap: Some(px(10.0)),
-            padding_top: Some(px(6.0)),
-            padding_bottom: Some(px(6.0)),
-            ..Default::default()
-        }) {
-            { crate::avatar_chip::avatar_chip(b.username.as_str(), theme::ACCENT, 28.0) }
-            text(style = StyleRules { flex_grow: Some(runtime_core::Tokenized::Literal(1.0)), font_size: Some(px(14.0)), color: Some(col(theme::TEXT_STRONG)), ..Default::default() }) { crate::auth::shown_name(&b.username) }
-            TextButton(
-                label = "Unblock",
-                kind = ButtonKind::Secondary,
-                size = ButtonSize::Small,
-                on_press = move || crate::blocks::set_blocked(user_id, false, blocked, live_rev, || {}),
-            )
-        }
-    }
-}
-
-/// The **Account** tab: change display name (handle) and password, both against
-/// the real auth backend. Local field signals + a shared message line
-/// (error red / success green) surface the backend's result inline.
-fn account_tab(blocked: Signal<Vec<crate::blocks::BlockedUser>>, live_rev: Signal<u32>) -> Element {
-    let name = signal(String::new());
-    let cur_pw = signal(String::new());
-    let new_pw = signal(String::new());
-    let msg = signal(String::new());
-    let msg_kind = signal(0u32); // 0 = idle, 1 = error, 2 = ok
-    // The result lines are this tab's own signals, so the RPC callbacks are
-    // anchored on the tab and dropped if it closes mid-request.
-    let alive = runtime_core::ScopeAlive::current();
-
-    // Change display name: spawn the RPC, surface the result inline.
-    // A bare `move || {}` closure (its three `Signal` captures are `Copy`, so it
-    // is itself `Copy` and satisfies `IntoAction`'s `F: Fn() + 'static` bound).
-    // The `ui!` macro's `on_click = <closure>` sugar coerces it to an `Action`.
-    // (Not `Rc<dyn Fn()>` — `IntoAction` is not impl'd for `Rc`.)
-    let do_name = {
-        let name = name.clone();
-        let msg = msg.clone();
-        let kind = msg_kind.clone();
-        let alive = alive.clone();
-        move || {
-            let handle = name.get();
-            if handle.trim().is_empty() {
-                msg.set("A display name is required.".to_string());
-                kind.set(1);
-                return;
-            }
-            msg.set(String::new());
-            runtime_core::spawn_then_in(&alive, async move { crate::auth::rename_handle(&handle).await }, move |result| {
-                match result {
-                    Ok(new_name) => {
-                        msg.set(format!("Display name set to {new_name}."));
-                        kind.set(2);
-                    }
-                    Err(e) => {
-                        msg.set(e);
-                        kind.set(1);
-                    }
-                }
-            });
-        }
-    };
-
-    // Change password: the current one is verified server-side before the new
-    // one is applied; the session token is preserved.
-    let do_pw = {
-        let cur = cur_pw.clone();
-        let new = new_pw.clone();
-        let msg = msg.clone();
-        let kind = msg_kind.clone();
-        let alive = alive.clone();
-        move || {
-            let cur_v = cur.get();
-            let new_v = new.get();
-            if cur_v.trim().is_empty() || new_v.trim().is_empty() {
-                msg.set("Current and new password are required.".to_string());
-                kind.set(1);
-                return;
-            }
-            msg.set(String::new());
-            runtime_core::spawn_then_in(&alive, async move { crate::identity::apply_password_change(&cur_v, &new_v).await }, move |result| {
-                match result {
-                    Ok(()) => {
-                        msg.set("Password changed.".to_string());
-                        kind.set(2);
-                    }
-                    Err(e) => {
-                        msg.set(e);
-                        kind.set(1);
-                    }
-                }
-            });
-        }
-    };
-
-    let on_name_change = {
-        let name = name.clone();
-        move |s: String| name.set(s)
-    };
-    let on_cur_change = {
-        let cur = cur_pw.clone();
-        move |s: String| cur.set(s)
-    };
-    let on_new_change = {
-        let new = new_pw.clone();
-        move |s: String| new.set(s)
-    };
-
-    // `borderless_input()` zeroes the four border widths so the `<input>`
-    // UA-default bevel (the light 3D bottom/right edge) doesn't leak as a
-    // partial stroke — the same idiom every other `text_input` in the app uses.
-    let input_style = StyleRules {
-        font_size: Some(px(14.0)),
-        ..crate::style_helpers::text_field_style()
-    };
-
-    let render_blocked_list =
-        move |list: &Vec<crate::blocks::BlockedUser>| -> Element {
-            if list.is_empty() {
-                return ui! {
-                    text(style = StyleRules { font_size: Some(px(13.0)), color: Some(col(theme::TEXT_MUTED)), ..Default::default() }) {
-                        "You haven't blocked anyone.".to_string()
-                    }
-                };
-            }
-            ui! {
-                view(style = StyleRules { flex_direction: Some(FlexDirection::Column), ..Default::default() }) {
-                    for b in list.iter(), key = b.user_id {
-                        { blocked_row(b, blocked, live_rev) }
-                    }
-                }
-            }
-        };
-    let blocked_list = ui! {
-        match blocked.get() {
-            list => {{ (render_blocked_list)(&list) }},
-        }
-    };
-
-    let name_field = ui! {
-        text_input(
-            value = name.clone(),
-            on_change = on_name_change,
-            placeholder = "New display name",
-            style = input_style.clone(),
-            test_id = "settings-name-input",
-        )
-    };
-    let name_save = ui! {
-        button(
-            label = "Save name".to_string(),
-            on_click = do_name,
-            style = crate::styles::ButtonBox().kind(crate::styles::ButtonBoxKind::Primary)
-        )
-    };
-    let pw_cur_field = ui! {
-        text_input(
-            value = cur_pw.clone(),
-            on_change = on_cur_change,
-            placeholder = "Current password",
-            test_id = "settings-pw-current",
-            style = input_style.clone(),
-        )
-    };
-    let pw_new_field = ui! {
-        text_input(
-            value = new_pw.clone(),
-            on_change = on_new_change,
-            placeholder = "New password",
-            test_id = "settings-pw-new",
-            style = input_style.clone(),
-        )
-    };
-    let pw_save = ui! {
-        button(
-            label = "Update password".to_string(),
-            on_click = do_pw,
-            test_id = "settings-pw-save",
-            style = crate::styles::ButtonBox().kind(crate::styles::ButtonBoxKind::Primary)
-        )
-    };
-    let logout_btn = ui! {
-        button(
-            label = "Log out of all devices".to_string(),
-            on_click = move || crate::identity::request_logout_everywhere(),
-            test_id = "logout-everywhere",
-            style = crate::styles::ButtonBox().kind(crate::styles::ButtonBoxKind::DestructiveConfirm)
-        )
-    };
-    let sessions_note = ui! {
-        text(style = StyleRules {
-            font_size: Some(px(13.0)),
-            color: Some(col(theme::TEXT_MUTED)),
-            ..Default::default()
-        }) { "Signs this account out everywhere it is logged in, including here.".to_string() }
-    };
-    // Buttons sit at the right at their own width (as Discord's), not stretched across the card.
-    let right = |b: Element| -> Element {
-        ui! { view(style = StyleRules { flex_direction: Some(FlexDirection::Row), justify_content: Some(JustifyContent::FlexEnd), ..Default::default() }) { { b } } }
-    };
-    // The profile card at the top: the avatar, the display name and the @handle.
-    let me = crate::auth::current_username();
-    let named = me.clone();
-    let shown = move || {
-        crate::mentions::people_revision();
-        crate::auth::shown_name(&named)
-    };
-    let profile_card = ui! {
-        view(style = StyleRules {
-            flex_direction: Some(FlexDirection::Row),
-            align_items: Some(AlignItems::Center),
-            gap: Some(px(16.0)),
-            padding_top: Some(px(16.0)),
-            padding_bottom: Some(px(16.0)),
-            padding_left: Some(px(16.0)),
-            padding_right: Some(px(16.0)),
-            background: Some(col(theme::BG_TERTIARY)),
-            ..rounded(8.0)
-        }, test_id = "account-profile-card") {
-            { crate::avatar_chip::avatar_chip(me.as_str(), theme::ACCENT, 72.0) }
-            view(style = StyleRules { flex_direction: Some(FlexDirection::Column), gap: Some(px(2.0)), ..Default::default() }) {
-                text(style = StyleRules { font_size: Some(px(20.0)), font_weight: Some(runtime_core::FontWeight::Bold), color: Some(col(theme::TEXT_STRONG)), ..Default::default() }) { move || shown() }
-                text(style = StyleRules { font_size: Some(px(14.0)), color: Some(col(theme::TEXT_MUTED)), ..Default::default() }) { format!("@{me}") }
-            }
-        }
-    };
-    let name_card = settings_card("Display name".to_string(), vec![name_field, right(name_save)]);
-    let pw_card = settings_card("Change password".to_string(), vec![pw_cur_field, pw_new_field, right(pw_save)]);
-    let blocked_card = settings_card("Blocked users".to_string(), vec![blocked_list]);
-    let sessions_card = settings_card("Sessions".to_string(), vec![sessions_note, right(logout_btn)]);
-
-    ui! {
-        view(style = StyleRules {
-            flex_direction: Some(FlexDirection::Column),
-            gap: Some(px(16.0)),
-            padding_top: Some(px(16.0)),
-            padding_bottom: Some(px(16.0)),
-            padding_left: Some(px(16.0)),
-            padding_right: Some(px(16.0)),
-            ..Default::default()
-        }) {
-            { profile_card }
-            { name_card }
-            { pw_card }
-            // ── Shared result line ── (reactive: reads `msg`/`msg_kind`)
-            if !msg.get().is_empty() {
-                if msg_kind.get() == 2 {
-                    text(style = StyleRules {
-                        font_size: Some(px(13.0)),
-                        color: Some(col(theme::SUCCESS)),
-                        ..Default::default()
-                    }) { move || msg.get().to_string() }
-                } else {
-                    text(style = StyleRules {
-                        font_size: Some(px(13.0)),
-                        color: Some(col(theme::DANGER)),
-                        ..Default::default()
-                    }) { move || msg.get().to_string() }
-                }
-            }
-            { blocked_card }
-            { sessions_card }
         }
     }
 }
@@ -1364,13 +1085,21 @@ pub fn UserSettings(
     // Profile Effects is a backend capability: an idea-chat build has nothing
     // to set there, so its sidebar row is hidden.
     let effects = crate::backend::capabilities().profile_effects;
+    let on_logout = Press::from(move || {
+        if let Some(run) = &on_logout {
+            run();
+        }
+    });
+    let left = on_logout.clone();
 
     // The selected section, rebuilt when `active` changes. `notif_mode` is
     // the SHARED notification level the gateway reads on every message.
     let render_panel =
         move |tab: &usize| -> Element {
             let body = match *tab {
-                0 => account_tab(blocked, live_rev),
+                0 => ui! {
+                    AccountSettings(section = active, blocked = blocked, live_rev = live_rev, on_logout = left.clone())
+                },
                 1 => crate::profile_settings::ProfileSettings(),
                 2 => crate::profile_effects::ProfileEffects(),
                 3 => appearance_tab(accent),
@@ -1419,9 +1148,10 @@ pub fn UserSettings(
     }
     nav.push(nav_divider());
     let log_out = move || {
-        if let Some(run) = &on_logout {
-            run();
-        }
+        let on_logout = on_logout.clone();
+        let sure = "Are you sure you want to log out?".to_string();
+        let question = Question::new("Log Out", "Logging out…", sure, || async { Ok(()) });
+        crate::confirm::ask(question.then(move || on_logout.run()));
     };
     nav.push(ui! { NavRow(test_id = nav_id("Log Out"), label = "Log Out", danger = true, on_press = log_out) });
     settings_layout(nav, panel, on_close)

@@ -2324,7 +2324,7 @@ fn the_settings_rename_reaches_the_chat_database(_app: &mut App) {
     a.sign_chat_in(&mut browser.app);
     create_server(&mut browser.app, &fresh_name("Rename Hq "));
 
-    // The My Account row renames the handle through the settings input.
+    // My Account has the username in a field.
     browser.app.test_id("user-settings").click();
     browser.app.test_id("settings-nav-my-account").click();
     browser.app.test_id("settings-name-input").assert_visible();
@@ -2333,8 +2333,9 @@ fn the_settings_rename_reaches_the_chat_database(_app: &mut App) {
         panic!("the fresh name is longer than the chat handle limit: {new_handle}");
     }
     browser.app.test_id("settings-name-input").fill(&new_handle);
-    browser.app.text("Save name").click();
-    browser.app.text(&format!("Display name set to {new_handle}.")).assert_visible();
+    browser.app.test_id("settings-name-save").click();
+    browser.app.text("Username changed").assert_visible();
+    browser.app.text(&format!("@{new_handle}")).within(Selector::test_id("account-profile-card")).assert_visible();
     shot(&mut browser.app, "chat-settings-rename");
 
     // The chat database holds the new handle on the account row.
@@ -2357,8 +2358,9 @@ fn a_password_change_stamps_the_account_on_the_chat_database(_app: &mut App) {
     browser.app.test_id("settings-nav-my-account").click();
     browser.app.test_id("settings-pw-current").fill(&a.password);
     browser.app.test_id("settings-pw-new").fill("pass-rwndf-new-2026");
+    browser.app.test_id("settings-pw-again").fill("pass-rwndf-new-2026");
     browser.app.test_id("settings-pw-save").click();
-    browser.app.text("Password changed.").assert_visible();
+    browser.app.text("Password changed").assert_visible();
     shot(&mut browser.app, "chat-password-changed");
 
     // The change stamps the row: the auth epoch goes up, so a session minted

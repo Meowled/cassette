@@ -2376,6 +2376,126 @@ stylesheet! {
     }
 }
 
+/// What a form's remark needs beside its button before it takes a line of its
+/// own.
+const FORM_NOTE_MIN: f32 = 180.0;
+
+stylesheet! {
+    /// Under a form's fields: a remark, and the button that sends it.
+    pub FormFootBox<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::FlexEnd,
+            column_gap: DIALOG_PAD,
+            row_gap: DIALOG_GAP,
+        }
+    }
+}
+
+stylesheet! {
+    pub FormNote<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            flex_basis: FORM_NOTE_MIN,
+            font_size: DIALOG_ERROR_PX,
+        }
+        variant tone {
+            #[default]
+            hint(_t) { color: col(theme::TEXT_MUTED) }
+            error(_t) { color: col(theme::DANGER) }
+        }
+    }
+}
+
+stylesheet! {
+    /// The cards of a settings page, under each other.
+    pub SettingsPage<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            gap: DIALOG_PAD,
+        }
+    }
+}
+
+/// What the names on the account card need beside the button.
+const ACCOUNT_NAMES_MIN: f32 = 140.0;
+
+stylesheet! {
+    /// Who is signed in: the picture, the names, and a button, which goes under
+    /// them where the card is narrow.
+    pub AccountCard<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::FlexEnd,
+            gap: DIALOG_PAD,
+            padding: DIALOG_PAD,
+            border_radius: 8.0,
+            background: col(theme::BG_TERTIARY),
+        }
+    }
+}
+
+stylesheet! {
+    pub AccountNames<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Column,
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            flex_basis: ACCOUNT_NAMES_MIN,
+            min_width: 0.0,
+            gap: 2.0,
+        }
+    }
+}
+
+stylesheet! {
+    pub AccountName<()> {
+        base(_t) {
+            font_size: 20.0,
+            font_weight: FontWeight::Bold,
+            color: col(theme::TEXT_STRONG),
+        }
+    }
+}
+
+stylesheet! {
+    pub AccountHandle<()> {
+        base(_t) {
+            font_size: CHOICE_PX,
+            color: col(theme::TEXT_MUTED),
+        }
+    }
+}
+
+stylesheet! {
+    /// Somebody the user blocked, and the button that ends it.
+    pub BlockedLine<()> {
+        base(_t) {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: CHOICE_PAD_Y,
+            padding_vertical: 6.0,
+        }
+    }
+}
+
+stylesheet! {
+    pub BlockedName<()> {
+        base(_t) {
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            min_width: 0.0,
+            font_size: CHOICE_PX,
+            color: col(theme::TEXT_STRONG),
+        }
+    }
+}
+
 /// The buttons that say what goes for a permission in a channel.
 const RULE_W: f32 = 36.0;
 const RULE_H: f32 = 28.0;
