@@ -1250,13 +1250,20 @@ pub(super) fn message_frame(
 // `MessageActionBar` over the row's top-right. DM rows and a message that is
 // being changed have no such controls.
 
+/// What "Copy Text" takes from a message: its text as the edit box has it. A
+/// sticker and a file without a word have none.
+fn text_to_copy(body: &str) -> Option<String> {
+    let has_text = !body.trim().is_empty() && crate::sticker_msgs::from_body(body).is_none();
+    has_text.then(|| crate::custom_emoji::plain(body))
+}
+
 /// What the rows of a message's menu do; a row whose action is `None` is left
 /// out.
 struct MessageMenuActions {
     react: Option<Rc<dyn Fn()>>,
     edit: Option<Rc<dyn Fn()>>,
     reply: Rc<dyn Fn()>,
-    copy: Rc<dyn Fn()>,
+    copy: Option<Rc<dyn Fn()>>,
     pin: Option<Rc<dyn Fn()>>,
     delete: Option<Rc<dyn Fn()>>,
 }
@@ -1279,8 +1286,12 @@ fn message_overflow_menu(open: super::popups::MenuHandle, bar: Ref<ViewHandle>, 
                 rows.push(Some(("Edit Message", "menu-edit-message", icons_lucide::PENCIL, false, edit)));
             }
             rows.push(Some(("Reply", "menu-reply", icons_lucide::REPLY, false, actions.reply.clone())));
-            rows.push(None);
-            rows.push(Some(("Copy Text", "menu-copy-text", icons_lucide::COPY, false, actions.copy.clone())));
+            if actions.copy.is_some() || actions.pin.is_some() {
+                rows.push(None);
+            }
+            if let Some(copy) = actions.copy.clone() {
+                rows.push(Some(("Copy Text", "menu-copy-text", icons_lucide::COPY, false, copy)));
+            }
             if let Some(pin) = actions.pin.clone() {
                 rows.push(Some(("Pin Message", "menu-pin-message", PIN, false, pin)));
             }
@@ -1425,10 +1436,8 @@ pub(super) fn message_row_with_actions(
     // which calls the backend's `pin_message` RPC and updates the header's pin
     // count (see the live row builder).
 
-    // "Copy text" (from the overflow menu): this row's message body.
-    // `body` is an owned clone so the handler is `Fn` across presses.
-    let body_owned = body.to_string();
-    let on_copy = Rc::new(move || crate::toast::copy(body_owned.clone(), "Message copied"));
+    let on_copy = text_to_copy(body)
+        .map(|text| Rc::new(move || crate::toast::copy(text.clone(), "Message copied")) as Rc<dyn Fn()>);
 
     use discord_server::permissions::Permissions;
     let menu = message_overflow_menu(
@@ -1535,6 +1544,20 @@ mod grouping_tests {
     #[test]
     fn grouped_rows_gap_is_small_and_fixed() {
         assert!(GROUPED_ROW_GAP_PX >= 2.0 && GROUPED_ROW_GAP_PX <= 4.0);
+    }
+}
+
+#[cfg(test)]
+mod copy_tests {
+    use super::text_to_copy;
+    use discord_server::server_settings::StickerCopy;
+
+    #[test]
+    fn only_words_are_copied_and_an_emoji_by_its_name() {
+        assert_eq!(text_to_copy("hi <:wave:4000>").as_deref(), Some("hi :wave:"));
+        assert_eq!(text_to_copy(" "), None);
+        let sticker = StickerCopy { id: 1, name: "wave".to_string(), image: String::new() };
+        assert_eq!(text_to_copy(&crate::sticker_msgs::channel_body(9, Some(&sticker), "")), None);
     }
 }
 
