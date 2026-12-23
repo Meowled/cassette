@@ -6,6 +6,8 @@ use crate::icon_button::Press;
 use crate::menu::MenuItem;
 use crate::message_action_bar::MessageActionBar;
 use crate::text_button::{ButtonKind, ButtonSize, TextButton};
+use crate::file_card::FileCard;
+use crate::spoiler_tag::SpoilerTag;
 use crate::theme;
 use super::*;
 use runtime_core::primitives::portal::ViewportRect;
@@ -69,16 +71,7 @@ pub(super) fn attachment_cell(a: &discord_server::server_settings::MessageAttach
             None => "File".to_string(),
         };
         let href = crate::auth::media_url(a.url.clone());
-        return ui! {
-            view(style = StyleRules { flex_shrink: Some(grow(0.0)), ..Default::default() })
-                { { crate::profile_settings::file_chip(&name, &kind, 260.0, 52.0) } }
-                .on_touch(move |ev| {
-                    if ev.phase == TouchPhase::Ended {
-                        crate::open_url::open(&href);
-                    }
-                    TouchResponse::CONSUMED
-                })
-        };
+        return ui! { FileCard(name = name, kind = kind, on_press = move || { crate::open_url::open(&href); }) };
     }
     let size = a.width.zip(a.height);
     let (w, h) = attachment_box(size, mobile::media_max_width(max_w), max_h);
@@ -517,11 +510,9 @@ fn mention_pill(seg: discord_server::server_roles::MentionSeg) -> Element {
         MentionSeg::Everyone(w) => (format!("@{w}"), col(theme::MENTION_TEXT), col(theme::MENTION_BG), None),
         MentionSeg::Text(t) => (t, col(TEXT), col("transparent"), None),
     };
-    let style = crate::styles::MentionPill().background(bg);
-    let text_style = crate::styles::MentionPillText().color(fg);
     match user {
         Some(id) => ui! {
-            view(style = style, test_id = "mention-pill") { text(style = text_style) { label } }
+            view(test_id = "mention-pill") { text(style = crate::styles::MentionLink()) { label } }
             .on_touch(move |ev| {
                 if ev.phase == TouchPhase::Ended {
                     let p = ev.window_position;
@@ -530,7 +521,11 @@ fn mention_pill(seg: discord_server::server_roles::MentionSeg) -> Element {
                 TouchResponse::CONSUMED
             })
         },
-        None => ui! { view(style = style, test_id = "mention-pill") { text(style = text_style) { label } } },
+        None => ui! {
+            view(style = crate::styles::MentionPill().background(bg), test_id = "mention-pill") {
+                text(style = crate::styles::MentionPillText().color(fg)) { label }
+            }
+        },
     }
 }
 
@@ -565,7 +560,7 @@ pub(super) fn message_body_piece(piece: &BodyPiece, emoji_size: crate::styles::B
                 margin_right: Some(px(2.0)),
                 ..Default::default()
             }) {
-                { crate::spoiler_tag::SpoilerTag(inner.to_string().into()) }
+                SpoilerTag(text = inner.clone())
             }
         },
         BodyPiece::CustomEmoji(id, name) => crate::custom_emoji::emoji_view(*id, name.as_str(), custom_px),
@@ -1305,8 +1300,8 @@ pub(crate) fn message_row(
         Some(press) => {
             let press2 = press.clone();
             (
-                ui! { view { { avatar_chip } }.on_touch(move |ev| (press)(ev)) },
-                ui! { view(test_id = "msg-author-name") { text(style = crate::styles::AuthorName().color(name_color)) { crate::auth::shown_name(author) } }.on_touch(move |ev| (press2)(ev)) },
+                ui! { view(style = crate::styles::AuthorFace()) { { avatar_chip } }.on_touch(move |ev| (press)(ev)) },
+                ui! { view(test_id = "msg-author-name") { text(style = crate::styles::AuthorLink().color(name_color)) { crate::auth::shown_name(author) } }.on_touch(move |ev| (press2)(ev)) },
             )
         }
         None => (avatar_chip, ui! { view(test_id = "msg-author-name") { text(style = crate::styles::AuthorName().color(name_color)) { crate::auth::shown_name(author) } } }),

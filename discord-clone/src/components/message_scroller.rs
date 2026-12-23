@@ -177,7 +177,7 @@ pub fn MessageScroller(
 ) -> Element {
     let jump = {
         let follow = follow.clone();
-        JumpToBottomButton(follow.away, Rc::new(move || follow.to_newest()))
+        ui! { JumpToBottomButton(visible = follow.away, on_jump = move || follow.to_newest()) }
     };
     let (on_scroll, list, window) = (follow.clone(), follow.clone(), follow.clone());
     ui! {

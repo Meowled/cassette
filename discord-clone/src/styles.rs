@@ -222,6 +222,31 @@ stylesheet! {
 }
 
 stylesheet! {
+    /// The author name where a press on it opens their card.
+    pub AuthorLink<()> {
+        base(_t) {
+            font_size: 15.0,
+            font_weight: FontWeight::SemiBold,
+            color: col(theme::TEXT_STRONG),
+            cursor: Cursor::Pointer,
+        }
+        state hovered(_t) { underline: true }
+        override color: Tokenized<Color>
+    }
+}
+
+stylesheet! {
+    /// The author's picture where a press on it opens their card.
+    pub AuthorFace<()> {
+        base(_t) {
+            flex_shrink: 0.0,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+    }
+}
+
+stylesheet! {
     /// The body's inline flow: text runs, emoji, mention pills, spoilers.
     pub MessageBodyFlow<()> {
         base(_t) {
@@ -259,6 +284,25 @@ stylesheet! {
             background: col(theme::MENTION_BG),
         }
         override background: Tokenized<Color>
+    }
+}
+
+stylesheet! {
+    /// A mention of a person: a press on it opens their card.
+    pub MentionLink<()> {
+        base(_t) {
+            padding_horizontal: 2.0,
+            border_radius: 3.0,
+            font_size: 15.0,
+            font_weight: FontWeight::SemiBold,
+            color: col(theme::MENTION_TEXT),
+            background: col(theme::MENTION_BG),
+            cursor: Cursor::Pointer,
+        }
+        state hovered(_t) {
+            color: col(theme::TEXT_ON_ACCENT),
+            background: col(theme::ACCENT),
+        }
     }
 }
 
@@ -343,10 +387,13 @@ stylesheet! {
             padding_horizontal: 8.0,
             padding_vertical: 3.0,
             height: 22.0,
+            flex_shrink: 0.0,
             border_radius: 11.0,
             border_width: 1.0,
             background: col(theme::BG_PRIMARY),
             border_color: col(theme::BUTTON_SECONDARY),
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
         }
         variant reacted {
             #[default]
@@ -358,6 +405,9 @@ stylesheet! {
         }
         state hovered(_t) {
             border_color: col(theme::INTERACTIVE),
+        }
+        state pressed(_t) {
+            background: col(theme::BG_SELECTED),
         }
     }
 }
@@ -380,20 +430,191 @@ stylesheet! {
     }
 }
 
+/// The space around a search result, and between its lines.
+const HIT_PAD_X: f32 = 12.0;
+const HIT_PAD_Y: f32 = 10.0;
+const HIT_GAP: f32 = 4.0;
+
 stylesheet! {
-    /// The round "add reaction" button at the end of the strip.
-    pub AddReactionButton<()> {
+    /// One message that a search found. A press leads to it.
+    pub SearchHit<()> {
         base(_t) {
-            position: Position::Relative,
-            width: 26.0,
-            height: 26.0,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            background: col(theme::BG_INPUT),
-            border_radius: 13.0,
+            flex_direction: FlexDirection::Column,
+            flex_shrink: 0.0,
+            gap: HIT_GAP,
+            padding_horizontal: HIT_PAD_X,
+            padding_vertical: HIT_PAD_Y,
+            border_radius: 6.0,
+            background: col(theme::BG_PRIMARY),
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
         }
-        state hovered(_t) {
-            background: col(theme::BG_HOVER),
+        state hovered(_t) { background: col(theme::BG_SELECTED) }
+    }
+}
+
+stylesheet! {
+    pub SearchHitText<()> {
+        base(_t) { font_size: 14.0 }
+        variant part {
+            #[default]
+            place(_t) { font_size: 12.0, color: col(theme::TEXT_MUTED) }
+            author(_t) { font_weight: FontWeight::SemiBold, color: col(theme::TEXT_STRONG) }
+            body(_t) { color: col(theme::TEXT_NORMAL) }
+        }
+    }
+}
+
+/// What a spoiler keeps free around its text, and a file's card around its
+/// parts; the size of a file's name and of what stands under it.
+const SPOILER_PAD_X: f32 = 8.0;
+const SPOILER_PAD_Y: f32 = 4.0;
+const FILE_PAD: f32 = 10.0;
+const FILE_NAME_PX: f32 = 13.0;
+const FILE_NOTE_PX: f32 = 11.0;
+
+stylesheet! {
+    /// Text between `||` and `||`. A press covers or uncovers it.
+    pub Spoiler<()> {
+        base(_t) {
+            padding_horizontal: SPOILER_PAD_X,
+            padding_vertical: SPOILER_PAD_Y,
+            border_radius: 6.0,
+            cursor: Cursor::Pointer,
+        }
+        variant covered {
+            #[default]
+            yes(_t) {
+                background: col(theme::BG_TERTIARY),
+                user_select: UserSelect::None,
+            }
+            no(_t) { background: col(theme::BG_SELECTED) }
+        }
+        state hovered(_t) { background: col(theme::BG_SELECTED) }
+    }
+}
+
+stylesheet! {
+    pub SpoilerText<()> {
+        base(_t) { font_size: 15.0 }
+        variant covered {
+            #[default]
+            yes(_t) { color: col("transparent") }
+            no(_t) { color: col(theme::TEXT_STRONG) }
+        }
+    }
+}
+
+stylesheet! {
+    /// The card of a file that a message carries. A press opens the file.
+    pub FileCard<()> {
+        base(_t) {
+            width: 260.0,
+            height: 52.0,
+            flex_direction: FlexDirection::Row,
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            gap: 8.0,
+            padding_horizontal: FILE_PAD,
+            border_radius: 6.0,
+            overflow: Overflow::Hidden,
+            background: col(theme::BG_TERTIARY),
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        state hovered(_t) { background: col(theme::BG_SELECTED) }
+    }
+}
+
+stylesheet! {
+    pub FileText<()> {
+        base(_t) { max_lines: 1u32 }
+        variant part {
+            #[default]
+            name(_t) { font_size: FILE_NAME_PX, color: col(theme::TEXT_LINK) }
+            note(_t) { font_size: FILE_NOTE_PX, color: col(theme::TEXT_MUTED) }
+        }
+    }
+}
+
+stylesheet! {
+    /// The bar over a channel's messages that says how many are new.
+    pub UnreadBar<()> {
+        base(_t) {
+            position: Position::Absolute,
+            top: 0.0,
+            left: 0.0,
+            right: 0.0,
+            height: 30.0,
+            padding_left: 16.0,
+            padding_right: 12.0,
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            background: col(theme::ACCENT),
+            z_index: 5,
+        }
+    }
+}
+
+stylesheet! {
+    /// One of the two actions in that bar.
+    pub UnreadBarAction<()> {
+        base(_t) {
+            height: 30.0,
+            justify_content: JustifyContent::Center,
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        variant reach {
+            #[default]
+            own(_t) { flex_shrink: 0.0 }
+            rest(_t) { flex_grow: 1.0, flex_shrink: 1.0, min_width: 0.0 }
+        }
+        state hovered(_t) { opacity: 0.85 }
+        state pressed(_t) { opacity: 0.7 }
+    }
+}
+
+stylesheet! {
+    pub UnreadBarText<()> {
+        base(_t) {
+            font_size: 13.0,
+            font_weight: FontWeight::SemiBold,
+            max_lines: 1u32,
+            color: col(theme::TEXT_ON_ACCENT),
+        }
+    }
+}
+
+stylesheet! {
+    /// The button over the messages that leads back to the newest one.
+    pub JumpButton<()> {
+        base(_t) {
+            position: Position::Absolute,
+            bottom: 16.0,
+            right: 16.0,
+            height: 32.0,
+            padding_horizontal: 12.0,
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            gap: 6.0,
+            border_radius: 16.0,
+            background: col(theme::ACCENT),
+            shadow: Shadow { x: 0.0, y: 2.0, blur: 8.0, color: col(theme::SHADOW) },
+            cursor: Cursor::Pointer,
+            user_select: UserSelect::None,
+        }
+        state hovered(_t) { background: col(theme::ACCENT_HOVER) }
+        state pressed(_t) { opacity: 0.85 }
+    }
+}
+
+stylesheet! {
+    pub JumpLabel<()> {
+        base(_t) {
+            font_size: 13.0,
+            font_weight: FontWeight::SemiBold,
+            color: col(theme::TEXT_ON_ACCENT),
         }
     }
 }
@@ -1117,15 +1338,6 @@ stylesheet! {
             font_size: TOAST_TITLE_PX,
             font_weight: FontWeight::SemiBold,
             color: col(theme::TEXT_STRONG),
-        }
-    }
-}
-
-stylesheet! {
-    /// A flexible gap that pushes what follows to the end of a row.
-    pub Spacer<()> {
-        base(_t) {
-            flex_grow: 1.0,
         }
     }
 }

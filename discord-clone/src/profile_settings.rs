@@ -21,19 +21,15 @@
 //!   the labels reactively (the
 //!   `ServerSettingsPanel` triple, minus the paste input).
 
-use icons_lucide::FILE;
-use runtime_core::icon;
 use crate::theme;
 use crate::controls::{ButtonKind};
-use crate::style_helpers::{col, px, rounded};
+use crate::style_helpers::{col, px};
 use runtime_core::{
     component,
     ui,
-    AlignItems,
     Element,
     FlexDirection,
     JustifyContent,
-    Overflow,
     StyleRules,
     Tokenized,
     TouchPhase,
@@ -238,44 +234,6 @@ pub fn validate_and_encode_file(filename: &str, declared_mime: &str, bytes: &[u8
     }
     let mime = attachment_mime(filename, declared_mime, bytes);
     Ok(format!("data:{};base64,{}", mime, b64_encode(bytes)))
-}
-
-/// A file card: a document icon, the name (one line, cut with an ellipsis) and a small second line (a size or a type).
-/// `width` is the card's width; the height is `height`. Used on the composer strip and under messages.
-pub fn file_chip(name: &str, detail: &str, width: f32, height: f32) -> Element {
-    let name = name.to_string();
-    let detail = detail.to_string();
-    ui! {
-        view(style = StyleRules {
-            width: Some(px(width)),
-            height: Some(px(height)),
-            flex_direction: Some(FlexDirection::Row),
-            align_items: Some(AlignItems::Center),
-            gap: Some(px(8.0)),
-            padding_left: Some(px(10.0)),
-            padding_right: Some(px(10.0)),
-            background: Some(col(theme::BG_TERTIARY)),
-            flex_shrink: Some(grow(0.0)),
-            overflow: Some(Overflow::Hidden),
-            ..rounded(6.0)
-        }, test_id = "file-chip") {
-            icon(FILE).color(|| theme::live(theme::TEXT_LINK)).size(22.0)
-            view(style = StyleRules { flex_direction: Some(FlexDirection::Column), flex_shrink: Some(grow(1.0)), min_width: Some(px(0.0)), ..Default::default() }) {
-                text(style = StyleRules {
-                    font_size: Some(px(13.0)),
-                    color: Some(col(theme::TEXT_LINK)),
-                    max_lines: Some(1u32),
-                    ..Default::default()
-                }) { name }
-                text(style = StyleRules {
-                    font_size: Some(px(11.0)),
-                    color: Some(col(theme::TEXT_MUTED)),
-                    max_lines: Some(1u32),
-                    ..Default::default()
-                }) { detail }
-            }
-        }
-    }
 }
 
 /// A short size for a file card: "850 B", "12 KB", "3.4 MB".

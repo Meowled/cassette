@@ -1019,7 +1019,7 @@ fn a_text_file_attachment_shows_as_a_card_in_both_browsers(_app: &mut App) {
 
     // 1. Staging: any type is accepted and a non-image shows as a file card with its name (the mime is guessed from ".txt").
     browser_a.app.call_function("attach.stage", json!({"mime": "application/octet-stream", "data_b64": "aGVsbG8gZnJvbSBhIGZpbGU=", "filename": "staged.txt"}));
-    assert!(eventually(10, || browser_a.app.test_id("file-chip").count() > 0), "the staged file did not show as a file card on the composer strip");
+    assert!(eventually(10, || browser_a.app.test_id("composer-staged").count() > 0), "the staged file did not show as a card in the message box");
     browser_a.app.text("staged.txt").assert_visible();
     shot(&mut browser_a.app, "chat-file-staged");
 

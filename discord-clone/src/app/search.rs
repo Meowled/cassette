@@ -4,9 +4,11 @@
 //! result jumps to the message.
 
 use crate::icon_button::{IconButton, IconButtonSize};
+use crate::styles::{SearchHit, SearchHitText, SearchHitTextPart};
 use crate::text_button::{ButtonKind, ButtonSize, TextButton};
 use crate::theme;
 use discord_server::search::SearchResults;
+use runtime_core::{pressable, IntoElement};
 use super::*;
 
 // Only the filters idea-chat's search answers: `mentions:`, `has:`, `pinned:`
@@ -38,35 +40,15 @@ fn search_result_row(hit: &discord_server::search::SearchHit, on_jump: Rc<dyn Fn
         body = "(attachment)".to_string();
     }
     let meta = format!("#{}  ·  {}", hit.channel_name, super::time_fmt::format_full_when(hit.created_at / 1000));
-    let muted12 = StyleRules { font_size: Some(px(12.0)), color: Some(col(theme::TEXT_MUTED)), ..Default::default() };
-    ui! {
-        view(style = StyleRules {
-            flex_direction: Some(FlexDirection::Column),
-            gap: Some(px(4.0)),
-            background: Some(col(theme::BG_PRIMARY)),
-            padding_top: Some(px(10.0)),
-            padding_bottom: Some(px(10.0)),
-            padding_left: Some(px(12.0)),
-            padding_right: Some(px(12.0)),
-            ..rounded(6.0)
-        }) {
-            text(style = muted12) { meta }
-            text(style = StyleRules {
-                font_size: Some(px(14.0)),
-                font_weight: Some(FontWeight::SemiBold),
-                color: Some(col(theme::TEXT_STRONG)),
-                ..Default::default()
-            }) { author }
-            text(style = StyleRules { font_size: Some(px(14.0)), color: Some(col(theme::TEXT_NORMAL)), ..Default::default() }) { body }
-        }
-        .on_touch(move |ev| {
-            if ev.phase == TouchPhase::Ended {
-                jump(cid, mid);
-                results.set(None);
-            }
-            TouchResponse::CONSUMED
-        })
-    }
+    let lines = [(SearchHitTextPart::Place, meta), (SearchHitTextPart::Author, author), (SearchHitTextPart::Body, body)];
+    let content = lines.into_iter().map(|(part, line)| ui! { text(style = SearchHitText().part(part)) { line } }).collect();
+    pressable(content, move || {
+        jump(cid, mid);
+        results.set(None);
+    })
+    .with_style(SearchHit())
+    .test_id("search-hit")
+    .into_element()
 }
 
 /// Whether the results panel is open: it holds results. This is the whole

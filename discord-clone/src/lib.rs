@@ -152,6 +152,8 @@ mod pinned_messages_panel;
 mod toast;
 #[path = "components/invite_expiry_selector.rs"]
 mod invite_expiry_selector;
+#[path = "components/file_card.rs"]
+mod file_card;
 #[path = "components/reply_preview_bar.rs"]
 mod reply_preview_bar;
 #[path = "components/reply_reference_strip.rs"]

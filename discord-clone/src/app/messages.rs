@@ -4,13 +4,14 @@
 use crate::hint::{Hint, HintPlace};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::skeleton::{Skeleton, SkeletonKind};
+use crate::styles::{UnreadBar, UnreadBarAction, UnreadBarActionReach, UnreadBarText};
 use crate::text_button::TextButton;
 use crate::theme;
 use crate::unsent_message::UnsentMessage;
 use super::*;
 use discord_server::permissions::Permissions;
 use icons_lucide::MESSAGES_SQUARE;
-use runtime_core::{component, rx};
+use runtime_core::{component, pressable, rx, IntoElement};
 
 pub(super) struct MessagesParts {
     pub(super) header: Element,
@@ -564,56 +565,28 @@ pub(super) fn build(s: &ShellState) -> MessagesParts {
                     format!("{count} new messages")
                 };
                 let jump = on_jump.clone();
+                let to_first = pressable(vec![ui! { text(style = UnreadBarText()) { label } }], move || {
+                    unread_bar_sig.set(None);
+                    jump(cid, first_id);
+                })
+                .with_style(UnreadBarAction().reach(UnreadBarActionReach::Rest))
+                .test_id("unread-bar-jump")
+                .into_element();
+                let mark = pressable(vec![ui! { text(style = UnreadBarText()) { "Mark As Read" } }], move || {
+                    unread_bar_sig.set(None);
+                    // Detached: the mark-read's result isn't read by the
+                    // screen (the badge above already cleared), so the RPC
+                    // must outlive this row's handler.
+                    runtime_core::driver::spawn_detached(async move {
+                        let _ = crate::backend::mark_read(cid, last_id).await;
+                    });
+                })
+                .with_style(UnreadBarAction())
+                .into_element();
                 ui! {
-                    view(style = StyleRules {
-                        position: Some(Position::Absolute),
-                        top: Some(px(0.0)),
-                        left: Some(px(0.0)),
-                        right: Some(px(0.0)),
-                        height: Some(px(30.0)),
-                        padding_left: Some(px(16.0)),
-                        padding_right: Some(px(12.0)),
-                        flex_direction: Some(FlexDirection::Row),
-                        align_items: Some(AlignItems::Center),
-                        background: Some(col(theme::ACCENT)),
-                        z_index: Some(5),
-                        ..Default::default()
-                    }) {
-                        view(style = StyleRules { flex_grow: Some(grow(1.0)), ..Default::default() }, test_id = "unread-bar-jump") {
-                            text(style = StyleRules {
-                                font_size: Some(px(13.0)),
-                                font_weight: Some(FontWeight::SemiBold),
-                                color: Some(col(theme::TEXT_ON_ACCENT)),
-                                ..Default::default()
-                            }) { label }
-                        }
-                        .on_touch(move |ev| {
-                            if ev.phase == TouchPhase::Ended {
-                                unread_bar_sig.set(None);
-                                jump(cid, first_id);
-                            }
-                            TouchResponse::CONSUMED
-                        })
-                        view {
-                            text(style = StyleRules {
-                                font_size: Some(px(13.0)),
-                                font_weight: Some(FontWeight::SemiBold),
-                                color: Some(col(theme::TEXT_ON_ACCENT)),
-                                ..Default::default()
-                            }) { "Mark As Read".to_string() }
-                        }
-                        .on_touch(move |ev| {
-                            if ev.phase == TouchPhase::Ended {
-                                unread_bar_sig.set(None);
-                                // Detached: the mark-read's result isn't read by the
-                                // screen (the badge above already cleared), so the RPC
-                                // must outlive this row's handler.
-                                runtime_core::driver::spawn_detached(async move {
-                                    let _ = crate::backend::mark_read(cid, last_id).await;
-                                });
-                            }
-                            TouchResponse::CONSUMED
-                        })
+                    view(style = UnreadBar()) {
+                        to_first
+                        mark
                     }
                 }
             },

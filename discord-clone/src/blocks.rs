@@ -4,11 +4,10 @@
 //! user's messages. The server side is `discord_server::blocks`.
 
 use crate::theme;
-use runtime_core::{
-    ui, AlignItems, Element, FlexDirection, FontWeight, Signal, StyleRules, TouchPhase, TouchResponse,
-};
+use runtime_core::{ui, AlignItems, Element, FlexDirection, Signal, StyleRules};
 
 use crate::style_helpers::{col, px};
+use crate::text_button::{ButtonKind, TextButton};
 
 pub use crate::backend::BlockedUser;
 
@@ -70,22 +69,12 @@ pub fn hidden_run_row(ids: Vec<i64>, revealed: Signal<Vec<i64>>) -> Element {
         }) {
             text(style = StyleRules { font_size: Some(px(14.0)), color: Some(col(theme::TEXT_MUTED)), ..Default::default() }) { label }
             text(style = StyleRules { font_size: Some(px(14.0)), color: Some(col(theme::TEXT_MUTED)), ..Default::default() }) { "—".to_string() }
-            view {
-                text(style = StyleRules {
-                    font_size: Some(px(14.0)),
-                    font_weight: Some(FontWeight::SemiBold),
-                    color: Some(col(theme::TEXT_LINK)),
-                    ..Default::default()
-                }) { "Show".to_string() }
-            }
-            .on_touch(move |ev| {
-                if ev.phase == TouchPhase::Ended {
-                    let mut shown = revealed.get();
-                    shown.extend(ids.iter().copied());
-                    revealed.set(shown);
-                }
-                TouchResponse::CONSUMED
-            })
+            TextButton(
+                test_id = "blocked-show",
+                label = "Show",
+                kind = ButtonKind::Link,
+                on_press = move || revealed.update(|shown| [shown.as_slice(), &ids].concat()),
+            )
         }
     }
 }
