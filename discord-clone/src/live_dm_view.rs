@@ -25,6 +25,7 @@
 use crate::theme;
 use std::rc::Rc;
 
+use discord_server::dms::DmParticipant;
 use runtime_core::accessibility::Role;
 use runtime_core::primitives::portal::ElementSide;
 use runtime_core::{
@@ -155,13 +156,14 @@ fn dm_candidates(
     out
 }
 
-/// The candidates whose name contains `query` (case-insensitive), at most
-/// `limit` of them.
+/// The candidates whose username or display name contains `query`
+/// (case-insensitive), at most `limit` of them.
 fn dm_matches(candidates: &[(i64, String)], query: &str, limit: usize) -> Vec<(i64, String)> {
     let q = query.trim().to_lowercase();
+    let is_in = |name: &str| name.to_lowercase().contains(&q);
     candidates
         .iter()
-        .filter(|(_, name)| name.to_lowercase().contains(&q))
+        .filter(|(_, name)| is_in(name) || is_in(&crate::auth::shown_name(name)))
         .take(limit)
         .cloned()
         .collect()
@@ -308,7 +310,7 @@ mod dm_find_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::{DmRow, LiveDmMsg, dm_rows, row_key};
+    use super::{DmParticipant, DmRow, LiveDmMsg, dm_rows, row_key};
 
     fn msg(id: i64) -> LiveDmMsg {
         by("amy", id)
@@ -325,7 +327,7 @@ mod tests {
 
     fn rows(buf: &[LiveDmMsg], blocked: &[&str], shown: &[i64]) -> Vec<DmRow> {
         let blocked: Vec<String> = blocked.iter().map(|b| b.to_string()).collect();
-        dm_rows(buf, &[], "amy", &blocked, shown, None, 0, 0)
+        dm_rows(buf, &[], "amy", &blocked, shown, &[], 0, 0)
     }
 
     /// Each row as its message ids, with a `+` where it joins the row above.
@@ -364,6 +366,27 @@ mod tests {
         let mut buf = vec![msg(1), msg(2), msg(3)];
         buf[1].3 = Some(2_000);
         assert_eq!(sketch(&rows(&buf, &[], &[])), ["day", "1", "2", "+3"]);
+    }
+
+    #[test]
+    fn the_others_in_a_group_open_their_cards() {
+        let person = |user_id, name: &str| DmParticipant {
+            user_id,
+            username: name.to_string(),
+            display_name: None,
+            avatar_url: None,
+            avatar_decoration: None,
+        };
+        let buf = [by("amy", 1), by("bo", 2), by("cy", 3), by("left", 4)];
+        let rows = dm_rows(&buf, &[], "amy", &[], &[], &[person(8, "bo"), person(9, "cy")], 0, 0);
+        let cards: Vec<Option<i64>> = rows
+            .iter()
+            .filter_map(|row| match row {
+                DmRow::Message { card, .. } => Some(*card),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(cards, [None, Some(8), Some(9), None]);
     }
 
     #[test]
@@ -688,15 +711,15 @@ impl DmRow {
 /// The rows for the messages in `buf` (oldest first), and after them those of
 /// `me` that are `unsent`. A line stands over the first message of each day.
 /// Consecutive messages by one author share a header, and a run of messages from
-/// `blocked` people folds into one row until its ids are among `shown`. `card`
-/// is the person (user id, username) whose name opens their card.
+/// `blocked` people folds into one row until its ids are among `shown`. The
+/// names of the `others` in the conversation open their cards.
 fn dm_rows(
     buf: &[LiveDmMsg],
     unsent: &[outbox::Waiting],
     me: &str,
     blocked: &[String],
     shown: &[i64],
-    card: Option<&(i64, String)>,
+    others: &[DmParticipant],
     now: i64,
     names_rev: u64,
 ) -> Vec<DmRow> {
@@ -725,7 +748,7 @@ fn dm_rows(
         rows.push(DmRow::Message {
             id: *id,
             author: author.clone(),
-            card: card.filter(|(_, name)| name == author).map(|(user_id, _)| *user_id),
+            card: others.iter().find(|p| p.username == *author).map(|p| p.user_id),
             body: body.clone(),
             when: format_when(sent, now),
             full: format_full_when(sent),
@@ -796,13 +819,15 @@ fn live_dm_conversation(
             here.retain(|m| m.0 == me && pages::is_fresh(m.4));
         }
         let blocked: Vec<String> = blocked.get().into_iter().map(|b| b.username).collect();
+        let mut others = open_dm.get().map(|dm| dm.participants).unwrap_or_default();
+        others.retain(|p| p.username != me);
         let mut rows = dm_rows(
             &here,
             &outbox::waiting_in(open),
             &me,
             &blocked,
             &revealed.get(),
-            open_dm.get().as_ref().and_then(other_person).as_ref(),
+            &others,
             crate::data::now_secs(),
             crate::mentions::names_version(),
         );
